@@ -23,14 +23,17 @@ export interface RunHandle {
   adapter: string;
   runId: string;
   head: HeadRef;
-  /** Commit the branch was on before the agent started. */
+  /** Commit the PR branch was on before the agent started. */
   beforeSha: string;
+  /** Branch the agent works on. Absent when the agent pushes to the PR branch itself. */
+  stagingBranch?: string;
   url?: string;
 }
 
 export type RunStatus =
   | { state: "queued" | "running" | "unknown"; url?: string }
-  | { state: "pushed"; commitSha: string; url?: string }
+  /** The agent's commit is on the staging branch. The PR has not moved yet. */
+  | { state: "staged"; commitSha: string; url?: string }
   | { state: "failed"; reason: string; url?: string };
 
 /** One implementation per way of reaching an AI agent. */
@@ -38,6 +41,8 @@ export interface AgentAdapter {
   readonly name: string;
   dispatch(task: AgentTask): Promise<RunHandle>;
   status(run: RunHandle): Promise<RunStatus>;
+  /** Moves the PR branch to the agent's work. Only for adapters that stage. */
+  confirm?(run: RunHandle): Promise<{ commitSha: string }>;
 }
 
 export interface WorkflowRun {
@@ -49,7 +54,13 @@ export interface WorkflowRun {
 /** The GitHub calls adapters need. Injected so they can be tested offline. */
 export interface GitHubClient {
   getDefaultBranch(owner: string, repo: string): Promise<string>;
-  getBranchSha(head: HeadRef): Promise<string>;
+  /** Null when the branch does not exist. */
+  getBranchSha(head: HeadRef): Promise<string | null>;
+  /**
+   * Moves a branch forward to `sha`, as the signed-in user. Must never force:
+   * GitHub then refuses unless `sha` descends from the current tip.
+   */
+  fastForwardBranch(head: HeadRef, sha: string): Promise<void>;
   postComment(pr: PrRef, body: string): Promise<{ id: string; url: string }>;
   startWorkflow(request: {
     owner: string;
@@ -70,6 +81,7 @@ export interface GitHubClient {
 /** Must match templates/prpocket-fix.yml. */
 export const FIX_WORKFLOW = "prpocket-fix.yml";
 export const runTitle = (requestId: string): string => `PRPocket ${requestId}`;
+export const stagingBranchFor = (requestId: string): string => `prpocket/fix-${requestId}`;
 
 function cleanInstruction(instruction: string): string {
   const trimmed = instruction.trim();
@@ -79,7 +91,10 @@ function cleanInstruction(instruction: string): string {
 
 /**
  * Default adapter. Starts the fix workflow in the contributor's own fork, so
- * the upstream project needs no setup and sees no extra comments.
+ * the upstream project needs no setup and sees no extra comments. Claude
+ * commits to a staging branch; the PR moves only when the user confirms.
+ * (A push by the Claude bot to the PR itself leaves the project's checks
+ * waiting for approval. A push by the user does not.)
  */
 export class ClaudeWorkflowAdapter implements AgentAdapter {
   readonly name = "claude-workflow";
@@ -100,6 +115,7 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     }
     // Read before starting, so a later change can be detected.
     const beforeSha = await this.github.getBranchSha(head);
+    if (!beforeSha) throw new Error(`branch ${branch} does not exist in ${owner}/${repo}`);
     const runId = this.newId();
     await this.github.startWorkflow({
       owner,
@@ -108,35 +124,54 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
       ref: defaultBranch,
       inputs: { branch, instruction: text, request_id: runId },
     });
-    return { adapter: this.name, runId, head, beforeSha };
+    return { adapter: this.name, runId, head, beforeSha, stagingBranch: stagingBranchFor(runId) };
   }
 
-  async status({ runId, head, beforeSha }: RunHandle): Promise<RunStatus> {
-    const run = await this.github.findWorkflowRun({
+  async status(run: RunHandle): Promise<RunStatus> {
+    const { head } = run;
+    const found = await this.github.findWorkflowRun({
       owner: head.owner,
       repo: head.repo,
       workflow: FIX_WORKFLOW,
-      title: runTitle(runId),
+      title: runTitle(run.runId),
     });
-    if (!run) return { state: "queued" };
-    const { url } = run;
-    if (run.status === "queued") return { state: "queued", url };
-    if (run.status === "in_progress") return { state: "running", url };
-    if (run.conclusion !== "success") {
-      return { state: "failed", reason: `workflow ended as ${run.conclusion ?? "unknown"}`, url };
+    if (!found) return { state: "queued" };
+    const { url } = found;
+    if (found.status === "queued") return { state: "queued", url };
+    if (found.status === "in_progress") return { state: "running", url };
+    if (found.conclusion !== "success") {
+      return { state: "failed", reason: `workflow ended as ${found.conclusion ?? "unknown"}`, url };
     }
-    // An agent can report success without its commit ever reaching the branch.
-    const commitSha = await this.github.getBranchSha(head);
-    if (commitSha === beforeSha) {
-      return { state: "failed", reason: "the agent finished but no new commit reached the branch", url };
+    // An agent can report success without its commit ever reaching GitHub.
+    const commitSha = await this.stagedSha(run);
+    if (!commitSha || commitSha === run.beforeSha) {
+      return { state: "failed", reason: "the agent finished but pushed no new commit", url };
     }
-    return { state: "pushed", commitSha, url };
+    return { state: "staged", commitSha, url };
+  }
+
+  /** Moves the PR branch to the staged commit, as the user and without force. */
+  async confirm(run: RunHandle): Promise<{ commitSha: string }> {
+    const commitSha = await this.stagedSha(run);
+    if (!commitSha || commitSha === run.beforeSha) throw new Error("there is no staged commit to confirm");
+    const current = await this.github.getBranchSha(run.head);
+    if (current !== run.beforeSha) {
+      throw new Error("the PR branch changed while the agent was working; refresh and run it again");
+    }
+    await this.github.fastForwardBranch(run.head, commitSha);
+    return { commitSha };
+  }
+
+  private async stagedSha(run: RunHandle): Promise<string | null> {
+    if (!run.stagingBranch) return null;
+    return this.github.getBranchSha({ ...run.head, branch: run.stagingBranch });
   }
 }
 
 /**
  * Optional adapter for repos that already run claude-code-action on @claude
- * comments. The comment is public and visible to the project's maintainers.
+ * comments. The comment is public and visible to the project's maintainers,
+ * and the agent pushes straight to the PR, so there is nothing to confirm.
  */
 export class ClaudeCommentAdapter implements AgentAdapter {
   readonly name = "claude-comment";
@@ -149,6 +184,7 @@ export class ClaudeCommentAdapter implements AgentAdapter {
   async dispatch({ pr, head, instruction }: AgentTask): Promise<RunHandle> {
     const text = cleanInstruction(instruction);
     const beforeSha = await this.github.getBranchSha(head);
+    if (!beforeSha) throw new Error(`branch ${head.branch} does not exist in ${head.owner}/${head.repo}`);
     const comment = await this.github.postComment(pr, `@claude ${text}`);
     return { adapter: this.name, runId: comment.id, head, beforeSha, url: comment.url };
   }

@@ -6,8 +6,10 @@ import {
   ClaudeWorkflowAdapter,
   FIX_WORKFLOW,
   runTitle,
+  stagingBranchFor,
   type AgentTask,
   type GitHubClient,
+  type HeadRef,
   type WorkflowRun,
 } from "./index.ts";
 
@@ -19,15 +21,20 @@ const task: AgentTask = {
 
 function fakeGitHub() {
   const state = {
-    sha: "aaa",
+    branches: { "fix/total": "aaa" } as Record<string, string>,
     run: null as WorkflowRun | null,
     started: [] as unknown[],
     comments: [] as unknown[],
     queries: [] as unknown[],
+    moves: [] as { head: HeadRef; sha: string }[],
   };
   const client: GitHubClient = {
     getDefaultBranch: async () => "main",
-    getBranchSha: async () => state.sha,
+    getBranchSha: async (head) => state.branches[head.branch] ?? null,
+    fastForwardBranch: async (head, sha) => {
+      state.moves.push({ head, sha });
+      state.branches[head.branch] = sha;
+    },
     postComment: async (pr, body) => {
       state.comments.push({ pr, body });
       return { id: "c1", url: "https://example.test/c1" };
@@ -60,16 +67,20 @@ test("workflow dispatch runs in the fork, from its default branch", async () => 
     },
   ]);
   assert.deepEqual(state.comments, []);
-  assert.deepEqual(run, { adapter: "claude-workflow", runId: "id1", head: task.head, beforeSha: "aaa" });
+  assert.deepEqual(run, {
+    adapter: "claude-workflow",
+    runId: "id1",
+    head: task.head,
+    beforeSha: "aaa",
+    stagingBranch: "prpocket/fix-id1",
+  });
 });
 
-test("workflow dispatch refuses the default branch", async () => {
+test("workflow dispatch refuses the default branch and missing branches", async () => {
   const { state, client } = fakeGitHub();
   const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
-  await assert.rejects(
-    () => adapter.dispatch({ ...task, head: { ...task.head, branch: "main" } }),
-    /default branch/,
-  );
+  await assert.rejects(() => adapter.dispatch({ ...task, head: { ...task.head, branch: "main" } }), /default branch/);
+  await assert.rejects(() => adapter.dispatch({ ...task, head: { ...task.head, branch: "nope" } }), /does not exist/);
   assert.deepEqual(state.started, []);
 });
 
@@ -93,29 +104,50 @@ test("workflow status follows the run and looks it up by title", async () => {
   assert.deepEqual(state.queries[0], { owner: "me", repo: "app", workflow: FIX_WORKFLOW, title: "PRPocket id1" });
 });
 
-test("a successful run counts as pushed only when a new commit arrived", async () => {
+test("a successful run counts as staged only when the staging branch has a new commit", async () => {
   const { state, client } = fakeGitHub();
   const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
   const run = await adapter.dispatch(task);
   state.run = done("success");
-  const missing = await adapter.status(run);
-  assert.equal(missing.state, "failed");
-  assert.match(missing.state === "failed" ? missing.reason : "", /no new commit/);
-  state.sha = "bbb";
-  assert.deepEqual(await adapter.status(run), {
-    state: "pushed",
-    commitSha: "bbb",
-    url: "https://example.test/run",
-  });
+  for (const staged of [undefined, "aaa"]) {
+    if (staged) state.branches["prpocket/fix-id1"] = staged;
+    const result = await adapter.status(run);
+    assert.equal(result.state, "failed");
+    assert.match(result.state === "failed" ? result.reason : "", /no new commit/);
+  }
+  state.branches["prpocket/fix-id1"] = "bbb";
+  assert.deepEqual(await adapter.status(run), { state: "staged", commitSha: "bbb", url: "https://example.test/run" });
+  assert.equal(state.branches["fix/total"], "aaa", "the PR branch must not move before confirm");
 });
 
-test("comment adapter posts @claude on the upstream PR and never claims a push", async () => {
+test("confirm moves the PR branch to the staged commit, as a fast-forward", async () => {
+  const { state, client } = fakeGitHub();
+  const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
+  const run = await adapter.dispatch(task);
+  await assert.rejects(() => adapter.confirm(run), /no staged commit/);
+  state.branches["prpocket/fix-id1"] = "bbb";
+  assert.deepEqual(await adapter.confirm(run), { commitSha: "bbb" });
+  assert.deepEqual(state.moves, [{ head: task.head, sha: "bbb" }]);
+});
+
+test("confirm refuses when the PR branch moved while the agent worked", async () => {
+  const { state, client } = fakeGitHub();
+  const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
+  const run = await adapter.dispatch(task);
+  state.branches["prpocket/fix-id1"] = "bbb";
+  state.branches["fix/total"] = "ccc";
+  await assert.rejects(() => adapter.confirm(run), /branch changed/);
+  assert.deepEqual(state.moves, []);
+});
+
+test("comment adapter posts @claude on the upstream PR and never claims a result", async () => {
   const { state, client } = fakeGitHub();
   const adapter = new ClaudeCommentAdapter(client);
   const run = await adapter.dispatch(task);
   assert.deepEqual(state.comments, [{ pr: task.pr, body: "@claude fix the failing test" }]);
-  state.sha = "bbb";
+  state.branches["fix/total"] = "bbb";
   assert.equal((await adapter.status(run)).state, "unknown");
+  assert.equal(adapter.confirm, undefined);
 });
 
 test("the workflow template matches the adapter and keeps its safeguards", () => {
@@ -124,6 +156,9 @@ test("the workflow template matches the adapter and keeps its safeguards", () =>
   for (const input of ["branch", "instruction", "request_id"]) {
     assert.match(yml, new RegExp(`^      ${input}:$`, "m"));
   }
+  // Claude must work on the staging branch the adapter looks for, never on the PR branch.
+  assert.ok(yml.includes(`git switch -c "${stagingBranchFor("${{ inputs.request_id }}")}"`));
+  assert.ok(yml.includes(`BRANCH: ${stagingBranchFor("${{ inputs.request_id }}")}`));
   // Without this, the read-only workflow token overrides Claude's and the push fails.
   assert.match(yml, /^          persist-credentials: false$/m);
   assert.match(yml, /^      contents: read/m);

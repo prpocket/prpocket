@@ -1,5 +1,15 @@
 # PRPocket: copy this to .github/workflows/prpocket-fix.yml on the DEFAULT branch of your fork.
 #
+# Claude works on a staging branch (prpocket/fix-<id>). Your PR only moves when you confirm in the app.
+#
+# Setup, once per fork:
+#   1. Enable Actions on the fork.
+#   2. Install the Claude GitHub App (https://github.com/apps/claude) for this fork only.
+#   3. Save CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY as an Actions secret.
+#   4. If the project doesn't use `npm test`, change it in both places below. If it has
+#      dependencies, add an install step before the Claude step.
+#
+#
 # Setup, once per fork:
 #   1. Enable Actions on the fork.
 #   2. Install the Claude GitHub App (https://github.com/apps/claude) for this fork only.
@@ -24,7 +34,7 @@ on:
         required: true
 
 concurrency:
-  group: prpocket-${{ inputs.branch }}
+  group: prpocket-fix-${{ inputs.branch }}
 
 jobs:
   fix:
@@ -45,29 +55,44 @@ jobs:
           # Otherwise the read-only workflow token overrides the Claude app token on push.
           persist-credentials: false
 
-      - name: Record the starting commit
+      - name: Record the starting commit and work on a staging branch
         id: before
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git switch -c "prpocket/fix-${{ inputs.request_id }}"
+
+      - name: Fetch the original project's latest code
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          parent=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name // .full_name')
+          base=$(gh api "repos/$parent" --jq .default_branch)
+          git fetch --no-tags "https://github.com/$parent.git" "+refs/heads/$base:refs/remotes/upstream/$base"
+          echo "ref=upstream/$base" >> "$GITHUB_OUTPUT"
 
       - uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
-            You are on the branch of an open pull request. Do this task:
+            You are on a new staging branch, made from the branch of an open pull request. Do this task:
 
             ${{ inputs.instruction }}
+
+            The original project's latest code is already fetched as ${{ steps.upstream.outputs.ref }}.
+            Merge it only if the task asks for that. Don't rebase.
 
             Run npm test. If it passes, commit, then push with exactly: git push origin HEAD
             Never force push and never push to another branch.
           claude_args: |
             --max-turns 20
-            --allowedTools "Edit,Write,Bash(npm test),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD)"
+            --allowedTools "Edit,Write,Bash(npm test),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git merge:*),Bash(git push origin HEAD)"
 
-      - name: Check that a new commit reached the branch
+      - name: Check that a new commit reached the staging branch
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ inputs.branch }}
+          BRANCH: prpocket/fix-${{ inputs.request_id }}
           BEFORE: ${{ steps.before.outputs.sha }}
         run: |
           after=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)
