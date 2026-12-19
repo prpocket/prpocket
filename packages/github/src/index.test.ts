@@ -1,0 +1,135 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GitHubError, GitHubRest } from "./index.ts";
+
+interface Call { url: string; method: string; headers: Record<string, string>; body: unknown }
+
+function fake(reply: (call: Call) => { status?: number; json?: unknown; headers?: Record<string, string> }) {
+  const calls: Call[] = [];
+  const fetcher = (async (url: string, init: RequestInit) => {
+    const call: Call = {
+      url,
+      method: init.method ?? "GET",
+      headers: init.headers as Record<string, string>,
+      body: init.body ? JSON.parse(init.body as string) : undefined,
+    };
+    calls.push(call);
+    const r = reply(call);
+    const status = r.status ?? 200;
+    return new Response(r.json === undefined ? null : JSON.stringify(r.json), { status, headers: r.headers });
+  }) as unknown as typeof fetch;
+  return { calls, client: new GitHubRest({ token: "secret-token", fetch: fetcher }) };
+}
+
+const head = { owner: "me", repo: "app", branch: "prpocket/fix-1" };
+
+test("an empty token is rejected", () => {
+  assert.throws(() => new GitHubRest({ token: "  " }), /token is required/);
+});
+
+test("requests carry the token and GitHub headers", async () => {
+  const { calls, client } = fake(() => ({ json: { default_branch: "main" } }));
+  assert.equal(await client.getDefaultBranch("me", "app"), "main");
+  assert.equal(calls[0].url, "https://api.github.com/repos/me/app");
+  assert.equal(calls[0].headers.Authorization, "Bearer secret-token");
+  assert.equal(calls[0].headers.Accept, "application/vnd.github+json");
+  assert.equal(calls[0].headers["User-Agent"], "PRPocket");
+});
+
+test("branch lookup keeps slashes, encodes the rest, and maps 404 to null", async () => {
+  const { calls, client } = fake((c) =>
+    c.url.endsWith("/missing") ? { status: 404, json: { message: "Not Found" } } : { json: { object: { sha: "abc" } } },
+  );
+  assert.equal(await client.getBranchSha(head), "abc");
+  assert.equal(calls[0].url, "https://api.github.com/repos/me/app/git/ref/heads/prpocket/fix-1");
+  assert.equal(await client.getBranchSha({ ...head, branch: "missing" }), null);
+  await client.getBranchSha({ ...head, branch: "a b/c#d" });
+  assert.ok(calls[2].url.endsWith("/heads/a%20b/c%23d"));
+});
+
+test("other errors are not hidden as a missing branch", async () => {
+  const { client } = fake(() => ({ status: 500, json: { message: "boom" } }));
+  await assert.rejects(() => client.getBranchSha(head), (e: unknown) => e instanceof GitHubError && e.status === 500);
+});
+
+test("fast-forward never forces", async () => {
+  const { calls, client } = fake(() => ({ json: {} }));
+  await client.fastForwardBranch({ ...head, branch: "fix/total" }, "bbb");
+  assert.equal(calls[0].method, "PATCH");
+  assert.equal(calls[0].url, "https://api.github.com/repos/me/app/git/refs/heads/fix/total");
+  assert.deepEqual(calls[0].body, { sha: "bbb", force: false });
+});
+
+test("a refused fast-forward surfaces GitHub's reason", async () => {
+  const { client } = fake(() => ({ status: 422, json: { message: "Update is not a fast forward" } }));
+  await assert.rejects(
+    () => client.fastForwardBranch(head, "x"),
+    (e: unknown) => e instanceof GitHubError && e.status === 422 && /not a fast forward/.test(e.message),
+  );
+});
+
+test("posting a comment returns its id and link", async () => {
+  const { calls, client } = fake(() => ({ status: 201, json: { id: 42, html_url: "https://github.com/x/y/pull/7#c" } }));
+  assert.deepEqual(await client.postComment({ owner: "up", repo: "app", number: 7 }, "@claude hi"), {
+    id: "42",
+    url: "https://github.com/x/y/pull/7#c",
+  });
+  assert.equal(calls[0].url, "https://api.github.com/repos/up/app/issues/7/comments");
+  assert.deepEqual(calls[0].body, { body: "@claude hi" });
+});
+
+test("starting a workflow sends the ref and string inputs", async () => {
+  const { calls, client } = fake(() => ({ status: 204 }));
+  await client.startWorkflow({
+    owner: "me",
+    repo: "app",
+    workflow: "prpocket-fix.yml",
+    ref: "main",
+    inputs: { branch: "fix/total", instruction: "go", request_id: "id1" },
+  });
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[0].url, "https://api.github.com/repos/me/app/actions/workflows/prpocket-fix.yml/dispatches");
+  assert.deepEqual(calls[0].body, { ref: "main", inputs: { branch: "fix/total", instruction: "go", request_id: "id1" } });
+});
+
+test("a run is found by its exact title and its status is mapped", async () => {
+  const runs = [
+    { display_title: "PRPocket id10", status: "completed", conclusion: "failure", html_url: "u10" },
+    { display_title: "PRPocket id1", status: "completed", conclusion: "success", html_url: "u1" },
+    { display_title: "PRPocket id2", status: "waiting", conclusion: null, html_url: "u2" },
+    { display_title: "PRPocket id3", status: "in_progress", conclusion: null, html_url: "u3" },
+  ];
+  const { calls, client } = fake(() => ({ json: { workflow_runs: runs } }));
+  const q = { owner: "me", repo: "app", workflow: "prpocket-fix.yml" };
+  assert.deepEqual(await client.findWorkflowRun({ ...q, title: "PRPocket id1" }), {
+    status: "completed",
+    conclusion: "success",
+    url: "u1",
+  });
+  assert.equal((await client.findWorkflowRun({ ...q, title: "PRPocket id2" }))?.status, "queued");
+  assert.equal((await client.findWorkflowRun({ ...q, title: "PRPocket id3" }))?.status, "in_progress");
+  assert.equal(await client.findWorkflowRun({ ...q, title: "PRPocket nope" }), null);
+  assert.match(calls[0].url, /\/actions\/workflows\/prpocket-fix\.yml\/runs\?event=workflow_dispatch&per_page=50$/);
+});
+
+test("a missing workflow file is an error, not an empty result", async () => {
+  const { client } = fake(() => ({ status: 404, json: { message: "Not Found" } }));
+  await assert.rejects(
+    () => client.findWorkflowRun({ owner: "me", repo: "app", workflow: "prpocket-fix.yml", title: "t" }),
+    (e: unknown) => e instanceof GitHubError && e.status === 404,
+  );
+});
+
+test("rate limiting is named, and the token never appears in an error", async () => {
+  const { client } = fake(() => ({ status: 403, json: { message: "API rate limit exceeded" }, headers: { "x-ratelimit-remaining": "0" } }));
+  await assert.rejects(
+    () => client.getDefaultBranch("me", "app"),
+    (e: unknown) => e instanceof GitHubError && /rate limit reached/.test(e.message) && !e.message.includes("secret-token"),
+  );
+});
+
+test("an unexpected response shape fails clearly", async () => {
+  const { client } = fake(() => ({ json: { nothing: true } }));
+  await assert.rejects(() => client.getDefaultBranch("me", "app"), /default_branch is missing/);
+  await assert.rejects(() => client.getBranchSha(head), /object is missing/);
+});

@@ -20,6 +20,7 @@ The app never merges for you. Every dispatch and push needs a confirm tap.
 ```
 apps/mobile/        Expo (React Native, TypeScript) app
 packages/agents/    AgentAdapter interface, Claude adapters, and the workflow template for your fork
+packages/github/    GitHubRest: the real GitHub client the adapters use
 supabase/           Edge functions and migrations (not created yet)
 docs/PLAN.md        The build plan
 ```

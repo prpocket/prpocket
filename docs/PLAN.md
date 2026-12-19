@@ -74,7 +74,22 @@ Still unproven: a project where the user is an outside contributor (their own pu
 - `supabase/functions/dispatch/` - agent dispatch and job tracking
 - `supabase/functions/review/` - checklist, agent-work review, etiquette guard
 - `packages/agents/` - `AgentAdapter` interface, the two Claude adapters, and the `prpocket-fix.yml` template
+- `packages/github/` - `GitHubRest`, the real implementation of the `GitHubClient` interface (unit-tested, plus a live check on the throwaway repos)
 - `supabase/migrations/` - users, installations, PRs, checklist items, audit log
+
+## Work lanes (for a team of agents)
+The contracts below are fixed. A change to one goes in its own PR first, so the lanes below can work in parallel without colliding. Each lane owns its folders, works on its own branch, and opens its own PR.
+
+| Lane | Owns | Needs from others |
+|---|---|---|
+| GitHub client | `packages/github/` | Done. Implements `GitHubClient` from `packages/agents` |
+| Agent adapters | `packages/agents/` | The `GitHubClient` interface |
+| Backend | `supabase/` | `AgentAdapter` and `GitHubRest` |
+| Mobile app | `apps/mobile/` | An API shape agreed with Backend; mock data until then |
+| Review features | `supabase/functions/review/` | Diff and thread shapes from the GitHub client |
+| Tests and docs | `docs/`, CONTRIBUTING, README | Nothing; reads the others |
+
+Contracts: `AgentAdapter`, `RunHandle`, `RunStatus` and `GitHubClient` in `packages/agents/src/index.ts`, and the `prpocket-fix.yml` template, which the adapter and its tests keep in step. The backend stores a `RunHandle` as plain data. The lanes that need an API shape (Backend, Mobile) should agree it in a short doc before either starts.
 
 ## Verification
 1. **Spike:** done. Remaining unknowns are listed under Spike results.
