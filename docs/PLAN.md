@@ -8,7 +8,8 @@ Goal: an open-source portfolio app (iOS + Android) that gives a contributor an i
 Decisions made with the user:
 - Goal: portfolio / open source (MIT or Apache-2.0).
 - Stack: my choice (below).
-- First agent: Claude only, through the `@claude` GitHub Action.
+- First agent: Claude only. By default PRPocket starts a workflow in the contributor's own fork; an `@claude` comment is the option for repos that already use Claude.
+- Free and open source throughout, with no paid tiers.
 - Differentiators: agent-work review, comment-to-checklist, etiquette guard, multi-agent comparison.
 
 ## Recommended stack
@@ -16,7 +17,24 @@ Decisions made with the user:
 - **Backend:** Supabase (Postgres, auth, edge functions, row-level security). Webhook receiver for GitHub, job queue, push sender.
 - **GitHub:** a **GitHub App** (not personal tokens) with webhooks. Least-privilege permissions: PRs, issues, contents (read), checks (read), comments (write).
 - **LLM for review features:** Anthropic API, **user brings their own key** (BYOK, stored encrypted server-side). Anthropic restricts subscription OAuth to its own apps, so don't depend on a user's Claude login. Verify the terms at code.claude.com/docs/en/legal-and-compliance before building.
-- **Agent dispatch:** an `AgentAdapter` interface (`dispatch(prRef, instruction)`, `status(runId)`). `ClaudeAdapter` posts an `@claude ...` comment on the PR. This needs the repo to have the claude-code-action workflow installed. The app checks for it and shows setup help if missing.
+- **Agent dispatch:** an `AgentAdapter` interface (`dispatch(task)`, `status(run)`). `ClaudeWorkflowAdapter` (default) starts `prpocket-fix.yml` in the contributor's fork, so the upstream project needs no setup. `ClaudeCommentAdapter` posts an `@claude ...` comment where the repo already has claude-code-action. The app checks the setup and helps when something is missing.
+
+## Spike results (19 Dec 2026)
+Run in the private repo `prpocket-spike`, on three very small bugs.
+
+| Question | Result |
+|---|---|
+| Does an `@claude` comment lead to a pushed fix? | Yes |
+| Can it resolve a merge conflict? | Yes with the comment workflow, given full history and `git merge` permission |
+| Can a manually started workflow fix a PR branch that lacks the workflow file? | Yes, and the PR's checks reran |
+| Does it work on a PR from a real fork? | Not tested; needs a second account or an organisation |
+| Can the fork workflow resolve conflicts? | Not tested; it needs `git merge` permission and upstream's latest code |
+
+What we learned:
+- A run can report success without pushing anything. Show "fixed" only after a new commit is on the branch.
+- The checkout step needs `persist-credentials: false`. Otherwise its read-only token overrides Claude's and the push is refused.
+- Claude's commits are authored by `claude[bot]` with a co-author line. Offer a setting, and respect projects that require AI use to be disclosed.
+- Other bots comment on PRs too. Don't count them as a maintainer waiting.
 
 ## Phases
 **Phase 0, foundations (week 1):** repo scaffold (Expo app, Supabase project, CI), GitHub App registered, sign-in with GitHub, license, README with architecture diagram.
@@ -27,7 +45,8 @@ Decisions made with the user:
 - PR detail screen: threaded comments, diff view, CI checks.
 
 **Phase 2, dispatch Claude + the differentiators (weeks 4-6):**
-- "Fix with Claude" on a comment, a CI failure, or a conflict. The app posts the `@claude` comment, then tracks the resulting commit.
+- "Fix with Claude" on a comment, a CI failure, or a conflict. The app starts the workflow in the fork, then confirms that a new commit arrived.
+- **Fork setup guide:** walk the contributor through adding the workflow file, installing the Claude app on that fork only, and saving a token.
 - **Comment-to-checklist:** the LLM turns a review thread into actionable items. Items are ticked off when a later commit addresses them.
 - **Agent-work review:** after the agent pushes, the LLM compares the new diff against each requested change. It reports addressed, partial, or missed before the user approves.
 - **Etiquette guard:** fetch CONTRIBUTING.md, the PR template and recent merged-PR commit style. Flag violations in the PR or the agent's commit (title format, missing tests, wrong base branch).
@@ -38,9 +57,10 @@ Decisions made with the user:
 - **Multi-agent comparison:** add a second adapter (Copilot via issue assignment is the most documented path; Codex only if a documented dispatch path exists by then). Run the same task through both, show the diffs side by side, and let the user keep one. This is Phase 3 because the Claude-only first version cannot compare anything.
 
 ## Key risks
-- **Claude billing/terms:** subscription OAuth can't be reused. Use BYOK for the app's own LLM calls. The `@claude` Action uses the repo's own configuration.
-- **Dispatch depends on the repo:** the target repo needs the claude-code-action workflow. Many upstream projects will not have it. Fallback to consider: fork-based workflow in the user's own fork.
-- **Merge-conflict handling:** the docs I found don't confirm that the Action can rebase or resolve conflicts. Test this early in a spike before promising the feature.
+- **Claude billing/terms:** the app can't use a Claude subscription login. Use BYOK for the app's own LLM calls. The GitHub Action does accept a subscription token, saved by the user as a secret in their own fork; PRPocket never handles it.
+- **Dispatch depends on fork setup:** the workflow must be on the fork's default branch, which then differs from upstream. Test this on a real fork before building the screens that rely on it.
+- **Untrusted text:** maintainer comments and PR code can contain instructions aimed at the agent. Show the exact instruction before dispatch, and keep the workflow's permissions and allowed commands narrow.
+- **Merge-conflict handling:** proven only with the comment workflow. Don't promise it for forks until that is tested.
 - **Apple review:** a GitHub-linked app with AI features needs a clear privacy policy and sign-in demo account.
 
 ## Critical files (new repo `prpocket/`)
@@ -48,11 +68,11 @@ Decisions made with the user:
 - `supabase/functions/github-webhook/` - webhook receiver and event handling
 - `supabase/functions/dispatch/` - agent dispatch and job tracking
 - `supabase/functions/review/` - checklist, agent-work review, etiquette guard
-- `packages/agents/` - `AgentAdapter` interface and `ClaudeAdapter`
+- `packages/agents/` - `AgentAdapter` interface, the two Claude adapters, and the `prpocket-fix.yml` template
 - `supabase/migrations/` - users, installations, PRs, checklist items, audit log
 
 ## Verification
-1. **Spike first (day 1-2):** on a throwaway repo, comment `@claude fix X` on a PR and confirm the Action pushes a commit. Try a merge-conflict instruction and record the result.
+1. **Spike:** done, except for the real-fork and fork-conflict tests listed under Spike results.
 2. Unit tests for the adapter, webhook signature check, and checklist and etiquette parsing, using mocked GitHub payloads.
 3. End-to-end on a test repo: open a PR, add a review comment, receive the push notification, tap "Fix with Claude", see the commit, see the checklist update.
 4. Run on a real iOS device (EAS build / TestFlight) and an Android device.
