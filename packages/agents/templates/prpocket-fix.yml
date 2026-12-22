@@ -1,4 +1,4 @@
-# prpocket-workflow: 3
+# prpocket-workflow: 4
 # PRPocket: lives at .github/workflows/prpocket-fix.yml on the DEFAULT branch of your fork.
 #
 # Claude works on a staging branch (prpocket/fix-<id>). Your PR only moves when you confirm in the app.
@@ -64,9 +64,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          parent=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name // .full_name')
-          base=$(gh api "repos/$parent" --jq .default_branch)
-          git fetch --no-tags "https://github.com/$parent.git" "+refs/heads/$base:refs/remotes/upstream/$base"
+          retry() {
+            for wait in 2 5 10 0; do
+              if out=$("$@"); then printf '%s\n' "$out"; return 0; fi
+              sleep "$wait"
+            done
+            return 1
+          }
+          parent=$(retry gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name // .full_name')
+          base=$(retry gh api "repos/$parent" --jq .default_branch)
+          retry git fetch --no-tags "https://github.com/$parent.git" "+refs/heads/$base:refs/remotes/upstream/$base"
           echo "ref=upstream/$base" >> "$GITHUB_OUTPUT"
 
       - uses: anthropics/claude-code-action@v1
@@ -112,6 +119,17 @@ jobs:
           BRANCH: prpocket/fix-${{ inputs.request_id }}
           BEFORE: ${{ steps.before.outputs.sha }}
         run: |
-          after=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)
+          if [ "$(git rev-parse HEAD)" = "$BEFORE" ]; then
+            echo "Claude made no commit."
+            exit 1
+          fi
+          retry() {
+            for wait in 2 5 10 0; do
+              if out=$("$@"); then printf '%s\n' "$out"; return 0; fi
+              sleep "$wait"
+            done
+            return 1
+          }
+          after=$(retry gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)
           echo "before=$BEFORE after=$after local=$(git rev-parse HEAD)"
           [ "$after" != "$BEFORE" ] && [ "$after" = "$(git rev-parse HEAD)" ]

@@ -16,6 +16,7 @@ import { LongText } from "../../inbox/LongText";
 import { attachConversation, type Conversation, groupComments, openConversations, overLimit } from "../../inbox/review";
 import { prSource } from "../../inbox/source";
 import type { PrCheck, PrDetail, Reviewer, RunView } from "../../inbox/types";
+import { SquashBranch } from "../../inbox/SquashBranch";
 import { UpdateBranch } from "../../inbox/UpdateBranch";
 import { type Checkup, useCheckup } from "../../inbox/useCheckup";
 import { useLogin } from "../../inbox/useLogin";
@@ -176,6 +177,7 @@ export default function PrScreen() {
         </View>
 
         {mine && tab !== "Comments" && canUpdateBranch(detail, run) && <UpdateBranch pr={detail} onUpdated={load} />}
+        {mine && tab !== "Comments" && !(run && isActive(run.state)) && <SquashBranch pr={detail} onDone={load} />}
         {mine && detail.setup.ready && detail.setup.outdated && (
           <TextButton
             label="A better Claude workflow is available. Update"

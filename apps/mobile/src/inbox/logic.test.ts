@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attachChecks, attachComment, buildInstruction, canUpdateBranch, countForYou, filterPrs, groupInbox, isStale, knownBadges, mergeNote, mergePage, ofRole, parsePatch, plainText, presentBadges, sortChecks, sortInbox, timeAgo } from "./logic.ts";
+import { attachChecks, attachComment, buildInstruction, canUpdateBranch, countForYou, filterPrs, groupInbox, historyWarning, isConflict, isStale, knownBadges, mergeNote, mergePage, ofRole, parsePatch, plainText, presentBadges, sortChecks, sortInbox, timeAgo } from "./logic.ts";
 import type { Badge, PrSummary } from "./types.ts";
 
 const pr = (id: string, badges: Badge[], updatedAt = "2026-12-20T00:00:00Z"): PrSummary => ({
@@ -120,6 +120,12 @@ test("a list is stale after five minutes", () => {
   assert.equal(isStale("2026-12-22T11:56:00Z", now), false);
   assert.equal(isStale("2026-12-22T11:54:00Z", now), true);
   assert.equal(isStale("2026-12-22T12:01:00Z", now), false);
+});
+
+test("tells a conflict from other failures, and warns about replaced history", () => {
+  assert.equal(isConflict(new Error("The latest code conflicts with this PR. Ask Claude to resolve the merge conflict.")), true);
+  assert.equal(isConflict(new Error("GitHub could not be read; try again")), false);
+  assert.match(historyWarning("fix/x"), /replaces the history of fix\/x.*must reset/);
 });
 
 test("numbers the lines of a patch", () => {

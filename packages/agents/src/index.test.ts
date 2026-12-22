@@ -106,7 +106,7 @@ test("workflow status follows the run and looks it up by title", async () => {
   assert.equal((await adapter.status(run)).state, "running");
   state.run = done("failure");
   const silent = await adapter.status(run);
-  assert.match(silent.state === "failed" ? silent.reason : "", /ended as failure/);
+  assert.match(silent.state === "failed" ? silent.reason : "", /did not say at which step/);
   state.note = "There is no such function.";
   const spoke = await adapter.status(run);
   assert.match(spoke.state === "failed" ? spoke.reason : "", /Claude said: There is no such function\./);

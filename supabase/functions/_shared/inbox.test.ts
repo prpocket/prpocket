@@ -106,6 +106,8 @@ function world(pulls: FoundPull[] = [found(1)]) {
         },
         listIssueComments: async (pr) => (note("issue", pr.number), state.comments),
         behindBy: async () => 3,
+        branchCommits: async () => null,
+        contains: async () => false,
         listReviewComments: async () => [],
         listReviews: async (pr) =>
           (note("reviews", pr.number), [

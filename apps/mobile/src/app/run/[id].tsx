@@ -1,12 +1,13 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../../Button";
 import { DiffFile } from "../../inbox/Diff";
-import { isActive, mergeNote, plainText, RUN_LABEL } from "../../inbox/logic";
+import { historyWarning, isActive, mergeNote, plainText, RUN_LABEL } from "../../inbox/logic";
 import { prSource } from "../../inbox/source";
+import { CommitMessage } from "../../inbox/SquashBranch";
 import { Stages } from "../../inbox/Stages";
 import type { RunDiff, RunView } from "../../inbox/types";
 import { useElapsed, useRun } from "../../inbox/useRun";
@@ -24,6 +25,7 @@ export default function RunScreen() {
   const [diff, setDiff] = useState<RunDiff | null>(null);
   const [wrap, setWrap] = useState(true);
   const [seenOnGitHub, setSeenOnGitHub] = useState(false);
+  const [combine, setCombine] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useRun(run, setRun);
@@ -40,6 +42,7 @@ export default function RunScreen() {
         (next) => {
           setDiff(next);
           setSeenOnGitHub(false);
+          setCombine(next.oneCommit?.wanted === true);
           setError(null);
         },
         (e) => setError(message(e)),
@@ -61,17 +64,32 @@ export default function RunScreen() {
       then?.();
     } catch (e) {
       setError(message(e));
+      // The push may have worked even though its answer was lost.
+      const now = await prSource.getRun(id).catch(() => null);
+      if (now) setRun(now);
+      if (now?.state === "confirmed") setError(null);
     } finally {
       setBusy(false);
     }
   };
-  const push = (shown: RunDiff) =>
-    Alert.alert("Push to the pull request?", `This goes to ${branch ?? "the PR branch"} as you. Maintainers will see it.`, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Push", onPress: () => void act(() => prSource.confirmRun(id, shown.stagedSha)) },
-    ]);
+  const push = (shown: RunDiff) => {
+    const one = combine && shown.oneCommit !== undefined;
+    const target = branch ?? "the PR branch";
+    Alert.alert(
+      one ? "Push as one commit?" : "Push to the pull request?",
+      `This goes to ${target} as you. Maintainers will see it.${one ? ` ${historyWarning(target)}` : ""}`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: one ? "Replace history" : "Push",
+          style: one ? "destructive" : "default",
+          onPress: () => void act(() => prSource.confirmRun(id, shown.stagedSha, one)),
+        },
+      ],
+    );
+  };
   const discard = () =>
-    Alert.alert("Discard this run?", "Your pull request stays as it is.", [
+    Alert.alert("Discard this run?", staged ? "Claude's change is deleted. Your pull request stays as it is." : "Your pull request stays as it is.", [
       { text: "Keep", style: "cancel" },
       { text: "Discard", style: "destructive", onPress: () => void act(() => prSource.discardRun(id), () => router.back()) },
     ]);
@@ -158,6 +176,18 @@ export default function RunScreen() {
             {diff.files.map((file) => (
               <DiffFile key={file.path} file={file} wrap={wrap} />
             ))}
+            {diff.oneCommit && (
+              <Card>
+                <View style={[styles.row, styles.tall]}>
+                  <Text style={[text.strong, styles.grow, { color: theme.text }]}>Keep it to one commit</Text>
+                  <Switch accessibilityLabel="Keep it to one commit" value={combine} onValueChange={setCombine} disabled={busy} trackColor={{ true: theme.accent }} />
+                </View>
+                <Text style={[text.small, { color: theme.muted }]}>
+                  {diff.oneCommit.wanted ? "This project asks for one commit per pull request." : "Optional."} A normal push would leave {diff.oneCommit.commits}.
+                </Text>
+                {combine && <CommitMessage value={diff.oneCommit.message} />}
+              </Card>
+            )}
           </>
         )}
       </ScrollView>
@@ -201,6 +231,7 @@ const styles = StyleSheet.create({
   content: { padding: 14, gap: 12, paddingBottom: 28 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   grow: { flex: 1 },
+  tall: { minHeight: 44 },
   numbers: { fontVariant: ["tabular-nums"] },
   summary: { paddingHorizontal: 4, paddingTop: 4 },
   notice: { borderRadius: 14, padding: 14, gap: 8 },

@@ -15,6 +15,7 @@ import {
   type Badge, type PrFacts, type Reviewer, type Role,
 } from "./badges.ts";
 import { ApiError } from "./errors.ts";
+import { offerForPull, type OneCommit, type OneCommitReads } from "./one-commit.ts";
 import { viewOf, type RunStore, type RunView } from "./runs.ts";
 
 export interface PrRow {
@@ -60,7 +61,7 @@ export interface InboxStore {
   deleteRows(userId: string, ids: string[]): Promise<void>;
 }
 
-export type InboxGitHub = ForkInspector &
+export type InboxGitHub = ForkInspector & OneCommitReads &
   Pick<
     GitHubRest,
     | "searchOpenPulls"
@@ -124,6 +125,7 @@ export interface PrDetail extends PrSummary {
   threads: Omit<PullComment, "reviewState">[];
   checks: Check[];
   setup: SetupReport;
+  oneCommit?: OneCommit;
 }
 
 export const PAGE_SIZE = 30;
@@ -398,13 +400,16 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
   const row = await storedPr(deps, user, id);
   const github = await deps.github();
   const pull = await livePull(deps, user, github, row);
-  const [{ facts, comments, checks, reviews }, setup, run, behindBy, conversations] = await Promise.all([
-    readAll(github, row, pull, user.login),
+  const read = readAll(github, row, pull, user.login);
+  const [{ facts, comments, checks, reviews }, setup, run, behindBy, conversations, oneCommit] = await Promise.all([
+    read,
     // Claude can't work on someone else's branch, so there is nothing to set up.
     row.role === "reviewer" ? { ready: false, checks: [] } : setupFor(github, pull.head),
     deps.runs?.latestFor(user.id, row.id),
     pull.head && pull.baseBranch ? github.behindBy(row, pull.baseBranch, pull.head) : null,
     conversationsFor(github, row),
+    // Someone else's branch is not the user's to rewrite.
+    row.role === "reviewer" ? undefined : offerForPull(github, row, pull, user.login, async () => (await read).checks),
   ]);
   const update = {
     title: pull.title,
@@ -432,6 +437,7 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
       .map(({ reviewState: _, ...c }) => ({ ...c, body: c.body.slice(0, MAX_BODY) })),
     checks,
     setup,
+    ...(oneCommit ? { oneCommit } : {}),
   };
 }
 

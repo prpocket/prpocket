@@ -24,11 +24,31 @@ const STAGES: [label: string, step: RegExp][] = [
   ["Checking the result", /closing message|reached the staging/i],
 ];
 
+const FAILED = ["failure", "cancelled", "timed_out"];
+const isCleanUp = (step: JobStep): boolean => /^post /i.test(step.name);
+
+/** Why a run ended without a change, for when Claude left no message: which step failed, and whether to try again. */
+export function failureReason(conclusion: string | null, steps: readonly JobStep[]): string {
+  if (conclusion === "cancelled" || conclusion === "timed_out") {
+    return "The run was stopped before it finished. Either someone cancelled it on GitHub, or it took too long.";
+  }
+  const failed = steps.find((s) => FAILED.includes(s.conclusion ?? "") && !isCleanUp(s));
+  if (!failed) return "The run failed, and GitHub did not say at which step. Its log on GitHub may say why.";
+  if (/default branch/i.test(failed.name)) {
+    return "This pull request comes from your fork's default branch, and Claude doesn't work on that one. Open it from another branch.";
+  }
+  const [making, checking] = STAGES.slice(-2).map(([, pattern]) => pattern);
+  if (making.test(failed.name)) return "Claude stopped with an error while making the change. The log on GitHub may say why.";
+  if (checking.test(failed.name)) return "Claude finished, but no change reached GitHub. The log on GitHub may say why.";
+  const stage = STAGES.find(([, pattern]) => pattern.test(failed.name))?.[0] ?? "Getting ready";
+  return `The run failed at "${stage}", in the step "${failed.name}". Claude had not started, and nothing was changed. This is often a brief problem on GitHub's side, so try again.`;
+}
+
 /** Steps grouped into stages. Clean-up steps, which GitHub names "Post ...", are left out. */
 export function stagesOf(steps: readonly JobStep[]): Stage[] {
   const groups = STAGES.map(([label, pattern]) => ({
     label,
-    steps: steps.filter((s) => pattern.test(s.name) && !/^post /i.test(s.name) && s.conclusion !== "skipped" && s.startedAt),
+    steps: steps.filter((s) => pattern.test(s.name) && !isCleanUp(s) && s.conclusion !== "skipped" && s.startedAt),
   }));
   const furthest = groups.reduce((last, g, i) => (g.steps.length > 0 ? i : last), -1);
   return groups.flatMap(({ label, steps: own }, i): Stage[] => {
@@ -37,7 +57,7 @@ export function stagesOf(steps: readonly JobStep[]): Stage[] {
     if (own.length === 0) return [{ label, state: i === 0 && furthest < 0 ? "running" : "waiting" }];
     const startedAt = own[0].startedAt!;
     const ended = own.every((s) => s.status === "completed");
-    const failed = own.some((s) => s.conclusion === "failure" || s.conclusion === "cancelled" || s.conclusion === "timed_out");
+    const failed = own.some((s) => FAILED.includes(s.conclusion ?? ""));
     if (!ended) return [{ label, state: "running", startedAt }];
     const seconds = Math.max(0, Math.round((Date.parse(own[own.length - 1].completedAt ?? startedAt) - Date.parse(startedAt)) / 1000));
     return [{ label, state: failed ? "failed" : "done", startedAt, seconds }];

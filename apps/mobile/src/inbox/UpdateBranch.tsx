@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { Card, Icon, text } from "../ui";
+import { isConflict } from "./logic";
 import { prSource } from "./source";
 import type { PrDetail } from "./types";
 
@@ -12,7 +13,17 @@ export function UpdateBranch({ pr, onUpdated }: { pr: PrDetail; onUpdated: () =>
   const theme = useTheme();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The commit the latest code conflicted with. Asking again can't help until the branch moves.
+  const [conflictAt, setConflictAt] = useState<string | null>(null);
+  const conflict = conflictAt === pr.headSha;
   const behind = pr.behindBy ?? 0;
+
+  // GitHub works out conflicts only once asked, so the first reload may not show it yet.
+  useEffect(() => {
+    if (!conflict) return;
+    const timer = setTimeout(() => void onUpdated(), 5_000);
+    return () => clearTimeout(timer);
+  }, [conflict, onUpdated]);
 
   const update = async () => {
     setBusy(true);
@@ -21,7 +32,10 @@ export function UpdateBranch({ pr, onUpdated }: { pr: PrDetail; onUpdated: () =>
       await prSource.updateBranch(pr.id);
       await onUpdated();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
+      if (isConflict(e)) {
+        setConflictAt(pr.headSha);
+        await onUpdated();
+      } else setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
       setBusy(false);
     }
@@ -31,6 +45,22 @@ export function UpdateBranch({ pr, onUpdated }: { pr: PrDetail; onUpdated: () =>
       { text: "Cancel", style: "cancel" },
       { text: "Update", onPress: () => void update() },
     ]);
+
+  if (conflict) {
+    return (
+      <Card>
+        <View style={styles.row}>
+          <Icon name="alert" size={18} color={theme.warning} />
+          <Text accessibilityRole="alert" style={[text.strong, styles.grow, { color: theme.text }]}>
+            Conflicts with {pr.baseBranch}
+          </Text>
+        </View>
+        <Text style={[text.small, { color: theme.muted }]}>
+          The branch was not changed. Tap Ask Claude below and tell it to merge the project&apos;s latest code and resolve the conflicts.
+        </Text>
+      </Card>
+    );
+  }
 
   return (
     <Card>

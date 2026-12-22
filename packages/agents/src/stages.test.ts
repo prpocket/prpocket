@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { type JobStep, stagesOf } from "./stages.ts";
+import { failureReason, type JobStep, stagesOf } from "./stages.ts";
 
 const at = (s: number) => new Date(Date.UTC(2026, 11, 22, 13, 0, s)).toISOString();
 const step = (name: string, from: number, to: number | null, conclusion: string | null = to === null ? null : "success"): JobStep => ({
@@ -30,4 +30,17 @@ test("a stage the project lacks is dropped once the run is past it", () => {
   assert.deepEqual(brief(steps).map((s) => [s[0], s[1]]), [
     ["Starting a machine", "done"], ["Getting your code", "done"], ["Making the change", "running"], ["Checking the result", "waiting"],
   ]);
+});
+
+test("a failed run names its step, and suggests trying again only when Claude had not started", () => {
+  const at = (name: string) => failureReason("failure", [
+    { name: "Set up job", status: "completed", conclusion: "success", startedAt: null, completedAt: null },
+    { name, status: "completed", conclusion: "failure", startedAt: null, completedAt: null },
+  ]);
+  assert.match(at("Fetch the original project's latest code"), /"Getting your code".*try again/);
+  assert.match(at("Run anthropics/claude-code-action@v1"), /while making the change/);
+  assert.match(at("Check that a new commit reached the staging branch"), /no change reached GitHub/);
+  assert.match(at("Refuse the default branch"), /another branch/);
+  assert.match(failureReason("failure", []), /did not say at which step/);
+  assert.match(failureReason("cancelled", []), /stopped before it finished/);
 });

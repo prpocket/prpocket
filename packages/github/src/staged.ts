@@ -8,6 +8,13 @@ export interface CommitNode {
   message: string;
 }
 
+/** A pull request's own commit, with what tells whose work it is. */
+export interface BranchCommit extends CommitNode {
+  /** The author's GitHub login, or null when the email belongs to no account. */
+  login: string | null;
+  email: string;
+}
+
 export interface ChangedFile {
   path: string;
   additions: number;
