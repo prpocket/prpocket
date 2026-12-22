@@ -9,6 +9,7 @@ import {
   type PullComment,
   type PullDetail,
 } from "../../../packages/github/src/index.ts";
+import { type Conversation, markConversations } from "../../../packages/github/src/conversations.ts";
 import { badgesFor, botReview, isApproved, needsReply, reviewersFor, type Badge, type PrFacts, type Reviewer } from "./badges.ts";
 import { ApiError } from "./errors.ts";
 import { viewOf, type RunStore, type RunView } from "./runs.ts";
@@ -63,6 +64,11 @@ export type InboxGitHub = ForkInspector &
     | "listCommits"
     | "listChecks"
     | "behindBy"
+    | "listConversations"
+    | "listMergedPulls"
+    | "findGuides"
+    | "listFolder"
+    | "compare"
   >;
 
 export interface InboxDeps {
@@ -291,6 +297,17 @@ async function setupFor(github: InboxGitHub, head: PullDetail["head"]): Promise<
   }
 }
 
+/** Which conversations are resolved is a nice extra: without it the comments are still shown. */
+async function conversationsFor(github: InboxGitHub, row: PrRow): Promise<Conversation[]> {
+  try {
+    return (await github.listConversations(row)).conversations;
+  } catch (error) {
+    if (error instanceof GitHubError && (error.rateLimited || error.status === 401)) throw error;
+    console.error("conversations:", error instanceof Error ? error.message : "unknown error");
+    return [];
+  }
+}
+
 /** One PR, read live from GitHub. Also brings the stored row up to date. */
 export async function getPr(deps: InboxDeps, user: User, id: string): Promise<PrDetail> {
   const gone = new ApiError("not_found", "no such pull request");
@@ -309,11 +326,12 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     await deps.store.deleteRows(user.id, [row.id]);
     throw gone;
   }
-  const [{ facts, comments, checks, reviews }, setup, run, behindBy] = await Promise.all([
+  const [{ facts, comments, checks, reviews }, setup, run, behindBy, conversations] = await Promise.all([
     readAll(github, row, pull, user.login),
     setupFor(github, pull.head),
     deps.runs?.latestFor(user.id, row.id),
     pull.head && pull.baseBranch ? github.behindBy(row, pull.baseBranch, pull.head) : null,
+    conversationsFor(github, row),
   ]);
   const update = {
     title: pull.title,
@@ -333,7 +351,7 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     reviewers: reviewersFor(user.login, reviews, pull.requestedReviewers ?? []),
     ...(run ? { latestRun: viewOf(run) } : {}),
     head: pull.head ?? { owner: "", repo: "", branch: pull.branch },
-    threads: comments
+    threads: markConversations(comments, conversations)
       // A review with no text of its own only groups inline comments.
       .filter((c) => c.body.trim())
       .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
