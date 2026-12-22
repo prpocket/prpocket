@@ -18,3 +18,12 @@ export function codeFromRedirect(address: string): string | null {
 
 /** True for the sign-in redirect, as a full address or as the path Expo Go passes on. */
 export const isAuthRedirect = (path: string): boolean => /^(prpocket:\/\/|\/)?auth\/?(\?|#|$)/.test(path);
+
+/** Whether the saved session needs renewing before use. supabase-js renews 90 seconds early. */
+export function sessionExpired(saved: string | null, now: number): boolean {
+  try {
+    return !(JSON.parse(saved ?? "").expires_at * 1000 - now > 90_000);
+  } catch {
+    return true;
+  }
+}

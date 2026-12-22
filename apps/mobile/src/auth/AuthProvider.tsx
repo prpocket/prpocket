@@ -2,7 +2,7 @@ import type { Session } from "@supabase/supabase-js";
 import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useState } from "react";
 
 import { signInWithGitHub } from "./signIn";
-import { supabase } from "./supabase";
+import { signOutHere, supabase } from "./supabase";
 
 interface Auth {
   /** undefined while the saved session is being read. */
@@ -39,12 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // "local" signs out this phone only, and works without a connection.
-  const signOut = useCallback(async () => {
-    await supabase.auth.signOut({ scope: "local" });
-  }, []);
-
-  const value = useMemo(() => ({ session, signingIn, error, signIn, signOut }), [session, signingIn, error, signIn, signOut]);
+  const value = useMemo(() => ({ session, signingIn, error, signIn, signOut: signOutHere }), [session, signingIn, error, signIn]);
   return <AuthContext value={value}>{children}</AuthContext>;
 }
 
