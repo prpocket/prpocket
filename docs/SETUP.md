@@ -87,3 +87,15 @@ npx supabase@2 functions deploy
 ```
 
 Changing `TOKEN_ENCRYPTION_KEY` later makes stored tokens unreadable, so users must sign in again.
+
+Deployed to the project on 22 Dec 2026.
+
+## 5. Check a real sign-in
+
+In Supabase, **Authentication → Sign In / Providers**, turn **Allow new users to sign up** off. Accounts are created by the backend only.
+
+```powershell
+cd supabase
+$env:SUPABASE_PUBLISHABLE_KEY = "<publishable key from Project Settings, API keys>"
+npm run sign-in-check
+```
