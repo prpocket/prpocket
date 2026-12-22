@@ -18,10 +18,38 @@ function fake(reply: (call: Call) => { status?: number; json?: unknown; headers?
     const status = r.status ?? 200;
     return new Response(r.json === undefined ? null : JSON.stringify(r.json), { status, headers: r.headers });
   }) as unknown as typeof fetch;
-  return { calls, client: new GitHubRest({ token: "secret-token", fetch: fetcher }) };
+  return { calls, client: new GitHubRest({ token: "secret-token", fetch: fetcher, retryDelayMs: 0 }) };
 }
 
 const head = { owner: "me", repo: "app", branch: "prpocket/fix-1" };
+
+test("a read is tried again after a brief failure, and gives up after three", async () => {
+  let n = 0;
+  const brief = fake(() => (++n < 3 ? { status: 503 } : { json: { default_branch: "main" } }));
+  assert.equal(await brief.client.getDefaultBranch("me", "app"), "main");
+  assert.equal(brief.calls.length, 3);
+
+  const down = fake(() => ({ status: 503 }));
+  await assert.rejects(() => down.client.getDefaultBranch("me", "app"), (e: unknown) => e instanceof GitHubError && e.status === 503);
+  assert.equal(down.calls.length, 3);
+});
+
+test("a read with no answer gets one more try", async () => {
+  const silent = fake(() => { throw new GitHubError("GitHub did not answer", 0); });
+  await assert.rejects(() => silent.client.getDefaultBranch("me", "app"), /did not answer/);
+  assert.equal(silent.calls.length, 2);
+});
+
+test("writes, refusals and rate limits are never repeated", async () => {
+  const write = fake(() => ({ status: 503 }));
+  await assert.rejects(() => write.client.mergeInto(head, "abc", "Merge"));
+  assert.equal(write.calls.length, 1);
+  for (const status of [401, 403, 429]) {
+    const read = fake(() => ({ status }));
+    await assert.rejects(() => read.client.getDefaultBranch("me", "app"));
+    assert.equal(read.calls.length, 1);
+  }
+});
 
 test("an empty token is rejected", () => {
   assert.throws(() => new GitHubRest({ token: "  " }), /token is required/);
