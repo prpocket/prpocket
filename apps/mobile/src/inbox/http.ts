@@ -1,5 +1,5 @@
 // The real data source, following docs/API.md sections 4 and 5.
-import type { PrPage, PrSource } from "./types.ts";
+import type { PrDetail, PrPage, PrSource } from "./types.ts";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -51,6 +51,13 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
       const page = (await call(`/prs${query}`, "GET")) as PrPage | null;
       if (!Array.isArray(page?.items)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return page;
+    },
+    async get(id) {
+      const pr = (await call(`/prs/${encodeURIComponent(id)}`, "GET")) as PrDetail | null;
+      if (!Array.isArray(pr?.threads) || !Array.isArray(pr.checks)) {
+        throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      }
+      return pr;
     },
     async refresh() {
       try {

@@ -40,7 +40,7 @@ Posting replies from inside the app would need a second sign-in (an OAuth app wi
 ## 3. Shapes
 
 ```ts
-type Badge = "needs_reply" | "ci_failing" | "conflict" | "approved" | "ci_waiting" | "stale";
+type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "approved" | "ci_waiting" | "stale";
 
 interface PrSummary {
   id: string;                 // backend id
@@ -72,7 +72,7 @@ interface RunView {
 
 `RunView` is built from the adapter's `RunStatus`; `confirmed` is added by the backend. The `RunHandle` stays on the server.
 
-`needs_reply` means the latest comment that isn't from the user or a bot has no later reply or commit from the user.
+`needs_reply` means the latest comment that isn't from the user or a bot has no later reply or commit from the user. `bot_review` means a bot's review still requests changes and the user has not commented or committed since.
 
 ## 4. Endpoints
 

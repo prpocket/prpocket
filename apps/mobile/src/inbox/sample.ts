@@ -34,5 +34,8 @@ export const samplePrSource: PrSource = {
       ],
     };
   },
+  async get() {
+    throw new Error("Sample pull requests have no details.");
+  },
   async refresh() {},
 };

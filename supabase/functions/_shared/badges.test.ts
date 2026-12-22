@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PullComment } from "../../../packages/github/src/index.ts";
-import { badgesFor, isApproved, needsReply, type PrFacts } from "./badges.ts";
+import { badgesFor, botReview, isApproved, needsReply, type PrFacts } from "./badges.ts";
 
 const day = (n: number) => `2026-12-${String(n).padStart(2, "0")}T00:00:00Z`;
 const say = (author: string, n: number, extra: Partial<PullComment> = {}): PullComment =>
@@ -53,4 +53,18 @@ test("badges come most urgent first", () => {
   assert.deepEqual(badgesFor(null, day(19), now), []);
   assert.deepEqual(badgesFor(null, day(6), now), []);
   assert.deepEqual(badgesFor(null, day(5), now), ["stale"]);
+});
+
+test("a bot's request for changes counts until the author answers it", () => {
+  const rabbit = (n: number, reviewState: string) => say("rabbit[bot]", n, { isBot: true, reviewState });
+  const check = (reviews: PullComment[], comments: PullComment[] = [], commitDay?: number) =>
+    botReview("me", [...comments, ...reviews], reviews, commitDay ? [{ sha: "a", author: "me", at: day(commitDay) }] : []);
+  assert.equal(check([rabbit(2, "CHANGES_REQUESTED")]), true);
+  assert.equal(check([rabbit(2, "CHANGES_REQUESTED"), rabbit(3, "COMMENTED")]), true);
+  assert.equal(check([rabbit(2, "CHANGES_REQUESTED"), rabbit(3, "APPROVED")]), false);
+  assert.equal(check([rabbit(2, "CHANGES_REQUESTED")], [say("me", 3)]), false);
+  assert.equal(check([rabbit(2, "CHANGES_REQUESTED")], [], 3), false);
+  assert.equal(check([rabbit(4, "CHANGES_REQUESTED")], [], 3), true);
+  assert.equal(check([rabbit(2, "COMMENTED")]), false);
+  assert.equal(check([say("boss", 2, { reviewState: "CHANGES_REQUESTED" })]), false);
 });

@@ -1,13 +1,15 @@
 // What a PR needs from its author. Pure functions over what GitHub reported.
 import type { Check, PullComment, PullCommit } from "../../../packages/github/src/index.ts";
 
-export type Badge = "needs_reply" | "ci_failing" | "conflict" | "approved" | "ci_waiting" | "stale";
+export type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "approved" | "ci_waiting" | "stale";
 
 /** What is stored for a PR. No comment text. */
 export interface PrFacts {
   headSha: string;
   needsReply: boolean;
   approved: boolean;
+  /** A bot's request for changes is unanswered. Missing on rows stored before this existed. */
+  botReview?: boolean;
   conflict: boolean;
   /** GitHub had not finished working out mergeability. */
   mergeablePending: boolean;
@@ -36,27 +38,51 @@ export function needsReply(login: string, comments: PullComment[], commits: Pull
       if (!silent) asked = Math.max(asked, at);
     }
   }
+  return asked > Math.max(answered, lastCommitBy(login, commits));
+}
+
+/** When the author last pushed work, or -Infinity. */
+function lastCommitBy(login: string, commits: PullCommit[]): number {
+  let latest = -Infinity;
   for (const commit of commits) {
     // No login means an email GitHub can't match; on the author's branch that is the author.
     if (commit.author === null || same(commit.author, login) || commit.author === AGENT) {
-      answered = Math.max(answered, Date.parse(commit.at));
+      latest = Math.max(latest, Date.parse(commit.at));
     }
   }
-  return asked > answered;
+  return latest;
+}
+
+/** Each reviewer's standing verdict. A later plain comment does not withdraw it. */
+function verdicts(reviews: PullComment[]): Map<string, PullComment> {
+  const latest = new Map<string, PullComment>();
+  for (const r of [...reviews].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+    if (r.reviewState === "APPROVED" || r.reviewState === "CHANGES_REQUESTED" || r.reviewState === "DISMISSED") {
+      latest.set(r.author, r);
+    }
+  }
+  return latest;
+}
+
+/**
+ * A bot still asks for changes, and the user has not commented or committed since.
+ * Comment-only bot reviews are left out: GitHub's REST API can't say which threads are resolved.
+ */
+export function botReview(login: string, comments: PullComment[], reviews: PullComment[], commits: PullCommit[]): boolean {
+  let answered = lastCommitBy(login, commits);
+  for (const c of comments) {
+    if (same(c.author, login)) answered = Math.max(answered, Date.parse(c.at));
+  }
+  return [...verdicts(reviews).values()].some(
+    (r) => r.isBot && r.reviewState === "CHANGES_REQUESTED" && Date.parse(r.at) > answered,
+  );
 }
 
 /** At least one approval stands, and no one is still asking for changes. */
 export function isApproved(login: string, reviews: PullComment[]): boolean {
-  const latest = new Map<string, string>();
-  for (const r of [...reviews].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
-    if (r.isBot || same(r.author, login)) continue;
-    // A later plain comment does not withdraw a verdict.
-    if (r.reviewState === "APPROVED" || r.reviewState === "CHANGES_REQUESTED" || r.reviewState === "DISMISSED") {
-      latest.set(r.author, r.reviewState);
-    }
-  }
-  const verdicts = [...latest.values()];
-  return verdicts.includes("APPROVED") && !verdicts.includes("CHANGES_REQUESTED");
+  const human = reviews.filter((r) => !r.isBot && !same(r.author, login));
+  const states = [...verdicts(human).values()].map((r) => r.reviewState);
+  return states.includes("APPROVED") && !states.includes("CHANGES_REQUESTED");
 }
 
 /** Most urgent first. `facts` is null until the PR's details have been read. */
@@ -65,6 +91,7 @@ export function badgesFor(facts: PrFacts | null, updatedAt: string, now: number)
   if (facts?.needsReply) badges.push("needs_reply");
   if (facts?.checks.includes("failed")) badges.push("ci_failing");
   if (facts?.conflict) badges.push("conflict");
+  if (facts?.botReview) badges.push("bot_review");
   if (facts?.approved) badges.push("approved");
   if (facts?.checks.includes("waiting_approval")) badges.push("ci_waiting");
   if (now - Date.parse(updatedAt) > STALE_DAYS * 86_400_000) badges.push("stale");

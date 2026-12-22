@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { knownBadges, mergePage, sortInbox, timeAgo } from "./logic.ts";
+import { knownBadges, mergePage, plainText, sortChecks, sortInbox, timeAgo } from "./logic.ts";
 import type { Badge, PrSummary } from "./types.ts";
 
 const pr = (id: string, badges: Badge[], updatedAt = "2026-12-20T00:00:00Z"): PrSummary => ({
@@ -39,4 +39,22 @@ test("describes how long ago", () => {
   assert.equal(timeAgo("2026-12-22T09:00:00Z", now), "3 h ago");
   assert.equal(timeAgo("2026-12-19T12:00:00Z", now), "3 d ago");
   assert.equal(timeAgo("nonsense", now), "");
+});
+
+test("shows comments as readable text", () => {
+  const body = [
+    "<!-- hidden -->",
+    "## Summary",
+    "**Fix** the [guard](https://x.test) here.",
+    "<details><summary>a</summary><details><summary>b</summary>inner</details>outer</details>",
+    "![img](https://x.test/i.png)<sub>small</sub>",
+  ].join("\r\n");
+  assert.equal(plainText(body), "Summary\nFix the guard here.\n\nsmall");
+  assert.equal(plainText("a < b && c > d"), "a < b && c > d");
+});
+
+test("lists failed checks first", () => {
+  const check = (name: string, state: "passed" | "failed" | "running") => ({ name, state, url: "" });
+  const checks = [check("a", "passed"), check("b", "running"), check("c", "failed")];
+  assert.deepEqual(sortChecks(checks).map((c) => c.name), ["c", "b", "a"]);
 });
