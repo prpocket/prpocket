@@ -15,6 +15,8 @@ export interface RunReport {
 }
 
 const LABEL = /^[\s>*_#-]*(SUMMARY|DONE|PARTLY|NOT DONE|TESTS|UNSURE)[*_]*\s*:[*_]*\s*(.*)$/;
+/** Claude saving its work on the staging branch. To the user, "pushed" would mean their own branch. */
+const HOUSEKEEPING = /^(commit|push)[\s\S]*(prpocket\/fix-|git push|staging branch)/i;
 const NOTHING = /^(none|nothing|n\/a|no|-)?\.?$/i;
 
 export function readReport(note: string): RunReport {
@@ -44,7 +46,7 @@ export function readReport(note: string): RunReport {
         const result = word.toLowerCase().replace(" ", "_") as "passed" | "failed" | "not_run";
         report.tests = { result, ...(rest ? { note: rest } : {}) };
       } else if (text) report.unsure.push(`Tests: ${text}`);
-    } else if (NOTHING.test(text)) continue;
+    } else if (NOTHING.test(text) || (label === "DONE" && HOUSEKEEPING.test(text))) continue;
     else if (label === "UNSURE") report.unsure.push(text);
     else report.items.push({ status: label === "DONE" ? "done" : label === "PARTLY" ? "partly" : "not_done", text });
   }

@@ -37,7 +37,7 @@ Agreed in [API.md](API.md), being built in parallel. Move a line to "Done" once 
 - Claude's report, questions that change nothing, and follow-ups. Not yet run on GitHub with the current workflow (version 6).
 - For maintainers: Claude explains someone else's pull request before you review it, reading only. It worked on a small test pull request on GitHub on 23 December 2026, started without the app. Not yet tried from a phone or on a large pull request.
 - The Projects tab for maintainers: everything open in a project, by whose turn it is. Saved replies for reviews.
-- Solving an issue: Claude works on a new branch in your fork, and you open the pull request on GitHub. Not yet run on GitHub from start to end.
+- Solving an issue: Claude works on a new branch in your fork, and you open the pull request on GitHub. It worked on a small test issue on GitHub on 23 December 2026, started without the app: solved in 59 seconds and pushed to the branch. Not yet tried from a phone or on a large project.
 - For maintainers: answering and closing issues, and labels. Not yet tried on GitHub.
 - Project documents, issue templates and automatic checks (CI).
 
