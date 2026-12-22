@@ -88,7 +88,7 @@ npx supabase@2 functions deploy
 
 Changing `TOKEN_ENCRYPTION_KEY` later makes stored tokens unreadable, so users must sign in again.
 
-Deployed to the project on 22 Dec 2026.
+Deployed to the project on 22 Dec 2026, and a real sign-in passed all three checks the same day.
 
 ## 5. Check a real sign-in
 
