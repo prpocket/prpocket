@@ -1,3 +1,5 @@
+import type { JobStep } from "./stages.ts";
+
 /** Identifies a pull request in the upstream project. */
 export interface PrRef {
   owner: string;
@@ -31,10 +33,10 @@ export interface RunHandle {
 }
 
 export type RunStatus =
-  | { state: "queued" | "running" | "unknown"; url?: string }
+  | { state: "queued" | "running" | "unknown"; url?: string; steps?: JobStep[] }
   /** The agent's commit is on the staging branch. The PR has not moved yet. */
   | { state: "staged"; commitSha: string; url?: string }
-  | { state: "failed"; reason: string; url?: string };
+  | { state: "failed"; reason: string; url?: string; steps?: JobStep[] };
 
 /** One implementation per way of reaching an AI agent. */
 export interface AgentAdapter {
@@ -77,6 +79,8 @@ export interface GitHubClient {
     workflow: string;
     title: string;
   }): Promise<WorkflowRun | null>;
+  /** The steps of a run's job so far. Empty until a machine picks it up. */
+  getRunSteps(owner: string, repo: string, runId: number): Promise<JobStep[]>;
   /** What the agent said at the end of a run, or null when it left nothing. */
   getRunNote(owner: string, repo: string, runId: number): Promise<string | null>;
 }
@@ -141,13 +145,18 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     if (!found) return { state: "queued" };
     const { url } = found;
     if (found.status === "queued") return { state: "queued", url };
-    if (found.status === "in_progress") return { state: "running", url };
+    if (found.status === "in_progress") {
+      return { state: "running", url, steps: await this.github.getRunSteps(head.owner, head.repo, found.id) };
+    }
     if (found.conclusion !== "success") {
-      const note = await this.github.getRunNote(head.owner, head.repo, found.id);
+      const [note, steps] = await Promise.all([
+        this.github.getRunNote(head.owner, head.repo, found.id),
+        this.github.getRunSteps(head.owner, head.repo, found.id),
+      ]);
       const reason = note
-        ? `Nothing to review. Claude said: ${note}`
+        ? `Claude said: ${note}`
         : `The workflow ended as ${found.conclusion ?? "unknown"}. Its log on GitHub may say why.`;
-      return { state: "failed", reason, url };
+      return { state: "failed", reason, url, steps };
     }
     // An agent can report success without its commit ever reaching GitHub.
     const commitSha = await this.stagedSha(run);

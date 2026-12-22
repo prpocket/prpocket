@@ -4,7 +4,7 @@ import { isActive } from "./logic";
 import { prSource } from "./source";
 import type { RunView } from "./types";
 
-const POLL_MS = 6_000;
+const POLL_MS = 4_000;
 
 /** Follows a run until there is something to review or it ends. A missed check is retried by the next one. */
 export function useRun(run: RunView | null, onChange: (run: RunView) => void) {

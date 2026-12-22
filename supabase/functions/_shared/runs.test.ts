@@ -30,6 +30,7 @@ function setup() {
     run: null as null | { status: string; conclusion: string | null; url: string },
     secrets: ["CLAUDE_CODE_OAUTH_TOKEN"],
     startError: null as null | Error,
+    note: null as null | string,
   };
   const github = {
     getPull: async () => ({ open: true, head: { owner: "me", repo: "r", branch: "fix" } }),
@@ -43,6 +44,8 @@ function setup() {
       world.started++;
     },
     findWorkflowRun: async () => world.run,
+    getRunNote: async () => world.note,
+    getRunSteps: async () => [{ name: "Set up job", status: "in_progress", conclusion: null, startedAt: "2026-12-22T10:00:00Z", completedAt: null }],
     fastForwardBranch: async ({ branch }: { branch: string }, sha: string) => void (branches[branch] = sha),
     compare: async () => ({ truncated: false, files: [{ path: "a.js", additions: 1, deletions: 0, patch: "+x" }] }),
   };
@@ -120,4 +123,14 @@ test("a run GitHub never lists fails", async () => {
   await startRun(deps, "u", PR, body);
   later(31 * 60_000);
   assert.equal((await getRun(deps, "u", ID)).state, "failed");
+});
+
+test("shows live stages, and says what to do about a rejected token", async () => {
+  const { deps, world } = setup();
+  await startRun(deps, "u", PR, body);
+  world.run = { status: "in_progress", conclusion: null, url: "https://github.com/me/r/actions/runs/1" };
+  assert.deepEqual((await getRun(deps, "u", ID)).stages?.[0], { label: "Starting a machine", state: "running", startedAt: "2026-12-22T10:00:00Z" });
+  world.run = { ...world.run, status: "completed", conclusion: "failure" };
+  world.note = "Failed to authenticate. API Error: 401 Invalid bearer token";
+  assert.match((await getRun(deps, "u", ID)).reason ?? "", /copy the whole token/);
 });

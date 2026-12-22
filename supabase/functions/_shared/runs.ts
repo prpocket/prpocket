@@ -1,6 +1,7 @@
 // Starting Claude on a PR, following it, and moving the PR branch once the user
 // confirms. Storage and GitHub are injected, so it is testable offline.
 import { ClaudeWorkflowAdapter, type GitHubClient, type RunHandle } from "../../../packages/agents/src/index.ts";
+import { type JobStep, type Stage, stagesOf } from "../../../packages/agents/src/stages.ts";
 import { checkForkSetup, type ForkInspector } from "../../../packages/agents/src/setup.ts";
 import { GitHubError, type Comparison, type GitHubRest } from "../../../packages/github/src/index.ts";
 import { ApiError } from "./errors.ts";
@@ -41,6 +42,8 @@ export interface RunView {
   stagedSha?: string;
   reason?: string;
   logUrl?: string;
+  /** Live progress, only while GitHub is being asked. */
+  stages?: Stage[];
   createdAt: string;
 }
 
@@ -160,16 +163,22 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
     return viewOf(await save(deps, userId, run, { state: "confirmed" }));
   }
   const status = await new ClaudeWorkflowAdapter(github, () => run.id).status(run.handle);
+  const steps: JobStep[] = "steps" in status && status.steps ? status.steps : [];
   if (status.state === "queued" && tooOld) return viewOf(await save(deps, userId, run, never));
-  return viewOf(
-    await save(deps, userId, run, {
+  const saved = await save(deps, userId, run, {
       state: status.state,
       logUrl: status.url ?? run.logUrl,
       stagedSha: status.state === "staged" ? status.commitSha : null,
-      reason: status.state === "failed" ? status.reason : null,
-    }),
-  );
+      reason: status.state === "failed" ? explain(status.reason) : null,
+    });
+  return { ...viewOf(saved), ...(status.state === "staged" ? {} : { stages: stagesOf(steps) }) };
 }
+
+/** Claude's own error for a bad token doesn't say what to do about it. */
+const explain = (reason: string): string =>
+  /invalid bearer token|failed to authenticate|invalid x-api-key/i.test(reason)
+    ? "Claude didn't accept the token saved on GitHub. Run claude setup-token on your computer, copy the whole token as one line, and save it again as CLAUDE_CODE_OAUTH_TOKEN."
+    : reason;
 
 export async function getDiff(deps: RunDeps, userId: string, id: string) {
   const run = await owned(deps, userId, id);

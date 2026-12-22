@@ -40,6 +40,8 @@ test("every generated workflow passes the setup check and allows only its own co
     );
     assert.equal(report.ready, true);
     assert.equal(file.includes("undefined"), false);
-    assert.equal(file.includes("Bash(npm test)"), tools.check === "npm test");
+    assert.equal(report.outdated, false);
+    assert.equal(file.includes("Bash(bash /tmp/prpocket-check.sh)"), tools.install);
+    assert.equal(file.includes("Bash(./mvnw -B -q test)"), tools.kind === "maven");
   }
 });

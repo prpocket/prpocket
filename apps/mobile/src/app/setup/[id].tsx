@@ -53,10 +53,11 @@ export default function SetupScreen() {
   const github = `https://github.com/${repo}`;
   const status = (name: string) => pr.setup.checks.find((c) => c.id === name)?.status;
   const access = status("app-access") !== "missing";
-  const workflow = status("workflow-file") === "ok" && status("workflow-version") === "ok";
+  const outdated = pr.setup.outdated === true && status("workflow-file") === "ok";
+  const workflow = status("workflow-file") === "ok" && status("workflow-version") === "ok" && !outdated;
 
   const add = () =>
-    Alert.alert("Open a setup pull request?", `PRPocket adds one workflow file in ${repo}. You review and merge it on GitHub.`, [
+    Alert.alert("Open a setup pull request?", `PRPocket ${outdated ? "replaces its" : "adds one"} workflow file in ${repo}. You review and merge it on GitHub.`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Open it",
@@ -93,14 +94,16 @@ export default function SetupScreen() {
         </Step>
         <Step
           number={2}
-          title="Add the workflow"
+          title={outdated ? "Update the workflow" : "Add the workflow"}
           done={workflow}
           hint={
             added
               ? added.check
                 ? `Claude will run "${added.check}" before each commit. Review and merge the pull request.`
                 : "No test command was found, so Claude commits without one. Review and merge the pull request."
-              : "PRPocket opens a pull request in your fork, fitted to this project."
+              : outdated
+                ? "The new version is faster. If you edited the file, check your changes in the pull request."
+                : "PRPocket opens a pull request in your fork, fitted to this project."
           }
         >
           {added ? (

@@ -18,7 +18,7 @@ export const RUN_LABEL: Record<RunView["state"], string> = {
   running: "Claude is working",
   staged: "Claude's change is ready",
   confirmed: "Pushed to the PR",
-  failed: "Nothing to review",
+  failed: "No change made",
   unknown: "Status unknown",
   discarded: "Discarded",
 };

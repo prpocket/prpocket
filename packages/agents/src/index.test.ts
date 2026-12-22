@@ -46,6 +46,7 @@ function fakeGitHub() {
       return state.run;
     },
     getRunNote: async () => state.note,
+    getRunSteps: async () => [],
   };
   return { state, client };
 }

@@ -1,7 +1,8 @@
+# prpocket-workflow: 2
 # PRPocket: lives at .github/workflows/prpocket-fix.yml on the DEFAULT branch of your fork.
 #
 # Claude works on a staging branch (prpocket/fix-<id>). Your PR only moves when you confirm in the app.
-# If the project's setup or check command below is wrong, edit it here.
+# If the project's setup or check command (npm test) is wrong, edit it here.
 #
 # It also needs, once per fork:
 #   1. Actions enabled.
@@ -35,6 +36,8 @@ jobs:
     timeout-minutes: 30
     env:
       HUSKY: 0 # The project's git hooks would run on Claude's commit
+      BASH_DEFAULT_TIMEOUT_MS: 900000 # Test suites can take longer than Claude's usual two minutes
+      BASH_MAX_TIMEOUT_MS: 900000
     permissions:
       contents: read # Claude pushes with the Claude app's token, not this one
       id-token: write
@@ -79,7 +82,8 @@ jobs:
             The original project's latest code is already fetched as ${{ steps.upstream.outputs.ref }}.
             Merge it only if the task asks for that. Don't rebase.
 
-            Run npm test. If it passes, commit, then push with exactly: git push origin HEAD
+            When you have changed something, run exactly: npm test
+            If it passes, commit, then push with exactly: git push origin HEAD
             If the check already failed before your change for another reason, say so and commit anyway.
             Never force push and never push to another branch.
             If the task can't be done or is unclear, commit nothing and say why.

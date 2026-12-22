@@ -1,6 +1,13 @@
 // Copied from docs/API.md section 3.
 export type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "approved" | "ci_waiting" | "stale";
 
+export interface RunStage {
+  label: string;
+  state: "waiting" | "running" | "done" | "failed";
+  startedAt?: string;
+  seconds?: number;
+}
+
 export interface RunView {
   id: string;
   state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded";
@@ -8,6 +15,8 @@ export interface RunView {
   stagedSha?: string;
   reason?: string;
   logUrl?: string;
+  /** Live progress. Only GET /runs/:id sends it. */
+  stages?: RunStage[];
   createdAt: string;
 }
 
@@ -42,6 +51,8 @@ export interface PrCheck {
 
 export interface SetupReport {
   ready: boolean;
+  /** The workflow works, but a newer one is available. */
+  outdated?: boolean;
   checks: { id: string; status: "ok" | "missing" | "unknown"; message: string }[];
 }
 
