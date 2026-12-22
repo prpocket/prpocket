@@ -2,16 +2,16 @@ import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
 
 import { useTheme } from "./theme";
 
-export function Button({ label, onPress, busy = false }: { label: string; onPress: () => void; busy?: boolean }) {
+export function Button({ label, onPress, busy = false, disabled = false }: { label: string; onPress: () => void; busy?: boolean; disabled?: boolean }) {
   const theme = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: busy, busy }}
-      disabled={busy}
+      accessibilityState={{ disabled: busy || disabled, busy }}
+      disabled={busy || disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, { backgroundColor: theme.accent, opacity: pressed || busy ? 0.7 : 1 }]}
+      style={({ pressed }) => [styles.button, { backgroundColor: theme.accent, opacity: disabled ? 0.4 : pressed || busy ? 0.7 : 1 }]}
     >
       {busy ? (
         <ActivityIndicator color={theme.onAccent} />

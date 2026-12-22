@@ -11,3 +11,5 @@ verify_jwt = false
 verify_jwt = false
 [functions.prs]
 verify_jwt = false
+[functions.runs]
+verify_jwt = false

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PullComment } from "../../../packages/github/src/index.ts";
-import { badgesFor, botReview, isApproved, needsReply, type PrFacts } from "./badges.ts";
+import { badgesFor, botReview, isApproved, needsReply, reviewersFor, type PrFacts } from "./badges.ts";
 
 const day = (n: number) => `2026-12-${String(n).padStart(2, "0")}T00:00:00Z`;
 const say = (author: string, n: number, extra: Partial<PullComment> = {}): PullComment =>
@@ -67,4 +67,10 @@ test("a bot's request for changes counts until the author answers it", () => {
   assert.equal(check([rabbit(4, "CHANGES_REQUESTED")], [], 3), true);
   assert.equal(check([rabbit(2, "COMMENTED")]), false);
   assert.equal(check([say("boss", 2, { reviewState: "CHANGES_REQUESTED" })]), false);
+});
+
+test("reviewers carry their standing verdict", () => {
+  const review = (author: string, n: number, reviewState: string) => say(author, n, { reviewState });
+  const list = reviewersFor("me", [review("a", 1, "APPROVED"), review("a", 2, "COMMENTED"), review("b", 3, "COMMENTED"), review("me", 4, "COMMENTED")], ["c"]);
+  assert.deepEqual(list.map((r) => [r.login, r.state]), [["a", "approved"], ["b", "commented"], ["c", "requested"]]);
 });

@@ -78,6 +78,26 @@ export function botReview(login: string, comments: PullComment[], reviews: PullC
   );
 }
 
+export interface Reviewer {
+  login: string;
+  isBot: boolean;
+  state: "requested" | "approved" | "changes_requested" | "commented" | "dismissed";
+}
+
+/** Everyone who reviewed or was asked to, with where each stands now. The author is left out. */
+export function reviewersFor(login: string, reviews: PullComment[], requested: string[]): Reviewer[] {
+  const others = reviews.filter((r) => r.author && !same(r.author, login));
+  const standing = verdicts(others);
+  const found = new Map<string, Reviewer>();
+  for (const r of others) {
+    const state = (standing.get(r.author)?.reviewState ?? "COMMENTED").toLowerCase() as Reviewer["state"];
+    found.set(r.author, { login: r.author, isBot: r.isBot, state });
+  }
+  // Asked again after reviewing means the new review is what counts.
+  for (const name of requested) found.set(name, { login: name, isBot: name.endsWith("[bot]"), state: "requested" });
+  return [...found.values()];
+}
+
 /** At least one approval stands, and no one is still asking for changes. */
 export function isApproved(login: string, reviews: PullComment[]): boolean {
   const human = reviews.filter((r) => !r.isBot && !same(r.author, login));

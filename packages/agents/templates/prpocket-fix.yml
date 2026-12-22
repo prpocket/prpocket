@@ -9,14 +9,6 @@
 #   4. If the project doesn't use `npm test`, change it in both places below. If it has
 #      dependencies, add an install step before the Claude step.
 #
-#
-# Setup, once per fork:
-#   1. Enable Actions on the fork.
-#   2. Install the Claude GitHub App (https://github.com/apps/claude) for this fork only.
-#   3. Save CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY as an Actions secret.
-#   4. If the project doesn't use `npm test`, change it in both places below. If it has
-#      dependencies, add an install step before the Claude step.
-#
 name: PRPocket fix
 run-name: PRPocket ${{ inputs.request_id }}
 

@@ -1,4 +1,4 @@
-import type { Badge, PrCheck, PrSummary, RunView } from "./types.ts";
+import type { Badge, PrCheck, PrSummary, PrThread, Reviewer, RunView } from "./types.ts";
 
 /** Most urgent first. */
 const ORDER: Badge[] = ["needs_reply", "ci_failing", "conflict", "bot_review", "approved", "ci_waiting", "stale"];
@@ -20,6 +20,7 @@ export const RUN_LABEL: Record<RunView["state"], string> = {
   confirmed: "Claude: change confirmed",
   failed: "Claude: run failed",
   unknown: "Claude: status unknown",
+  discarded: "Claude: discarded",
 };
 
 /** Badges this version of the app knows. A newer backend may send more. */
@@ -37,6 +38,32 @@ export function mergePage(items: readonly PrSummary[], page: readonly PrSummary[
   for (const item of page) byId.set(item.id, item);
   return [...byId.values()];
 }
+
+export const REVIEW_LABEL: Record<Reviewer["state"], string> = {
+  requested: "Review requested",
+  approved: "Approved",
+  changes_requested: "Changes requested",
+  commented: "Commented",
+  dismissed: "Dismissed",
+};
+
+export const isActive = (state: RunView["state"]): boolean =>
+  state === "queued" || state === "running" || state === "unknown" || state === "staged";
+
+const MAX_QUOTE = 2_000;
+
+/** Fills the Ask Claude box from a comment. The user reads and edits it before anything is sent. */
+export function askAbout(thread: PrThread): string {
+  const where = thread.path ? ` on ${thread.path}${thread.line ? ` line ${thread.line}` : ""}` : "";
+  const quote = plainText(thread.body).slice(0, MAX_QUOTE);
+  return `Address this review comment from ${thread.author || "a reviewer"}${where}:\n\n${quote}`;
+}
+
+export const askAboutChecks = (checks: readonly PrCheck[]): string =>
+  `These checks fail on this pull request: ${checks.filter((c) => c.state === "failed").map((c) => c.name).join(", ")}. Find the cause and fix it.`;
+
+export const ASK_CONFLICT =
+  "Merge the original project's latest code into this branch and resolve the conflicts. Keep the intent of both sides.";
 
 export const CHECK_LABEL: Record<PrCheck["state"], string> = {
   failed: "Failed",

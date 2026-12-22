@@ -17,6 +17,10 @@ function pr(number: number, repo: string, title: string, badges: PrSummary["badg
   };
 }
 
+async function noDetails(): Promise<never> {
+  throw new Error("Sample pull requests have no details.");
+}
+
 export const samplePrSource: PrSource = {
   async list() {
     return {
@@ -34,8 +38,11 @@ export const samplePrSource: PrSource = {
       ],
     };
   },
-  async get() {
-    throw new Error("Sample pull requests have no details.");
-  },
+  get: noDetails,
+  startRun: noDetails,
+  getRun: noDetails,
+  getDiff: noDetails,
+  confirmRun: noDetails,
+  discardRun: noDetails,
   async refresh() {},
 };

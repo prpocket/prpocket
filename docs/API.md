@@ -57,11 +57,15 @@ interface PrDetail extends PrSummary {
   threads: { id: string; author: string; isBot: boolean; body: string; path?: string; line?: number; url: string; at: string }[];
   checks: { name: string; state: "passed" | "failed" | "running" | "waiting_approval"; url: string }[];
   setup: SetupReport;         // from packages/agents/src/setup.ts
+  body: string;               // description, Markdown
+  baseBranch: string;
+  reviewers: { login: string; isBot: boolean; state: "requested" | "approved" | "changes_requested" | "commented" | "dismissed" }[];
+  latestRun?: RunView;
 }
 
 interface RunView {
   id: string;
-  state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown";
+  state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded";
   instruction: string;        // exactly what Claude was told
   stagedSha?: string;         // only when staged or confirmed
   reason?: string;            // only when failed
@@ -86,8 +90,9 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `GET /prs/:id` | | `PrDetail` |
 | `POST /prs/:id/runs` | `{ instruction, requestKey }` | `RunView` |
 | `GET /runs/:id` | | `RunView` |
-| `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions }[], truncated }` |
+| `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions }[], truncated, compareUrl }` |
 | `POST /runs/:id/confirm` | `{ stagedSha }` | `RunView` |
+| `POST /runs/:id/discard` | | `RunView` (gives up on a run; the PR is untouched) |
 | `PUT /me/anthropic-key` | `{ key }` | `204` |
 | `DELETE /me/anthropic-key` | | `204` |
 | `PUT /me/push-token` | `{ expoToken }` | `204` |
