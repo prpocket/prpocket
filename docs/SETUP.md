@@ -71,13 +71,19 @@ Don't create tables by hand; they will come from `supabase/migrations/`. A free 
    - `GITHUB_APP_CLIENT_ID`: the Client ID
    - `GITHUB_APP_CLIENT_SECRET`: the secret you just copied
    - `TOKEN_ENCRYPTION_KEY`: 32 random bytes in base64
+
+   This PowerShell puts a new key on the clipboard without showing it:
+
+   ```powershell
+   $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) | Set-Clipboard
+   ```
 4. Sign the command-line tool in, then link, migrate and deploy:
 
 ```powershell
-npx supabase login
-npx supabase link --project-ref tgmrmvkmsewhfxnfzqwf
-npx supabase db push
-npx supabase functions deploy
+npx supabase@2 login
+npx supabase@2 link --project-ref tgmrmvkmsewhfxnfzqwf
+npx supabase@2 db push
+npx supabase@2 functions deploy
 ```
 
 Changing `TOKEN_ENCRYPTION_KEY` later makes stored tokens unreadable, so users must sign in again.
