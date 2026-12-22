@@ -44,7 +44,7 @@ function Screens() {
   return (
     <Stack screenOptions={{ headerShadowVisible: false, headerStyle: { backgroundColor: theme.background }, headerBackButtonDisplayMode: "minimal" }}>
       <Stack.Protected guard={session !== null}>
-        <Stack.Screen name="index" options={{ title: "Inbox" }} />
+        <Stack.Screen name="(tabs)" options={{ title: "Inbox", headerShown: false }} />
         <Stack.Screen name="pr/[id]" options={{ title: "" }} />
         <Stack.Screen name="run/[id]" options={{ title: "Claude run" }} />
         <Stack.Screen name="setup/[id]" options={{ title: "Set up Claude" }} />
