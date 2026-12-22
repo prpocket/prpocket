@@ -3,6 +3,7 @@ import { GitHubError, GitHubRest } from "../../../packages/github/src/index.ts";
 import { AuthError, githubTokenFor } from "./auth.ts";
 import { inboxStore } from "./inbox-store.ts";
 import type { RunDeps } from "./runs.ts";
+import { ownPrOnly } from "./reviews.ts";
 import { runStore } from "./runs-store.ts";
 import { admin, deps } from "./server.ts";
 
@@ -31,10 +32,17 @@ const boundedFetch: typeof fetch = async (input, init) => {
 export const userGitHub = (db: Db, userId: string) => async (): Promise<GitHubRest> =>
   new GitHubRest({ token: await githubTokenFor(await deps(db), userId), fetch: boundedFetch });
 
+/** For following runs that exist. Anything that starts work on a branch takes `branchDeps`. */
 export const runDeps = (db: Db, github: () => Promise<GitHubRest>): RunDeps => ({
   store: runStore(db),
   pr: (userId, prId) => inboxStore(db).getRow(userId, prId),
   github,
   now: Date.now,
   newId: () => crypto.randomUUID(),
+});
+
+/** The one guard for Claude runs, setup, updating and squashing: `pr` refuses other people's pull requests. */
+export const branchDeps = (db: Db, github: () => Promise<GitHubRest>): RunDeps => ({
+  ...runDeps(db, github),
+  pr: ownPrOnly(inboxStore(db).getRow),
 });

@@ -10,7 +10,7 @@ const other = { id: "user-b", login: "other" };
 
 function memoryStore() {
   const rows = new Map<string, PrRow & { userId: string }>();
-  const syncs = new Map<string, { attempted: number; syncedAt?: string }>();
+  const syncs = new Map<string, { attempted: number; author?: string; reviewer?: string }>();
   let ids = 0;
   const mine = (u: string) => [...rows.values()].filter((r) => r.userId === u);
   const own = (u: string, id: string) => (rows.get(id)?.userId === u ? rows.get(id)! : null);
@@ -21,18 +21,20 @@ function memoryStore() {
       syncs.set(u, { ...s, attempted: now });
       return { ok: true };
     },
-    finishSync: async (u, at) => void (syncs.get(u)!.syncedAt = at),
-    getSyncedAt: async (u) => syncs.get(u)?.syncedAt ?? null,
+    finishSync: async (u, at, roles) => roles.forEach((role) => (syncs.get(u)![role] = at)),
+    getSyncedAt: async (u, role) => syncs.get(u)?.[role] ?? null,
     listRows: async (u) => mine(u).map((r) => ({ ...r })),
-    pageRows: async (u, after, limit) =>
+    pageRows: async (u, role, after, limit) =>
       mine(u)
+        .filter((r) => r.role === role)
         .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || a.id.localeCompare(b.id))
         .filter((r) => !after || Date.parse(r.updatedAt) < Date.parse(after.updatedAt) ||
           (Date.parse(r.updatedAt) === Date.parse(after.updatedAt) && r.id > after.id))
         .slice(0, limit),
     getRow: async (u, id) => own(u, id) && { ...own(u, id)! },
-    savePulls: async (u, pulls) => {
-      for (const p of pulls) {
+    savePulls: async (u, role, pulls) => {
+      for (const { reviewRequested: _, author = null, ...found } of pulls) {
+        const p = { ...found, role, author };
         const old = mine(u).find((r) => r.owner === p.owner && r.repo === p.repo && r.number === p.number);
         if (old) Object.assign(old, p);
         else {
@@ -47,7 +49,7 @@ function memoryStore() {
     },
     deleteRows: async (u, list) => void list.forEach((id) => own(u, id) && rows.delete(id)),
   };
-  return { store, rows };
+  return { store, rows, syncs };
 }
 
 const T0 = Date.parse("2026-12-22T12:00:00Z");
@@ -59,6 +61,13 @@ function world(pulls: FoundPull[] = [found(1)]) {
     now: T0,
     pulls,
     complete: true,
+    toReview: [] as FoundPull[],
+    reviewComplete: true,
+    reviewSearchFails: null as Error | null,
+    requested: [] as string[],
+    requestedTeams: [] as string[],
+    headSha: "sha1",
+    myReview: null as string | null,
     open: true,
     mergeable: true as boolean | null,
     checks: ["passed"] as ("passed" | "failed" | "running")[],
@@ -67,7 +76,7 @@ function world(pulls: FoundPull[] = [found(1)]) {
     calls: [] as string[],
     built: 0,
   };
-  const { store, rows } = memoryStore();
+  const { store, rows, syncs } = memoryStore();
   const note = (name: string, n?: number) => {
     state.calls.push(n === undefined ? name : `${name}:${n}`);
     const error = n === undefined ? null : state.fail?.(n);
@@ -80,19 +89,31 @@ function world(pulls: FoundPull[] = [found(1)]) {
       state.built++;
       return {
         searchOpenPulls: async () => (note("search"), { pulls: state.pulls, complete: state.complete }),
+        searchReviewPulls: async () => {
+          if (state.reviewSearchFails) throw state.reviewSearchFails;
+          return { pulls: state.toReview, complete: state.reviewComplete };
+        },
+        listFiles: async () => ({ files: [], truncated: false }),
+        createReview: async () => "u",
         getPull: async (pr) => {
           note("pull", pr.number);
-          const p = state.pulls.find((x) => x.number === pr.number) ?? found(pr.number);
+          const p = [...state.pulls, ...state.toReview].find((x) => x.number === pr.number) ?? found(pr.number);
           return {
-            title: p.title, url: p.url, updatedAt: p.updatedAt, open: state.open, headSha: "sha1", branch: "fix", baseBranch: "dev",
+            title: p.title, url: p.url, updatedAt: p.updatedAt, open: state.open, headSha: state.headSha, branch: "fix", baseBranch: "dev",
             head: { owner: "me", repo: "app", branch: "fix" }, mergeable: state.mergeable,
+            requestedReviewers: [...state.requested, ...state.requestedTeams], requestedTeams: state.requestedTeams,
           };
         },
         listIssueComments: async (pr) => (note("issue", pr.number), state.comments),
         behindBy: async () => 3,
         listReviewComments: async () => [],
         listReviews: async (pr) =>
-          (note("reviews", pr.number), [{ id: "r1", author: "boss", isBot: false, body: "", url: "u", at: "2026-12-01T00:00:00Z", reviewState: "APPROVED" }]),
+          (note("reviews", pr.number), [
+            { id: "r1", author: "boss", isBot: false, body: "", url: "u", at: "2026-12-01T00:00:00Z", reviewState: "APPROVED" },
+            ...(state.myReview
+              ? [{ id: "r2", author: "me", isBot: false, body: "", url: "u", at: "2026-12-02T00:00:00Z", reviewState: "COMMENTED", commitId: state.myReview }]
+              : []),
+          ]),
         listCommits: async () => [],
         listChecks: async () => (note("checks"), state.checks.map((s) => ({ name: "ci", state: s, url: "u" }))),
         getFile: async () => null,
@@ -101,7 +122,7 @@ function world(pulls: FoundPull[] = [found(1)]) {
       };
     },
   };
-  return { deps, state, rows };
+  return { deps, state, rows, syncs };
 }
 
 const code = (c: string) => (e: unknown) => e instanceof ApiError && e.code === c;
@@ -197,7 +218,7 @@ test("one unreadable PR is skipped, but a rate limit stops the refresh", async (
   const limited = world(Array.from({ length: 10 }, (_, i) => found(i + 1)));
   limited.state.fail = () => new GitHubError("slow down", 403, { retryAfter: 90 });
   await assert.rejects(() => refresh(limited.deps, me), (e: unknown) => e instanceof GitHubError && e.rateLimited);
-  assert.equal(await limited.deps.store.getSyncedAt(me.id), null);
+  assert.equal(await limited.deps.store.getSyncedAt(me.id, "author"), null);
   assert.ok(limited.state.calls.length <= 5, "no new work after the limit");
 });
 
@@ -241,6 +262,124 @@ test("another user's PR, a bad id and a closed PR are all not found", async () =
   state.open = false;
   await assert.rejects(() => getPr(deps, me, item.id), code("not_found"));
   assert.equal(rows.has(item.id), false);
+});
+
+const theirs = (n: number, extra: Partial<FoundPull> = {}): FoundPull => ({ ...found(n), author: "ann", ...extra });
+const numbers = async (deps: InboxDeps, role: "author" | "reviewer") => (await listPrs(deps, me, null, role)).items.map((i) => i.number).sort();
+
+test("each role has its own list, and the user's own PR is never one to review", async () => {
+  const { deps, state } = world([found(1)]);
+  state.toReview = [theirs(1), theirs(2, { reviewRequested: true })];
+  state.requested = ["Me"];
+  await refresh(deps, me);
+  assert.deepEqual(await numbers(deps, "author"), [1]);
+  const [item] = (await listPrs(deps, me, null, "reviewer")).items;
+  assert.deepEqual([item.number, item.role, item.author], [2, "reviewer", "ann"]);
+  assert.deepEqual(item.badges, ["review_requested", "approved"]);
+  const [own] = (await listPrs(deps, me, null)).items;
+  assert.deepEqual([own.role, "author" in own], ["author", false]);
+});
+
+test("one role's list never removes the other role's PRs", async () => {
+  const { deps, state, rows } = world([found(1), found(2)]);
+  state.toReview = [theirs(3), theirs(4)];
+  await refresh(deps, me);
+  const after = async (change: Partial<typeof state>) => {
+    Object.assign(state, change);
+    state.now += 61_000;
+    await refresh(deps, me);
+    return [...rows.values()].map((r) => r.number).sort();
+  };
+  assert.deepEqual(await after({ pulls: [], toReview: [], complete: false, reviewComplete: false }), [1, 2, 3, 4]);
+  assert.deepEqual(await after({ complete: true }), [3, 4]);
+  assert.deepEqual(await after({ pulls: [found(1)], complete: false, reviewComplete: true }), [1]);
+});
+
+test("a closed PR that a cut-off list leaves out goes once it is read", async () => {
+  const { deps, state, rows } = world([]);
+  state.toReview = [theirs(3)];
+  await refresh(deps, me);
+  Object.assign(state, { toReview: [], reviewComplete: false, open: false, now: state.now + 31 * 60_000 });
+  await refresh(deps, me);
+  assert.equal(rows.size, 0);
+});
+
+test("a PR found for the other role moves there, keeps its id and is read again", async () => {
+  const { deps, state, rows } = world([]);
+  state.toReview = [theirs(5)];
+  await refresh(deps, me);
+  const [before] = [...rows.values()];
+  Object.assign(state, { pulls: [found(5)], toReview: [], now: state.now + 61_000 });
+  await refresh(deps, me);
+  const [after] = [...rows.values()];
+  assert.deepEqual([rows.size, after.id, after.role], [1, before.id, "author"]);
+  assert.equal(after.facts?.botReview, false);
+});
+
+test("both roles are read in every refresh, however long one list is", async () => {
+  const many = (from: number, count: number) => Array.from({ length: count }, (_, i) => found(from + i));
+  const read = async (own: number, others: number) => {
+    const { deps, state, rows } = world(many(1, own));
+    state.toReview = many(1000, others).map((p) => ({ ...p, author: "ann" }));
+    await refresh(deps, me);
+    const done = [...rows.values()].filter((r) => r.facts);
+    return [done.filter((r) => r.role === "author").length, done.filter((r) => r.role === "reviewer").length];
+  };
+  assert.deepEqual(await read(50, 50), [MAX_FULL / 2, MAX_FULL / 2]);
+  assert.deepEqual(await read(50, 3), [MAX_FULL - 3, 3]);
+  assert.deepEqual(await read(3, 50), [3, MAX_FULL - 3]);
+});
+
+test("the first visit to a role reads it when an earlier version only read the other", async () => {
+  const { deps, state, syncs } = world();
+  state.toReview = [theirs(2)];
+  syncs.set(me.id, { attempted: 0, author: new Date(T0 - 3_600_000).toISOString() });
+  assert.deepEqual(await numbers(deps, "reviewer"), [2]);
+  state.calls.length = 0;
+  await numbers(deps, "reviewer");
+  assert.deepEqual(state.calls, []);
+});
+
+test("when PRs to review can't be found, the user's own still load and nothing looks empty", async () => {
+  const { deps, state } = world();
+  state.reviewSearchFails = new GitHubError("down", 503);
+  assert.deepEqual(await numbers(deps, "author"), [1]);
+  await assert.rejects(() => listPrs(deps, me, null, "reviewer"), code("rate_limited"));
+  state.now += 61_000;
+  await assert.rejects(() => listPrs(deps, me, null, "reviewer"), code("github_error"));
+  state.reviewSearchFails = new GitHubError("slow down", 403, { retryAfter: 30 });
+  state.now += 61_000;
+  await assert.rejects(() => refresh(deps, me), (e: unknown) => e instanceof GitHubError && e.rateLimited);
+});
+
+test("a request to the user's team counts, also when the detail was opened first", async () => {
+  const { deps, state } = world([]);
+  state.toReview = [theirs(2)];
+  await refresh(deps, me);
+  const [item] = (await listPrs(deps, me, null, "reviewer")).items;
+  Object.assign(state, { requestedTeams: ["core"], toReview: [theirs(2, { updatedAt: "2026-12-22T00:00:00Z", reviewRequested: true })] });
+  await getPr(deps, me, item.id);
+  state.now += 61_000;
+  await refresh(deps, me);
+  assert.ok((await getPr(deps, me, item.id)).badges.includes("review_requested"));
+  state.requestedTeams = [];
+  assert.ok(!(await getPr(deps, me, item.id)).badges.includes("review_requested"));
+});
+
+test("the detail of someone else's PR has no setup, and names no author among the reviewers", async () => {
+  const { deps, state } = world([]);
+  state.toReview = [theirs(2, { author: "boss" })];
+  state.comments = [{ id: "c9", author: "ann", isBot: false, body: "please look", url: "u", at: "2026-12-20T00:00:00Z" }];
+  state.myReview = "sha0";
+  const github = await deps.github();
+  deps.github = async () => ({ ...github, getWorkflowState: async () => assert.fail("setup is not checked") });
+  await refresh(deps, me);
+  const [item] = (await listPrs(deps, me, null, "reviewer")).items;
+  const detail = await getPr(deps, me, item.id);
+  assert.deepEqual(detail.setup, { ready: false, checks: [] });
+  assert.deepEqual(detail.badges, ["new_commits"], "no needs_reply, and the author's own approval doesn't count");
+  assert.deepEqual(detail.reviewers.map((r) => [r.login, r.state]), [["me", "commented"]]);
+  assert.deepEqual([detail.role, detail.author, detail.threads.length], ["reviewer", "boss", 1]);
 });
 
 test("routes and GitHub errors follow the API", () => {
