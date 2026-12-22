@@ -158,14 +158,30 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     const runs = (data as { workflow_runs?: unknown }).workflow_runs;
     if (!Array.isArray(runs)) throw new GitHubError("unexpected response: no workflow_runs list", 0);
     const match = runs.find((r) => (r as { display_title?: unknown }).display_title === query.title) as
-      | { status?: unknown; conclusion?: unknown; html_url?: unknown }
+      | { id?: unknown; status?: unknown; conclusion?: unknown; html_url?: unknown }
       | undefined;
     if (!match) return null;
     return {
+      id: num(match, "id"),
       status: match.status === "completed" ? "completed" : match.status === "in_progress" ? "in_progress" : "queued",
       conclusion: typeof match.conclusion === "string" ? match.conclusion : null,
       url: typeof match.html_url === "string" ? match.html_url : "",
     };
+  }
+
+  /** The workflow leaves the agent's closing message as an annotation titled "PRPocket". */
+  async getRunNote(owner: string, repo: string, runId: number): Promise<string | null> {
+    const base = repoPath(owner, repo);
+    const data = await this.orNull(`${base}/actions/runs/${runId}/jobs`, [403, 404]);
+    for (const job of data === null ? [] : list(data, "jobs")) {
+      // A job's id is also its check run's id.
+      const notes = await this.orNull(`${base}/check-runs/${num(job, "id")}/annotations`, [403, 404]);
+      for (const note of Array.isArray(notes) ? notes : []) {
+        const { title, message } = note as { title?: unknown; message?: unknown };
+        if (title === "PRPocket" && typeof message === "string" && message.trim()) return message.trim();
+      }
+    }
+    return null;
   }
 
   async getFile(owner: string, repo: string, path: string): Promise<string | null> {

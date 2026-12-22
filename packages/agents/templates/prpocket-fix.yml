@@ -64,6 +64,7 @@ jobs:
           echo "ref=upstream/$base" >> "$GITHUB_OUTPUT"
 
       - uses: anthropics/claude-code-action@v1
+        id: claude
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -77,9 +78,20 @@ jobs:
 
             Run npm test. If it passes, commit, then push with exactly: git push origin HEAD
             Never force push and never push to another branch.
+            If the task can't be done or is unclear, commit nothing and say why.
+            End with one or two plain sentences on what you did. They are public, so include no secrets.
           claude_args: |
             --max-turns 20
             --allowedTools "Edit,Write,Bash(npm test),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git merge:*),Bash(git push origin HEAD)"
+
+      # The app shows this when there is no change to review. On a public fork, anyone can read it.
+      - name: Pass on Claude's closing message
+        if: always() && steps.claude.outputs.execution_file != ''
+        env:
+          LOG: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          jq -r '[.[] | select(.type == "result") | .result // empty] | last // empty | .[0:1500]
+            | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A") | "::notice title=PRPocket::" + .' "$LOG"
 
       - name: Check that a new commit reached the staging branch
         env:

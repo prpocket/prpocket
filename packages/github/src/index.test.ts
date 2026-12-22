@@ -94,14 +94,15 @@ test("starting a workflow sends the ref and string inputs", async () => {
 
 test("a run is found by its exact title and its status is mapped", async () => {
   const runs = [
-    { display_title: "PRPocket id10", status: "completed", conclusion: "failure", html_url: "u10" },
-    { display_title: "PRPocket id1", status: "completed", conclusion: "success", html_url: "u1" },
-    { display_title: "PRPocket id2", status: "waiting", conclusion: null, html_url: "u2" },
-    { display_title: "PRPocket id3", status: "in_progress", conclusion: null, html_url: "u3" },
+    { id: 10, display_title: "PRPocket id10", status: "completed", conclusion: "failure", html_url: "u10" },
+    { id: 1, display_title: "PRPocket id1", status: "completed", conclusion: "success", html_url: "u1" },
+    { id: 2, display_title: "PRPocket id2", status: "waiting", conclusion: null, html_url: "u2" },
+    { id: 3, display_title: "PRPocket id3", status: "in_progress", conclusion: null, html_url: "u3" },
   ];
   const { calls, client } = fake(() => ({ json: { workflow_runs: runs } }));
   const q = { owner: "me", repo: "app", workflow: "prpocket-fix.yml" };
   assert.deepEqual(await client.findWorkflowRun({ ...q, title: "PRPocket id1" }), {
+    id: 1,
     status: "completed",
     conclusion: "success",
     url: "u1",
@@ -152,4 +153,12 @@ test("workflow state and secret names are read; no permission means null", async
   assert.equal(await denied.client.listSecretNames("me", "app"), null);
   const limited = fake(() => ({ status: 403, json: {}, headers: { "x-ratelimit-remaining": "0" } }));
   await assert.rejects(() => limited.client.listSecretNames("me", "app"), /rate limit/);
+});
+
+test("the agent's closing message is read from the run's annotations", async () => {
+  const notes = [{ title: "Node 20", message: "deprecated" }, { title: "PRPocket", message: " Nothing to do. " }];
+  const { calls, client } = fake((c) => (c.url.endsWith("/jobs") ? { json: { jobs: [{ id: 9 }] } } : { json: notes }));
+  assert.equal(await client.getRunNote("me", "app", 5), "Nothing to do.");
+  assert.deepEqual(calls.map((c) => new URL(c.url).pathname), ["/repos/me/app/actions/runs/5/jobs", "/repos/me/app/check-runs/9/annotations"]);
+  assert.equal(await fake(() => ({ status: 403, json: { message: "no" } })).client.getRunNote("me", "app", 5), null);
 });
