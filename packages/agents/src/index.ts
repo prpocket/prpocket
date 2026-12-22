@@ -46,6 +46,7 @@ export interface AgentAdapter {
 }
 
 export interface WorkflowRun {
+  id: number;
   status: "queued" | "in_progress" | "completed";
   conclusion: string | null;
   url: string;
@@ -76,6 +77,8 @@ export interface GitHubClient {
     workflow: string;
     title: string;
   }): Promise<WorkflowRun | null>;
+  /** What the agent said at the end of a run, or null when it left nothing. */
+  getRunNote(owner: string, repo: string, runId: number): Promise<string | null>;
 }
 
 /** Must match templates/prpocket-fix.yml. */
@@ -140,7 +143,11 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     if (found.status === "queued") return { state: "queued", url };
     if (found.status === "in_progress") return { state: "running", url };
     if (found.conclusion !== "success") {
-      return { state: "failed", reason: `workflow ended as ${found.conclusion ?? "unknown"}`, url };
+      const note = await this.github.getRunNote(head.owner, head.repo, found.id);
+      const reason = note
+        ? `Nothing to review. Claude said: ${note}`
+        : `The workflow ended as ${found.conclusion ?? "unknown"}. Its log on GitHub may say why.`;
+      return { state: "failed", reason, url };
     }
     // An agent can report success without its commit ever reaching GitHub.
     const commitSha = await this.stagedSha(run);

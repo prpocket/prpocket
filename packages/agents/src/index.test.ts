@@ -23,6 +23,7 @@ function fakeGitHub() {
   const state = {
     branches: { "fix/total": "aaa" } as Record<string, string>,
     run: null as WorkflowRun | null,
+    note: null as string | null,
     started: [] as unknown[],
     comments: [] as unknown[],
     queries: [] as unknown[],
@@ -44,11 +45,13 @@ function fakeGitHub() {
       state.queries.push(query);
       return state.run;
     },
+    getRunNote: async () => state.note,
   };
   return { state, client };
 }
 
 const done = (conclusion: string | null): WorkflowRun => ({
+  id: 5,
   status: "completed",
   conclusion,
   url: "https://example.test/run",
@@ -97,10 +100,14 @@ test("workflow status follows the run and looks it up by title", async () => {
   const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
   const run = await adapter.dispatch(task);
   assert.equal((await adapter.status(run)).state, "queued");
-  state.run = { status: "in_progress", conclusion: null, url: "u" };
+  state.run = { id: 5, status: "in_progress", conclusion: null, url: "u" };
   assert.equal((await adapter.status(run)).state, "running");
   state.run = done("failure");
-  assert.equal((await adapter.status(run)).state, "failed");
+  const silent = await adapter.status(run);
+  assert.match(silent.state === "failed" ? silent.reason : "", /ended as failure/);
+  state.note = "There is no such function.";
+  const spoke = await adapter.status(run);
+  assert.match(spoke.state === "failed" ? spoke.reason : "", /Claude said: There is no such function\./);
   assert.deepEqual(state.queries[0], { owner: "me", repo: "app", workflow: FIX_WORKFLOW, title: "PRPocket id1" });
 });
 
