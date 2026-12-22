@@ -62,3 +62,22 @@ Don't create tables by hand; they will come from `supabase/migrations/`. A free 
 
 - The Client ID and the output of the login check.
 - The Supabase project ref.
+
+## 4. Deploy sign-in
+
+1. GitHub App settings: set **Callback URL** to `https://tgmrmvkmsewhfxnfzqwf.supabase.co/functions/v1/auth-callback` and save.
+2. Same page: **Generate a new client secret**. Copy it.
+3. Supabase dashboard, **Edge Functions → Secrets**, add:
+   - `GITHUB_APP_CLIENT_ID`: the Client ID
+   - `GITHUB_APP_CLIENT_SECRET`: the secret you just copied
+   - `TOKEN_ENCRYPTION_KEY`: 32 random bytes in base64
+4. Sign the command-line tool in, then link, migrate and deploy:
+
+```powershell
+npx supabase login
+npx supabase link --project-ref tgmrmvkmsewhfxnfzqwf
+npx supabase db push
+npx supabase functions deploy
+```
+
+Changing `TOKEN_ENCRYPTION_KEY` later makes stored tokens unreadable, so users must sign in again.

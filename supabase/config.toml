@@ -1,0 +1,11 @@
+project_id = "tgmrmvkmsewhfxnfzqwf"
+
+# The auth functions are called before a session exists. `me` checks the session itself.
+[functions.auth-start]
+verify_jwt = false
+[functions.auth-callback]
+verify_jwt = false
+[functions.auth-exchange]
+verify_jwt = false
+[functions.me]
+verify_jwt = false

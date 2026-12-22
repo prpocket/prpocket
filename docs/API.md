@@ -25,7 +25,12 @@ Posting replies from inside the app would need a second sign-in (an OAuth app wi
 
 ## 2. Sign-in and secrets
 
-- The user signs in with the GitHub App's web flow (with PKCE). The backend exchanges the code.
+- The user signs in with the GitHub App's web flow (with PKCE). The backend exchanges the code:
+  1. The app makes a random `verifier` and opens `GET /auth-start?challenge=<SHA-256 of it, base64url>` in a browser.
+  2. GitHub returns to `/auth-callback`, which redirects to `prpocket://auth?code=<one-time code>`.
+  3. The app sends `POST /auth-exchange { code, verifier }` and gets `{ tokenHash }`.
+  4. The app calls `supabase.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" })`.
+  Another app that catches the redirect can't use the code without the verifier.
 - GitHub access and refresh tokens stay on the backend, encrypted. **The phone never holds a GitHub token.** Access tokens last 8 hours and are refreshed server-side.
 - The phone holds only a Supabase session, sent as `Authorization: Bearer <session>`.
 - The user's Anthropic key (for review features) is write-only through the API.
@@ -127,10 +132,12 @@ Data: `{ kind: "needs_reply" | "ci_failing" | "conflict" | "run_staged" | "run_f
 
 ## 8. To test before building on it
 
-1. With a real GitHub App user token: read a PR, comments and checks on a public repo where the app is not installed.
-2. The same token: list secret names and read workflow state on an installed fork.
-3. The same token: PR search returns the user's PRs on projects without the app.
-4. Whether Supabase's GitHub sign-in can supply and refresh these tokens, or the backend must run the flow itself.
+Tested on 22 Dec 2026 with a real app token (device flow): on a public repo without the app, the PR, its comments endpoint (no comments to read) and check runs could be read; PR search found the user's PRs; on the installed fork, workflow state and secret names could be read. The test upstream repo belongs to the user's own organisation; inline review comments are untested.
+
+Decided: the backend runs the sign-in flow itself, so GitHub tokens never pass through the phone.
+
+Still to test:
+
 5. The size limit of diffs GitHub returns, to set `truncated`.
 6. Confirm when the staged commit changes files under `.github/workflows/` (for example after merging upstream). GitHub is likely to refuse this without the `workflows` permission, which we don't request yet.
 
