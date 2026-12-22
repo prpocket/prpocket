@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { knownBadges, mergePage, plainText, sortChecks, sortInbox, timeAgo } from "./logic.ts";
+import { askAbout, askAboutChecks, knownBadges, mergePage, plainText, sortChecks, sortInbox, timeAgo } from "./logic.ts";
 import type { Badge, PrSummary } from "./types.ts";
 
 const pr = (id: string, badges: Badge[], updatedAt = "2026-12-20T00:00:00Z"): PrSummary => ({
@@ -57,4 +57,10 @@ test("lists failed checks first", () => {
   const check = (name: string, state: "passed" | "failed" | "running") => ({ name, state, url: "" });
   const checks = [check("a", "passed"), check("b", "running"), check("c", "failed")];
   assert.deepEqual(sortChecks(checks).map((c) => c.name), ["c", "b", "a"]);
+});
+
+test("prepares instructions from comments and checks", () => {
+  const thread = { id: "1", author: "boss", isBot: false, body: "**Rename** this", path: "a.ts", line: 4, url: "", at: "" };
+  assert.equal(askAbout(thread), "Address this review comment from boss on a.ts line 4:\n\nRename this");
+  assert.match(askAboutChecks([{ name: "lint", state: "failed", url: "" }, { name: "ok", state: "passed", url: "" }]), /: lint\. /);
 });

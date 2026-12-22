@@ -3,7 +3,7 @@ export type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "
 
 export interface RunView {
   id: string;
-  state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown";
+  state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded";
   instruction: string;
   stagedSha?: string;
   reason?: string;
@@ -45,8 +45,26 @@ export interface SetupReport {
   checks: { id: string; status: "ok" | "missing" | "unknown"; message: string }[];
 }
 
+export interface Reviewer {
+  login: string;
+  isBot: boolean;
+  state: "requested" | "approved" | "changes_requested" | "commented" | "dismissed";
+}
+
+export interface RunDiff {
+  stagedSha: string;
+  files: { path: string; patch?: string; additions: number; deletions: number }[];
+  truncated: boolean;
+  compareUrl: string;
+}
+
 export interface PrDetail extends PrSummary {
   headSha: string;
+  /** The description, as GitHub Markdown. */
+  body: string;
+  baseBranch: string;
+  reviewers: Reviewer[];
+  latestRun?: RunView;
   head: { owner: string; repo: string; branch: string };
   threads: PrThread[];
   checks: PrCheck[];
@@ -64,4 +82,11 @@ export interface PrSource {
   get(id: string): Promise<PrDetail>;
   /** Asks the backend to fetch from GitHub again. */
   refresh(): Promise<void>;
+  /** `requestKey` is reused on a retry, so Claude is never started twice. */
+  startRun(prId: string, instruction: string, requestKey: string): Promise<RunView>;
+  getRun(id: string): Promise<RunView>;
+  getDiff(id: string): Promise<RunDiff>;
+  /** Pushes the commit the user reviewed to the PR. */
+  confirmRun(id: string, stagedSha: string): Promise<RunView>;
+  discardRun(id: string): Promise<RunView>;
 }

@@ -1,13 +1,14 @@
 import { Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
+import { AskClaude } from "../../inbox/AskClaude";
 import { Badges } from "../../inbox/Badges";
 import { ApiError } from "../../inbox/http";
-import { CHECK_LABEL, plainText, sortChecks, timeAgo } from "../../inbox/logic";
+import { askAbout, CHECK_LABEL, plainText, REVIEW_LABEL, sortChecks, timeAgo } from "../../inbox/logic";
 import { prSource } from "../../inbox/source";
 import type { PrDetail, PrThread } from "../../inbox/types";
 import { useTheme } from "../../theme";
@@ -24,6 +25,9 @@ export default function PrScreen() {
   const [pr, setPr] = useState<{ detail: PrDetail; now: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const claudeAt = useRef(0);
 
   const load = useCallback(async () => {
     try {
@@ -73,6 +77,9 @@ export default function PrScreen() {
         </View>
       ) : (
         <ScrollView
+          ref={scroll}
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 16 }]}
           refreshControl={
             <RefreshControl
@@ -98,9 +105,46 @@ export default function PrScreen() {
           </Text>
           <Badges badges={detail.badges} />
           <Text style={muted}>
-            Branch {detail.head.branch} · updated {timeAgo(detail.updatedAt, pr.now)}
+            {detail.head.branch} → {detail.baseBranch} · updated {timeAgo(detail.updatedAt, pr.now)}
           </Text>
-          <Button label="Open on GitHub" onPress={() => open(detail.url)} />
+          <Pressable accessibilityRole="link" hitSlop={10} onPress={() => open(detail.url)}>
+            <Text style={[styles.small, { color: theme.accent }]}>Open on GitHub</Text>
+          </Pressable>
+
+          {plainText(detail.body) !== "" && (
+            <View style={card}>
+              <LongText text={plainText(detail.body)} />
+            </View>
+          )}
+
+          <Text accessibilityRole="header" style={heading}>
+            Reviewers
+          </Text>
+          <View style={card}>
+            {detail.reviewers.length === 0 && <Text style={muted}>No reviewers yet.</Text>}
+            {detail.reviewers.map((reviewer) => (
+              <View key={reviewer.login} style={styles.row}>
+                <Text style={[styles.body, styles.grow, { color: theme.text }]}>
+                  {reviewer.login}
+                  {reviewer.isBot && !reviewer.login.endsWith("[bot]") ? " (bot)" : ""}
+                </Text>
+                <Text style={[styles.small, { color: reviewer.state === "changes_requested" ? theme.danger : theme.muted }]}>
+                  {REVIEW_LABEL[reviewer.state] ?? reviewer.state}
+                </Text>
+              </View>
+            ))}
+          </View>
+
+          <View onLayout={(e) => (claudeAt.current = e.nativeEvent.layout.y)}>
+            {/* A new key after a reload picks up a run started elsewhere. */}
+            <AskClaude
+              key={detail.latestRun?.id ?? "none"}
+              pr={detail}
+              text={prompt}
+              onChangeText={setPrompt}
+              onPushed={() => void load()}
+            />
+          </View>
 
           <Text accessibilityRole="header" style={heading}>
             Checks
@@ -123,24 +167,16 @@ export default function PrScreen() {
           {detail.threads.length === 0 && <Text style={muted}>No comments yet.</Text>}
           {/* Newest first: that is what needs an answer. */}
           {[...detail.threads].reverse().map((thread) => (
-            <Comment key={thread.id} thread={thread} now={pr.now} />
+            <Comment
+              key={thread.id}
+              thread={thread}
+              now={pr.now}
+              onAsk={() => {
+                setPrompt(askAbout(thread));
+                scroll.current?.scrollTo({ y: claudeAt.current, animated: true });
+              }}
+            />
           ))}
-
-          <Text accessibilityRole="header" style={heading}>
-            Claude
-          </Text>
-          <View style={card}>
-            <Text style={[styles.body, { color: theme.text }]}>
-              {detail.setup.ready ? "This repository looks ready for Claude." : "Claude is not set up for this repository yet."}
-            </Text>
-            {detail.setup.checks
-              .filter((c) => c.status !== "ok")
-              .map((c) => (
-                <Text key={c.id} style={muted}>
-                  • {c.message}
-                </Text>
-              ))}
-          </View>
         </ScrollView>
       )}
     </View>
@@ -149,11 +185,26 @@ export default function PrScreen() {
 
 const PREVIEW_LINES = 8;
 
-function Comment({ thread, now }: { thread: PrThread; now: number }) {
+function LongText({ text }: { text: string }) {
   const theme = useTheme();
   const [expanded, setExpanded] = useState(false);
-  const text = plainText(thread.body) || "(no readable text)";
   const long = text.length > 300 || text.split("\n").length > PREVIEW_LINES;
+  return (
+    <>
+      <Text style={[styles.body, { color: theme.text }]} numberOfLines={expanded ? undefined : PREVIEW_LINES}>
+        {text}
+      </Text>
+      {long && (
+        <Pressable accessibilityRole="button" hitSlop={10} onPress={() => setExpanded(!expanded)}>
+          <Text style={[styles.small, { color: theme.accent }]}>{expanded ? "Show less" : "Show more"}</Text>
+        </Pressable>
+      )}
+    </>
+  );
+}
+
+function Comment({ thread, now, onAsk }: { thread: PrThread; now: number; onAsk: () => void }) {
+  const theme = useTheme();
   const where = thread.path ? `${thread.path}${thread.line ? `:${thread.line}` : ""}` : null;
 
   return (
@@ -163,15 +214,11 @@ function Comment({ thread, now }: { thread: PrThread; now: number }) {
         {thread.isBot ? " (bot)" : ""} · {timeAgo(thread.at, now)}
       </Text>
       {where && <Text style={[styles.small, { color: theme.accent }]}>{where}</Text>}
-      <Text style={[styles.body, { color: theme.text }]} numberOfLines={expanded ? undefined : PREVIEW_LINES}>
-        {text}
-      </Text>
+      <LongText text={plainText(thread.body) || "(no readable text)"} />
       <View style={styles.row}>
-        {long && (
-          <Pressable accessibilityRole="button" hitSlop={10} onPress={() => setExpanded(!expanded)}>
-            <Text style={[styles.small, { color: theme.accent }]}>{expanded ? "Show less" : "Show more"}</Text>
-          </Pressable>
-        )}
+        <Pressable accessibilityRole="button" hitSlop={10} onPress={onAsk}>
+          <Text style={[styles.small, { color: theme.accent }]}>Ask Claude</Text>
+        </Pressable>
         <View style={styles.grow} />
         <Pressable accessibilityRole="link" hitSlop={10} onPress={() => open(thread.url)}>
           <Text style={[styles.small, { color: theme.accent }]}>Reply on GitHub</Text>

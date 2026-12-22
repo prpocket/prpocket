@@ -1,5 +1,5 @@
 // The real data source, following docs/API.md sections 4 and 5.
-import type { PrDetail, PrPage, PrSource } from "./types.ts";
+import type { PrDetail, PrPage, PrSource, RunDiff, RunView } from "./types.ts";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -20,14 +20,15 @@ export interface HttpOptions {
 }
 
 export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: HttpOptions): PrSource {
-  async function call(path: string, method: "GET" | "POST"): Promise<unknown> {
+  async function call(path: string, method: "GET" | "POST", payload?: unknown): Promise<unknown> {
     const token = await getToken();
     if (!token) throw new ApiError("unauthenticated", 401, "Please sign in again.");
     let response: Response;
     try {
       response = await send(`${supabaseUrl}/functions/v1${path}`, {
         method,
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${token}`, ...(payload === undefined ? {} : { "Content-Type": "application/json" }) },
+        ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
       });
     } catch {
       throw new ApiError("network", 0, "Could not reach PRPocket. Check your connection.");
@@ -45,7 +46,28 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
     return body;
   }
 
+  const run = async (path: string, method: "GET" | "POST", payload?: unknown): Promise<RunView> => {
+    const view = (await call(path, method, payload)) as RunView | null;
+    if (typeof view?.id !== "string" || typeof view.state !== "string") {
+      throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+    }
+    return view;
+  };
+  const runPath = (id: string, action = "") => `/runs/${encodeURIComponent(id)}${action}`;
+
   return {
+    startRun: (prId, instruction, requestKey) =>
+      run(`/prs/${encodeURIComponent(prId)}/runs`, "POST", { instruction, requestKey }),
+    getRun: (id) => run(runPath(id), "GET"),
+    confirmRun: (id, stagedSha) => run(runPath(id, "/confirm"), "POST", { stagedSha }),
+    discardRun: (id) => run(runPath(id, "/discard"), "POST"),
+    async getDiff(id) {
+      const diff = (await call(runPath(id, "/diff"), "GET")) as RunDiff | null;
+      if (!Array.isArray(diff?.files) || typeof diff.stagedSha !== "string") {
+        throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      }
+      return diff;
+    },
     async list(cursor) {
       const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
       const page = (await call(`/prs${query}`, "GET")) as PrPage | null;

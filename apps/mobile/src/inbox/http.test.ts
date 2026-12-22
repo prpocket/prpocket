@@ -52,3 +52,16 @@ test("reports a network failure", async () => {
   });
   await assert.rejects(prs.list(), { code: "network" });
 });
+
+test("starts and confirms runs with a JSON body", async () => {
+  const view = { id: "r1", state: "queued", instruction: "fix", createdAt: "2026-12-22T00:00:00Z" };
+  const { prs, calls } = source(() => Response.json(view));
+  await prs.startRun("p1", "fix", "key");
+  assert.equal(calls[0].url, "https://x.test/functions/v1/prs/p1/runs");
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), { instruction: "fix", requestKey: "key" });
+  await prs.confirmRun("r1", "abc");
+  assert.equal(calls[1].url, "https://x.test/functions/v1/runs/r1/confirm");
+  assert.deepEqual(JSON.parse(String(calls[1].init?.body)), { stagedSha: "abc" });
+  await assert.rejects(source(fail(409, "run_active")).prs.startRun("p", "x", "k"), { code: "run_active" });
+  await assert.rejects(source(() => Response.json({})).prs.getDiff("r1"), /unexpected/);
+});
