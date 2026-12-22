@@ -1,0 +1,46 @@
+# Security
+
+## Report a problem privately
+
+Please don't open a public issue. On this repository's page, open the **Security** tab (GitHub may call it **Security and quality**) and choose **Report a vulnerability**. Only you and the maintainers can see the report. ([How this works on GitHub](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability))
+
+Tell us what an attacker could do, and the steps to repeat it. Leave out real tokens and other people's data. If a token was exposed, revoke it first.
+
+PRPocket is run by volunteers. We will answer as soon as we can, but can't promise a time. There is no bounty. Only the latest version on `main` gets fixes.
+
+## What's in scope
+
+- The app, the backend and the packages in this repository.
+- The workflow file PRPocket adds to forks.
+- The backend the maintainers run. Please test only with your own account, and don't try to overload it.
+
+Problems in GitHub, Supabase, Expo or Claude itself belong with those companies. If PRPocket uses one of them unsafely, that is ours.
+
+These values are public on purpose, so finding them is not a problem: the Supabase address and publishable key in `apps/mobile/src/config.ts`, and the GitHub App's client ID.
+
+## What we protect, and how
+
+**Your GitHub access.** GitHub tokens are kept by the backend, encrypted with AES-GCM and tied to your account, so a copied row doesn't work for someone else. The phone only gets a PRPocket session, kept in the iOS Keychain or Android Keystore. The encryption key is a backend secret, stored apart from the database. Someone who controls the backend itself could still use the tokens.
+
+**Your data from other users.** The app's database role has no access to any table. Only the backend's functions do, and they filter every query by your user id.
+
+**Your pull requests.** The backend has no way to merge one. A push needs the exact commit you reviewed and is refused if either branch has moved. The only push that can replace history is the one where you choose to combine commits.
+
+**Sign-in.** It uses PKCE and one-time codes, so another app that catches the redirect can't use it.
+
+**Text written by strangers.** Comments, titles, diffs and check output are treated as data. The app shows you the instruction before it is sent. When you attach failing checks, the backend adds their error output, and the run page then shows the full text.
+
+**The workflow in your fork.** It runs only when started by hand or from the app, refuses the default branch, has a read-only workflow token, and allows Claude a short list of commands. Claude pushes with the access you gave the Claude GitHub App; the command list only lets it push the staging branch.
+
+## What we can't rule out
+
+- **Hidden instructions.** Text you send to Claude, or files in the project, may try to mislead it. The command list and your review reduce the harm but don't remove the risk. Read the change before you push it, above all files under `.github/workflows/`.
+- **Code that runs in your fork.** The workflow installs the project's dependencies and runs its tests, on a machine that also holds your Claude token. Only run it on branches you trust.
+- **Tools that change under us.** The workflow uses `actions/checkout` and `anthropics/claude-code-action` by version tag, not by exact commit.
+- **Public logs.** In a public fork, anyone can read the run's log, your instruction and Claude's closing message.
+
+## If you think your access was misused
+
+1. Revoke PRPocket under [Authorized GitHub Apps](https://github.com/settings/apps/authorizations) and uninstall it under [Installed GitHub Apps](https://github.com/settings/installations).
+2. Delete the Claude secret from your fork (**Settings → Secrets and variables → Actions**) and revoke that token with Anthropic.
+3. Tell us, as above.
