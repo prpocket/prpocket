@@ -111,6 +111,8 @@ test("checks input, setup and installation", async () => {
   world.startError = new GitHubError("no", 403);
   await assert.rejects(startRun(deps, "u", PR, body), /Install the PRPocket GitHub App/);
   assert.equal(rows[0].state, "failed");
+  world.startError = new GitHubError("GitHub POST /x failed (422): Actions has been disabled for this repository.", 422);
+  await assert.rejects(startRun(deps, "u", PR, { ...body, requestKey: PR }), /Actions turned off for me\/r/);
 });
 
 test("a run GitHub never lists fails", async () => {

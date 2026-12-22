@@ -124,7 +124,12 @@ function startFailure(error: unknown, repo: string): ApiError {
     if (error.status === 403 || error.status === 404) {
       return new ApiError("setup_incomplete", `Install the PRPocket GitHub App on ${repo}, then try again.`);
     }
-    return new ApiError("github_error", "GitHub did not start the workflow.");
+    // GitHub can refuse this way while its settings still report Actions as enabled.
+    if (error.status === 422 && /disabled/i.test(error.message)) {
+      return new ApiError("setup_incomplete", `GitHub has Actions turned off for ${repo}. Open its Actions tab on GitHub, enable workflows, then try again.`);
+    }
+    console.error("workflow start refused:", error.message);
+    return new ApiError("github_error", "GitHub did not start the workflow. Try again in a moment.");
   }
   // The adapter's own refusals, such as running on the default branch.
   return new ApiError("invalid_request", error instanceof Error ? error.message : "could not start");

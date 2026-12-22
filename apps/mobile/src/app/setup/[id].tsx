@@ -116,6 +116,9 @@ export default function SetupScreen() {
           <Text selectable style={[styles.code, { color: theme.text, backgroundColor: theme.raised }]}>
             claude setup-token
           </Text>
+          <Text style={[text.small, { color: theme.muted }]}>
+            No &quot;claude&quot; command? With Node installed, run this instead: npx @anthropic-ai/claude-code setup-token
+          </Text>
           <Text style={[text.small, { color: theme.muted }]}>Save it on GitHub as a secret with this name. PRPocket never sees it.</Text>
           <Text selectable style={[styles.code, { color: theme.text, backgroundColor: theme.raised }]}>
             CLAUDE_CODE_OAUTH_TOKEN
@@ -125,6 +128,8 @@ export default function SetupScreen() {
         <Step number={5} title="Install the Claude app" done={null} hint="It lets Claude push its work. PRPocket can't check this one.">
           <TextButton link icon="link-external" label="Open the Claude app" onPress={() => openLink("https://github.com/apps/claude")} />
         </Step>
+
+        <TextButton link icon="link-external" label="Runs won't start? Check the Actions tab" onPress={() => openLink(`${github}/actions`)} />
 
         <View style={[styles.tip, { backgroundColor: theme.accentSoft }]}>
           <Icon name="light-bulb" size={18} color={theme.accent} />
