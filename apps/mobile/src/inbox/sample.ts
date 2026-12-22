@@ -1,0 +1,38 @@
+// Made-up pull requests, shown until the /prs endpoint exists.
+import type { PrSource, PrSummary } from "./types.ts";
+
+const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+function pr(number: number, repo: string, title: string, badges: PrSummary["badges"], hours: number): PrSummary {
+  const owner = "example-org";
+  return {
+    id: `sample-${number}`,
+    owner,
+    repo,
+    number,
+    title,
+    url: `https://github.com/${owner}/${repo}/pull/${number}`,
+    badges,
+    updatedAt: ago(hours),
+  };
+}
+
+export const samplePrSource: PrSource = {
+  async list() {
+    return {
+      syncedAt: new Date().toISOString(),
+      items: [
+        pr(412, "weather-cli", "Add --units flag for imperial output", ["needs_reply", "ci_failing"], 2),
+        {
+          ...pr(87, "docs-site", "Fix broken anchor links in the install guide", ["ci_failing"], 5),
+          activeRun: { id: "sample-run", state: "running", instruction: "Fix the failing link check.", createdAt: ago(0.1) },
+        },
+        pr(1530, "ui-kit", "Keep focus inside the dialog while it is open", ["conflict"], 26),
+        pr(58, "parser", "Handle trailing commas in config files", ["approved"], 50),
+        pr(19, "i18n", "Add Hindi translations for error messages", ["ci_waiting"], 75),
+        pr(7, "old-tool", "Drop support for an old runtime", ["stale"], 24 * 40),
+      ],
+    };
+  },
+  async refresh() {},
+};

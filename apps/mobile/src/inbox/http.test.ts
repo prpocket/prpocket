@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ApiError, httpPrSource } from "./http.ts";
+
+function source(respond: () => Response, token: string | null = "t") {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const prs = httpPrSource({
+    supabaseUrl: "https://x.test",
+    getToken: async () => token,
+    fetch: (async (url: unknown, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      return respond();
+    }) as typeof fetch,
+  });
+  return { prs, calls };
+}
+const fail = (status: number, code: string, headers?: Record<string, string>) => () =>
+  Response.json({ error: { code, message: "why" } }, { status, headers });
+
+test("lists with the session and an encoded cursor", async () => {
+  const { prs, calls } = source(() => Response.json({ items: [], syncedAt: "2026-12-22T00:00:00Z" }));
+  await prs.list("a b&c");
+  assert.equal(calls[0].url, "https://x.test/functions/v1/prs?cursor=a%20b%26c");
+  assert.equal(calls[0].init?.method, "GET");
+  assert.deepEqual(calls[0].init?.headers, { Authorization: "Bearer t" });
+});
+
+test("turns API errors into ApiError", async () => {
+  await assert.rejects(source(fail(401, "unauthenticated")).prs.list(), { code: "unauthenticated", status: 401, message: "why" });
+  await assert.rejects(source(fail(429, "rate_limited", { "Retry-After": "30" })).prs.list(), /30 seconds/);
+  await assert.rejects(source(() => new Response("<html>", { status: 404 })).prs.list(), { status: 404 });
+  await assert.rejects(source(() => Response.json({})).prs.list(), /unexpected/);
+});
+
+test("does not call the server without a session", async () => {
+  const { prs, calls } = source(() => Response.json({}), null);
+  await assert.rejects(prs.list(), ApiError);
+  assert.equal(calls.length, 0);
+});
+
+test("refresh posts, and tolerates the once-a-minute limit only", async () => {
+  const limited = source(fail(429, "rate_limited"));
+  await limited.prs.refresh();
+  assert.equal(limited.calls[0].url, "https://x.test/functions/v1/prs/refresh");
+  assert.equal(limited.calls[0].init?.method, "POST");
+  await assert.rejects(source(fail(502, "github_error")).prs.refresh(), { code: "github_error" });
+});
+
+test("reports a network failure", async () => {
+  const { prs } = source(() => {
+    throw new TypeError("offline");
+  });
+  await assert.rejects(prs.list(), { code: "network" });
+});
