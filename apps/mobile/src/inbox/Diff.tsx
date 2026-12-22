@@ -35,6 +35,7 @@ export function DiffFile({ file, wrap }: { file: RunDiff["files"][number]; wrap:
       {file.path.startsWith(".github/workflows/") && (
         <Text style={[text.small, styles.note, { color: theme.warning }]}>This changes what runs automatically in the repository.</Text>
       )}
+      {file.note && <Text style={[text.small, styles.note, { color: theme.warning }]}>{file.note}</Text>}
       {open && lines === null && <Text style={[text.small, styles.note, { color: theme.muted }]}>Too large to show here. Read it on GitHub.</Text>}
       {open &&
         lines !== null &&

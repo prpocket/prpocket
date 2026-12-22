@@ -64,6 +64,8 @@ export interface GitHubClient {
    * GitHub then refuses unless `sha` descends from the current tip.
    */
   fastForwardBranch(head: HeadRef, sha: string): Promise<void>;
+  /** Makes one commit by the signed-in user, on top of `base`, with exactly the files of `staged`. */
+  commitAsUser(head: HeadRef, base: string, staged: string): Promise<string>;
   postComment(pr: PrRef, body: string): Promise<{ id: string; url: string }>;
   startWorkflow(request: {
     owner: string;
@@ -167,7 +169,8 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
   }
 
   /**
-   * Moves the PR branch to the staged commit, as the user and without force.
+   * Moves the PR branch to the staged work, as the user and without force. The
+   * user reviewed it and answers for it, so the commit carries their name.
    * `reviewedSha` is the commit the user was shown; nothing else is ever used.
    */
   async confirm(run: RunHandle, reviewedSha: string): Promise<{ commitSha: string }> {
@@ -180,8 +183,9 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     if (current !== run.beforeSha) {
       throw new Error("the PR branch changed while the agent was working; refresh and run it again");
     }
-    await this.github.fastForwardBranch(run.head, commitSha);
-    return { commitSha };
+    const own = await this.github.commitAsUser(run.head, run.beforeSha, commitSha);
+    await this.github.fastForwardBranch(run.head, own);
+    return { commitSha: own };
   }
 
   private async stagedSha(run: RunHandle): Promise<string | null> {

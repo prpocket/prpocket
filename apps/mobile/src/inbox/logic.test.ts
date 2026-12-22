@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attachChecks, attachComment, buildInstruction, canUpdateBranch, groupInbox, knownBadges, mergePage, parsePatch, plainText, sortChecks, sortInbox, timeAgo } from "./logic.ts";
+import { attachChecks, attachComment, buildInstruction, canUpdateBranch, groupInbox, knownBadges, mergeNote, mergePage, parsePatch, plainText, sortChecks, sortInbox, timeAgo } from "./logic.ts";
 import type { Badge, PrSummary } from "./types.ts";
 
 const pr = (id: string, badges: Badge[], updatedAt = "2026-12-20T00:00:00Z"): PrSummary => ({
   id, badges, updatedAt, owner: "o", repo: "r", number: 1, title: id, url: "https://github.com/o/r/pull/1",
 });
+test("explains why a big merge shows only a few files", () => {
+  assert.equal(mergeNote({ from: "dev", otherFiles: 251 }, 4), "Claude merged dev. Check the files below. The other 251 files only take in the project's latest code, exactly as it is there.");
+  assert.equal(mergeNote({ from: "dev", otherFiles: 1 }, 0), "Claude merged dev, and nothing needed a decision. The other file only takes in the project's latest code, exactly as it is there.");
+  assert.equal(mergeNote({ from: "dev", otherFiles: 0 }, 1), "Claude merged dev. Check the file below.");
+});
+
 const ids = (items: PrSummary[]) => items.map((i) => i.id);
 
 test("sorts by the most urgent badge, then newest first", () => {

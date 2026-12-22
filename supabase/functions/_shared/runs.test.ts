@@ -31,10 +31,13 @@ function setup() {
     secrets: ["CLAUDE_CODE_OAUTH_TOKEN"],
     startError: null as null | Error,
     note: null as null | string,
+    merged: null as null | string,
+    inProject: true,
+    compared: {} as Record<string, unknown[]>,
     failures: null as null | { name: string; error: string | null }[],
   };
   const github = {
-    getPull: async () => ({ open: true, head: { owner: "me", repo: "r", branch: "fix" } }),
+    getPull: async () => ({ open: true, baseBranch: "dev", head: { owner: "me", repo: "r", branch: "fix" } }),
     getFile: async () => WORKFLOW,
     getWorkflowState: async () => "active",
     listSecretNames: async () => world.secrets,
@@ -52,7 +55,13 @@ function setup() {
     },
     getRunSteps: async () => [{ name: "Set up job", status: "in_progress", conclusion: null, startedAt: "2026-12-22T10:00:00Z", completedAt: null }],
     fastForwardBranch: async ({ branch }: { branch: string }, sha: string) => void (branches[branch] = sha),
-    compare: async () => ({ truncated: false, files: [{ path: "a.js", additions: 1, deletions: 0, patch: "+x" }] }),
+    commitAsUser: async (_head: unknown, base: string, staged: string) => `own:${base}:${staged}`,
+    commitsSince: async () => [{ sha: "b2", tree: "t", parents: world.merged ? ["a1", world.merged] : ["a1"], message: "m" }],
+    contains: async () => world.inProject,
+    compare: async (_owner: string, _repo: string, base: string, tip: string) => ({
+      truncated: false,
+      files: world.compared[`${base}...${tip}`] ?? [{ path: "a.js", additions: 1, deletions: 0, status: "modified", sha: "s", patch: "+x" }],
+    }),
   };
   let now = Date.parse("2026-12-22T10:00:00Z");
   const deps: RunDeps = {
@@ -82,7 +91,27 @@ test("start, follow, review and push", async () => {
   assert.equal((await getDiff(deps, "u", ID)).files[0].patch, "+x");
   await assert.rejects(confirmRun(deps, "u", ID, { stagedSha: "other" }), { code: "staged_changed" });
   assert.equal((await confirmRun(deps, "u", ID, { stagedSha: "b2" })).state, "confirmed");
-  assert.equal(world.branches.fix, "b2");
+  assert.equal(world.branches.fix, "own:a1:b2", "the user's own commit, not Claude's");
+});
+
+test("a merge shows only the files Claude decided on, and only if the project has that code", async () => {
+  const { deps, world, stage } = setup();
+  await startRun(deps, "u", PR, body);
+  stage();
+  await getRun(deps, "u", ID);
+  const f = (path: string, patch: string) => ({ path, additions: 1, deletions: 0, status: "modified", sha: "s", patch });
+  world.merged = "d9";
+  world.compared = {
+    "a1...b2": [f("conflict.ts", "+both"), f("dev-only.ts", "+dev"), f("clean.ts", "+dev")],
+    "d9...a1": [f("conflict.ts", "+mine"), f("clean.ts", "+same")],
+    "d9...b2": [f("conflict.ts", "+resolved"), f("clean.ts", "+same")],
+  };
+  const diff = await getDiff(deps, "u", ID);
+  assert.deepEqual(diff.files, [{ path: "conflict.ts", additions: 1, deletions: 0, patch: "+both" }]);
+  assert.deepEqual([diff.merge, diff.truncated], [{ from: "dev", otherFiles: 2 }, false]);
+  world.inProject = false;
+  const all = await getDiff(deps, "u", ID);
+  assert.deepEqual([all.files.length, all.merge], [3, undefined]);
 });
 
 test("refuses when the branch moved", async () => {
