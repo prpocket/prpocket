@@ -1,16 +1,18 @@
 import * as Crypto from "expo-crypto";
 import { useRef, useState } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useTheme } from "../theme";
 import { Icon, SectionTitle, text, TextButton } from "../ui";
-import { type Attachment, attachChecks, attachComment, buildInstruction, CONFLICT, MAX_INSTRUCTION, plainText, timeAgo } from "./logic";
+import { type Attachment, attachChecks, buildInstruction, CONFLICT, plainText, timeAgo } from "./logic";
+import { attachConversation, type Conversation, overLimit } from "./review";
+import { Sheet } from "./Sheet";
 import { prSource } from "./source";
 import type { PrDetail, RunView } from "./types";
 
 interface Props {
   pr: PrDetail;
+  conversations: Conversation[];
   now: number;
   words: string;
   attached: Attachment[];
@@ -23,9 +25,8 @@ interface Props {
 const RECENT = 15;
 
 /** Write what Claude should do, and pick what it needs to see. */
-export function AskSheet({ pr, now, words, attached, onWords, onAttached, onClose, onStarted }: Props) {
+export function AskSheet({ pr, conversations, now, words, attached, onWords, onAttached, onClose, onStarted }: Props) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
@@ -33,14 +34,19 @@ export function AskSheet({ pr, now, words, attached, onWords, onAttached, onClos
   const request = useRef({ text: "", key: "" });
 
   const instruction = buildInstruction(words, attached);
-  const tooLong = instruction.length > MAX_INSTRUCTION;
-  const canSend = instruction !== "" && !tooLong && !busy;
+  const over = overLimit(words, attached);
+  const canSend = instruction !== "" && over === 0 && !busy;
   const has = (id: string) => attached.some((a) => a.id === id);
   const toggle = (a: Attachment) => onAttached(has(a.id) ? attached.filter((x) => x.id !== a.id) : [...attached, a]);
 
   const checks = attachChecks(pr.checks);
   const quick = [checks, pr.badges.includes("conflict") ? CONFLICT : null].filter((a) => a !== null);
-  const comments = [...pr.threads].reverse().filter((t) => plainText(t.body)).slice(0, RECENT);
+  const comments = conversations
+    .flatMap((c) => {
+      const attachment = attachConversation(c);
+      return attachment ? [{ attachment, last: c.comments[c.comments.length - 1] }] : [];
+    })
+    .slice(0, RECENT);
 
   const send = async () => {
     if (request.current.text !== instruction) request.current = { text: instruction, key: Crypto.randomUUID() };
@@ -55,115 +61,94 @@ export function AskSheet({ pr, now, words, attached, onWords, onAttached, onClos
   };
 
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={[styles.sheet, { backgroundColor: theme.background }]}>
-        <View style={styles.bar}>
-          <TextButton label="Cancel" onPress={onClose} />
-          <Text accessibilityRole="header" style={[text.strong, { color: theme.text }]}>
-            Ask Claude
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Send to Claude"
-            accessibilityState={{ disabled: !canSend, busy }}
-            disabled={!canSend}
-            hitSlop={8}
-            onPress={() => void send()}
-            style={[styles.send, { backgroundColor: canSend || busy ? theme.accent : theme.raised }]}
-          >
-            {busy ? <ActivityIndicator color={theme.onAccent} /> : <Icon name="arrow-up" size={20} color={canSend ? theme.onAccent : theme.muted} />}
-          </Pressable>
-        </View>
-
-        <ScrollView
-          automaticallyAdjustKeyboardInsets
-          keyboardDismissMode="interactive"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
+    <Sheet
+      title="Ask Claude"
+      onClose={onClose}
+      action={
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Send to Claude"
+          accessibilityState={{ disabled: !canSend, busy }}
+          disabled={!canSend}
+          hitSlop={8}
+          onPress={() => void send()}
+          style={[styles.send, { backgroundColor: canSend || busy ? theme.accent : theme.raised }]}
         >
-          {error && (
-            <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
-              {error}
-            </Text>
-          )}
-          <View style={[styles.box, { backgroundColor: theme.card, borderColor: theme.accent }]}>
-            <TextInput
-              accessibilityLabel="What should Claude do?"
-              autoFocus
-              multiline
-              scrollEnabled={false}
-              placeholder="What should Claude change?"
-              placeholderTextColor={theme.muted}
-              value={words}
-              onChangeText={onWords}
-              style={[styles.input, { color: theme.text }]}
-            />
-            {attached.length > 0 && (
-              <View style={styles.chips}>
-                {attached.map((a) => (
-                  <Pressable
-                    key={a.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove ${a.title}`}
-                    onPress={() => toggle(a)}
-                    style={[styles.chip, { backgroundColor: theme.accentSoft }]}
-                  >
-                    <Text numberOfLines={1} style={[text.small, styles.shrink, { color: theme.accent, fontWeight: "600" }]}>
-                      {a.title}
-                    </Text>
-                    <Icon name="x" size={14} color={theme.accent} />
-                  </Pressable>
-                ))}
-              </View>
-            )}
-          </View>
-          {tooLong && (
-            <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
-              Too long by {instruction.length - MAX_INSTRUCTION} characters. Remove something you attached.
-            </Text>
-          )}
-          <View style={styles.hint}>
-            <Icon name="shield-check" color={theme.muted} />
-            <Text style={[text.small, styles.grow, { color: theme.muted }]}>
-              Runs in {pr.head.owner}/{pr.head.repo}. You review the change before it reaches the PR.
-            </Text>
-          </View>
-
-          {(quick.length > 0 || comments.length > 0) && <SectionTitle>Add what Claude should see</SectionTitle>}
-          {quick.map((a) => (
-            <Choice key={a.id} title={a.title} detail={a.id === "checks" ? `${a.text}. Claude also gets the error output.` : a.text} on={has(a.id)} onPress={() => toggle(a)} />
-          ))}
-          {comments.map((thread) => {
-            const a = attachComment(thread);
-            return (
-              <Choice
-                key={thread.id}
-                title={a.title}
-                when={timeAgo(thread.at, now)}
-                detail={plainText(thread.body)}
-                on={has(thread.id)}
+          {busy ? <ActivityIndicator color={theme.onAccent} /> : <Icon name="arrow-up" size={20} color={canSend ? theme.onAccent : theme.muted} />}
+        </Pressable>
+      }
+    >
+      {error && (
+        <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
+          {error}
+        </Text>
+      )}
+      <View style={[styles.box, { backgroundColor: theme.card, borderColor: theme.accent }]}>
+        <TextInput
+          accessibilityLabel="What should Claude do?"
+          autoFocus
+          multiline
+          scrollEnabled={false}
+          placeholder="What should Claude change?"
+          placeholderTextColor={theme.muted}
+          value={words}
+          onChangeText={onWords}
+          style={[styles.input, { color: theme.text }]}
+        />
+        {attached.length > 0 && (
+          <View style={styles.chips}>
+            {attached.map((a) => (
+              <Pressable
+                key={a.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${a.title}`}
                 onPress={() => toggle(a)}
-              />
-            );
-          })}
-
-          {attached.length > 0 && (
-            <>
-              <TextButton
-                label={preview ? "Hide what Claude gets" : "See exactly what Claude gets"}
-                icon="eye"
-                onPress={() => setPreview(!preview)}
-              />
-              {preview && (
-                <Text selectable style={[text.small, styles.preview, { color: theme.text, backgroundColor: theme.raised }]}>
-                  {instruction}
+                style={[styles.chip, { backgroundColor: theme.accentSoft }]}
+              >
+                <Text numberOfLines={1} style={[text.small, styles.shrink, { color: theme.accent, fontWeight: "600" }]}>
+                  {a.title}
                 </Text>
-              )}
-            </>
-          )}
-        </ScrollView>
+                <Icon name="x" size={14} color={theme.accent} />
+              </Pressable>
+            ))}
+          </View>
+        )}
       </View>
-    </Modal>
+      {over > 0 && (
+        <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
+          Too long by {over} characters. Remove something you attached, and ask about it next.
+        </Text>
+      )}
+      <View style={styles.hint}>
+        <Icon name="shield-check" color={theme.muted} />
+        <Text style={[text.small, styles.grow, { color: theme.muted }]}>
+          Runs in {pr.head.owner}/{pr.head.repo}. You review the change before it reaches the PR.
+        </Text>
+      </View>
+
+      {(quick.length > 0 || comments.length > 0) && <SectionTitle>Add what Claude should see</SectionTitle>}
+      {quick.map((a) => (
+        <Choice key={a.id} title={a.title} detail={a.id === "checks" ? `${a.text}. Claude also gets the error output.` : a.text} on={has(a.id)} onPress={() => toggle(a)} />
+      ))}
+      {comments.map(({ attachment: a, last }) => (
+        <Choice key={a.id} title={a.title} when={timeAgo(last.at, now)} detail={plainText(last.body)} on={has(a.id)} onPress={() => toggle(a)} />
+      ))}
+
+      {attached.length > 0 && (
+        <>
+          <TextButton
+            label={preview ? "Hide what Claude gets" : "See exactly what Claude gets"}
+            icon="eye"
+            onPress={() => setPreview(!preview)}
+          />
+          {preview && (
+            <Text selectable style={[text.small, styles.preview, { color: theme.text, backgroundColor: theme.raised }]}>
+              {instruction}
+            </Text>
+          )}
+        </>
+      )}
+    </Sheet>
   );
 }
 
@@ -193,10 +178,7 @@ function Choice(props: { title: string; detail: string; when?: string; on: boole
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1 },
-  bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 12 },
   send: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  content: { paddingHorizontal: 16, paddingTop: 4, gap: 10 },
   box: { borderWidth: 1.5, borderRadius: 18, padding: 14, gap: 12 },
   input: { minHeight: 110, fontSize: 18, lineHeight: 25, textAlignVertical: "top", padding: 0 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
