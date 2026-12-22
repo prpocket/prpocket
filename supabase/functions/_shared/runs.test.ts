@@ -31,6 +31,7 @@ function setup() {
     secrets: ["CLAUDE_CODE_OAUTH_TOKEN"],
     startError: null as null | Error,
     note: null as null | string,
+    failures: null as null | { name: string; error: string | null }[],
   };
   const github = {
     getPull: async () => ({ open: true, head: { owner: "me", repo: "r", branch: "fix" } }),
@@ -45,6 +46,10 @@ function setup() {
     },
     findWorkflowRun: async () => world.run,
     getRunNote: async () => world.note,
+    getFailures: async () => {
+      if (world.failures === null) throw new GitHubError("no", 502);
+      return world.failures;
+    },
     getRunSteps: async () => [{ name: "Set up job", status: "in_progress", conclusion: null, startedAt: "2026-12-22T10:00:00Z", completedAt: null }],
     fastForwardBranch: async ({ branch }: { branch: string }, sha: string) => void (branches[branch] = sha),
     compare: async () => ({ truncated: false, files: [{ path: "a.js", additions: 1, deletions: 0, patch: "+x" }] }),
@@ -133,4 +138,12 @@ test("shows live stages, and says what to do about a rejected token", async () =
   world.run = { ...world.run, status: "completed", conclusion: "failure" };
   world.note = "Failed to authenticate. API Error: 401 Invalid bearer token";
   assert.match((await getRun(deps, "u", ID)).reason ?? "", /copy the whole token/);
+});
+
+test("sends the failing checks' errors when asked, and starts without them if GitHub won't say", async () => {
+  const one = setup();
+  one.world.failures = [{ name: "e2e", error: "button not found" }, { name: "lint", error: null }];
+  assert.equal((await startRun(one.deps, "u", PR, { ...body, includeFailures: true })).instruction, 'fix it\n\nOutput of the failing check "e2e":\nbutton not found');
+  const two = setup();
+  assert.equal((await startRun(two.deps, "u", PR, { ...body, includeFailures: true })).instruction, "fix it");
 });

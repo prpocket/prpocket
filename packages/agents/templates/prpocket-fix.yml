@@ -1,4 +1,4 @@
-# prpocket-workflow: 2
+# prpocket-workflow: 3
 # PRPocket: lives at .github/workflows/prpocket-fix.yml on the DEFAULT branch of your fork.
 #
 # Claude works on a staging branch (prpocket/fix-<id>). Your PR only moves when you confirm in the app.
@@ -80,7 +80,12 @@ jobs:
             ${{ inputs.instruction }}
 
             The original project's latest code is already fetched as ${{ steps.upstream.outputs.ref }}.
-            Merge it only if the task asks for that. Don't rebase.
+            Merge it only if the task asks for that, or in the case below. Don't rebase.
+
+            For a failing check, first compare it with the files this branch changes. If the branch didn't cause it,
+            don't investigate further. If the branch is behind the original project, merge the latest code and push:
+            that runs the checks again. If it is up to date, change nothing and say the check only needs a re-run.
+
 
             When you have changed something, run exactly: npm test
             If it passes, commit, then push with exactly: git push origin HEAD
@@ -89,7 +94,7 @@ jobs:
             If the task can't be done or is unclear, commit nothing and say why.
             End with one or two plain sentences on what you did. They are public, so include no secrets.
           claude_args: |
-            --max-turns 20
+            --max-turns 40
             --allowedTools "Edit,Write,Bash(npm test),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git merge:*),Bash(git push origin HEAD)"
 
       # The app shows this when there is no change to review. On a public fork, anyone can read it.

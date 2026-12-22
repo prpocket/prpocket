@@ -102,7 +102,7 @@ export default function SetupScreen() {
                 ? `Claude will run "${added.check}" before each commit. Review and merge the pull request.`
                 : "No test command was found, so Claude commits without one. Review and merge the pull request."
               : outdated
-                ? "The new version is faster. If you edited the file, check your changes in the pull request."
+                ? "The new version works better. If you edited the file, check your changes in the pull request."
                 : "PRPocket opens a pull request in your fork, fitted to this project."
           }
         >

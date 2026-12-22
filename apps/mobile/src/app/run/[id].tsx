@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../../Button";
 import { DiffFile } from "../../inbox/Diff";
-import { isActive, RUN_LABEL } from "../../inbox/logic";
+import { isActive, plainText, RUN_LABEL } from "../../inbox/logic";
 import { prSource } from "../../inbox/source";
 import { Stages } from "../../inbox/Stages";
 import type { RunDiff, RunView } from "../../inbox/types";
@@ -113,7 +113,7 @@ export default function RunScreen() {
             {run.stages && (working || run.state === "failed") && <Stages stages={run.stages} />}
             {run.reason && (
               <Text selectable style={[text.body, { color: theme.text }]}>
-                {run.reason}
+                {plainText(run.reason)}
               </Text>
             )}
             {run.logUrl && run.reason?.includes("CLAUDE_CODE_OAUTH_TOKEN") && (

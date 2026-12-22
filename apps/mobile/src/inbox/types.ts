@@ -93,8 +93,8 @@ export interface PrSource {
   get(id: string): Promise<PrDetail>;
   /** Asks the backend to fetch from GitHub again. */
   refresh(): Promise<void>;
-  /** `requestKey` is reused on a retry, so Claude is never started twice. */
-  startRun(prId: string, instruction: string, requestKey: string): Promise<RunView>;
+  /** `requestKey` is reused on a retry, so Claude is never started twice. `includeFailures` adds the failing checks' output. */
+  startRun(prId: string, instruction: string, requestKey: string, includeFailures?: boolean): Promise<RunView>;
   /** Opens a PR in the user's fork that adds the workflow Claude runs in. */
   openSetup(prId: string): Promise<{ url: string; check: string | null }>;
   getRun(id: string): Promise<RunView>;

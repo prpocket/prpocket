@@ -58,7 +58,7 @@ test("starts and confirms runs with a JSON body", async () => {
   const { prs, calls } = source(() => Response.json(view));
   await prs.startRun("p1", "fix", "key");
   assert.equal(calls[0].url, "https://x.test/functions/v1/prs/p1/runs");
-  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), { instruction: "fix", requestKey: "key" });
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), { instruction: "fix", requestKey: "key", includeFailures: false });
   await prs.confirmRun("r1", "abc");
   assert.equal(calls[1].url, "https://x.test/functions/v1/runs/r1/confirm");
   assert.deepEqual(JSON.parse(String(calls[1].init?.body)), { stagedSha: "abc" });

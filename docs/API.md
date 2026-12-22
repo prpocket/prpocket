@@ -90,7 +90,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /prs/refresh` | | `{ syncedAt }` (at most once a minute) |
 | `GET /prs/:id` | | `PrDetail` |
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command Claude will run, or null |
-| `POST /prs/:id/runs` | `{ instruction, requestKey }` | `RunView` |
+| `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction |
 | `GET /runs/:id` | | `RunView` |
 | `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions }[], truncated, compareUrl }` |
 | `POST /runs/:id/confirm` | `{ stagedSha }` | `RunView` |
