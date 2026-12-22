@@ -239,7 +239,7 @@ export default function RunScreen() {
       {run?.state === "confirmed" && (
         <View style={[styles.dock, { backgroundColor: theme.background, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 12) }]}>
           {run.issue && run.prId ? (
-            <Button icon="git-pull-request" label="Open the pull request" fill onPress={() => router.replace({ pathname: "/issue/[id]", params: { id: run.prId! } })} />
+            <Button icon="git-pull-request" label="Next: the pull request" fill onPress={() => router.dismissTo({ pathname: "/issue/[id]", params: { id: run.prId! } })} />
           ) : (
             <Button label="Back to the pull request" fill onPress={() => router.back()} />
           )}

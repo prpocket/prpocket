@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { issueInstruction, takenBy, tooLong } from "./issue.ts";
+import { issueInstruction, ownPull, takenBy, tooLong } from "./issue.ts";
 
 const issue = { number: 12, title: "Dark mode", author: "ann", body: "<!-- template -->\nIt is **too** bright." };
 const comment = (body: string) => ({ author: "eve", isBot: false, body, at: "2026-12-01T00:00:00Z", url: "u" });
@@ -28,5 +28,8 @@ test("the user hears when someone else is on it, but not about themselves", () =
   assert.equal(takenBy({ ...free, pulls: [{ number: 1, url: "u", author: "Me" }], assignees: ["me"] }, "me"), null);
   assert.match(takenBy({ ...free, pulls: [{ number: 1, url: "u", author: "eve" }], assignees: ["ann"] }, "me")!, /^eve already opened/);
   assert.match(takenBy({ ...free, assignees: ["ann"] }, "me")!, /assigned to ann/);
+  const pulls = [{ number: 1, url: "u", author: "eve" }, { number: 2, url: "u", author: "Me" }];
+  assert.equal(ownPull({ pulls }, "me")?.number, 2);
+  assert.equal(ownPull({ pulls }, null), undefined);
   assert.match(takenBy({ ...free, open: false }, "me")!, /closed/);
 });

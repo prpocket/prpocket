@@ -21,6 +21,9 @@ export function issueInstruction(issue: Pick<IssueView, "number" | "title" | "bo
 
 export const tooLong = (instruction: string): number => Math.max(0, instruction.length - MAX_INSTRUCTION);
 
+/** The user's own open pull request for this issue. GitHub only links it when its text says "Fixes #12". */
+export const ownPull = ({ pulls }: Pick<IssueView, "pulls">, login: string | null) => pulls.find((p) => login !== null && p.author.toLowerCase() === login.toLowerCase());
+
 /** Why starting now may be wasted work, or null. */
 export function takenBy({ pulls, assignees, open }: Pick<IssueView, "pulls" | "assignees" | "open">, login: string | null): string | null {
   const others = (names: readonly string[]) => [...new Set(names.filter((n) => n.toLowerCase() !== login?.toLowerCase()))];

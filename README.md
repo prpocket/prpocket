@@ -23,9 +23,11 @@ It is free for everyone, with no paid tier, and open source under the MIT licenc
 |---|---|
 | See which of your pull requests need you, and why | See everything open in your projects, sorted by whose turn it is |
 | Get a suggested next step for each one | Read the changes and the state of the checks |
-| Ask Claude to answer a review, fix a check or resolve a conflict | Approve, request changes or comment |
+| Ask Claude to answer a review, fix a check, resolve a conflict or solve an issue | Approve, request changes, answer issues and set labels |
 | Read the change, then push it as your own commit | Know when there are new commits since your review |
 | Combine your commits into one when a project wants that | Have Claude explain a pull request and point out risks before you review it |
+
+![Four screens for maintainers: a project's open pull requests by whose turn it is, a pull request explained by Claude, an issue, and choosing labels](docs/images/maintainers.png)
 
 Doing more for maintainers is a main goal. [Tell us what would help you](https://github.com/prpocket/prpocket/issues/new/choose).
 

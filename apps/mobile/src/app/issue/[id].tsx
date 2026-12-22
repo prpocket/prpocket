@@ -7,7 +7,7 @@ import { Button } from "../../Button";
 import { AnswerSheet } from "../../inbox/AnswerSheet";
 import { DockBar } from "../../inbox/DockBar";
 import { ApiError } from "../../inbox/http";
-import { takenBy } from "../../inbox/issue";
+import { ownPull, takenBy } from "../../inbox/issue";
 import { IssueSheet } from "../../inbox/IssueSheet";
 import { isActive, plainText, runLabel, timeAgo } from "../../inbox/logic";
 import { LabelsSheet } from "../../inbox/LabelsSheet";
@@ -31,6 +31,7 @@ export default function IssueScreen() {
   const [sheet, setSheet] = useState<"claude" | "answer" | "labels" | null>(null);
   const [draft, setDraft] = useState("");
   const [removing, setRemoving] = useState(false);
+  const [opening, setOpening] = useState(false);
 
   const messageOf = useCallback(
     (e: unknown) => {
@@ -65,6 +66,18 @@ export default function IssueScreen() {
       setRemoving(false);
     }
   };
+  const openMine = async (number: number, url: string) => {
+    if (!issue) return;
+    setOpening(true);
+    try {
+      const pull = await prSource.openPull(issue, number);
+      router.push({ pathname: "/pr/[id]", params: { id: pull.id } });
+    } catch {
+      // The project may have been removed from the list since.
+      openLink(url);
+    }
+    setOpening(false);
+  };
   const confirmForget = () =>
     Alert.alert("Stop working on this issue?", issue?.openUrl ? "It leaves your list. The branch with your work stays on GitHub." : "It leaves your list, and its empty branch in your fork is deleted.", [
       { text: "Keep", style: "cancel" },
@@ -91,6 +104,7 @@ export default function IssueScreen() {
   const { home, setup, latestRun, latestQuestion } = issue;
   const active = latestRun && isActive(latestRun.state) ? latestRun : null;
   const taken = takenBy(issue, login);
+  const mine = ownPull(issue, login);
   const ready = home !== undefined && setup.ready && !setup.outdated;
   const older = issue.totalComments - issue.comments.length;
 
@@ -149,7 +163,13 @@ export default function IssueScreen() {
             </View>
           </View>
         )}
-        {issue.openUrl && (
+        {mine && (
+          <Card>
+            <Text style={[text.strong, { color: theme.text }]}>Your pull request is open</Text>
+            <Button icon="git-pull-request" label={`Go to #${mine.number}`} busy={opening} onPress={() => void openMine(mine.number, mine.url)} />
+          </Card>
+        )}
+        {issue.openUrl && !mine && (
           <Card>
             <Text style={[text.strong, { color: theme.text }]}>Your change is pushed</Text>
             <Text style={[text.small, { color: theme.muted }]}>

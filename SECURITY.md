@@ -28,7 +28,7 @@ These values are public on purpose, so finding them is not a problem: the Supaba
 
 **Sign-in.** It uses PKCE and one-time codes, so another app that catches the redirect can't use it.
 
-**Text written by strangers.** Comments, titles, diffs and check output are treated as data. The app shows you the instruction before it is sent. When you attach failing checks, the backend adds their error output, and the run page then shows the full text.
+**Text written by strangers.** Comments, issues, titles, diffs and check output are treated as data. The app shows you the instruction before it is sent, and an issue's text is marked in it as other people's words. When you attach failing checks, the backend adds their error output, and the run page then shows the full text.
 
 **The workflow in your fork.** It runs only when started by hand or from the app, refuses the default branch, has a read-only workflow token, and allows Claude a short list of commands. Claude pushes with the access you gave the Claude GitHub App; the command list only lets it push the staging branch.
 
@@ -36,7 +36,7 @@ These values are public on purpose, so finding them is not a problem: the Supaba
 
 ## What we can't rule out
 
-- **Hidden instructions.** Text you send to Claude, or files in the project, may try to mislead it. The command list and your review reduce the harm but don't remove the risk. Read the change before you push it, above all files under `.github/workflows/`.
+- **Hidden instructions.** Text you send to Claude, or files in the project, may try to mislead it. The command list and your review reduce the harm but don't remove the risk. Anyone can write an issue, so read it before you let Claude work on it. Read the change before you push it, above all files under `.github/workflows/`.
 - **A misleading explanation.** A pull request can be written to make Claude overlook something. Treat an explanation as a guide to reading the change, never as the review itself.
 - **Code that runs in your fork.** When Claude changes code, the workflow installs the project's dependencies and runs its tests, on a machine that also holds your Claude token. Only run it on branches you trust.
 - **Tools that change under us.** The workflow uses `actions/checkout` and `anthropics/claude-code-action` by version tag, not by exact commit.

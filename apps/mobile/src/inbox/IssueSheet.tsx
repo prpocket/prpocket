@@ -76,7 +76,7 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
       <Text style={[text.small, { color: theme.muted }]}>
         {mode === "ask"
           ? "Claude only reads."
-          : `Claude works on a branch in ${issue.home?.owner}/${issue.home?.repo}. You read the change before anything is pushed, and you open the pull request yourself.`}
+          : `Claude works on a branch in ${issue.home?.owner}/${issue.home?.repo}. You read the change before anything is pushed, and you open the pull request yourself. Anyone can write an issue, so read it first.`}
         {" In a public fork, anyone can read the run's log."}
       </Text>
       {comments.length > 0 && <SectionTitle>Add what Claude should see</SectionTitle>}
