@@ -1,0 +1,56 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { PullComment } from "../../../packages/github/src/index.ts";
+import { badgesFor, isApproved, needsReply, type PrFacts } from "./badges.ts";
+
+const day = (n: number) => `2026-12-${String(n).padStart(2, "0")}T00:00:00Z`;
+const say = (author: string, n: number, extra: Partial<PullComment> = {}): PullComment =>
+  ({ id: `c${n}`, author, isBot: false, body: "text", url: "u", at: day(n), ...extra });
+
+test("a maintainer's comment waits until the author replies", () => {
+  assert.equal(needsReply("me", [], []), false);
+  assert.equal(needsReply("me", [say("boss", 2)], []), true);
+  assert.equal(needsReply("Me", [say("boss", 2), say("me", 3)], []), false);
+  assert.equal(needsReply("me", [say("me", 1), say("boss", 2)], []), true);
+});
+
+test("a later commit answers, but only the author's or Claude's", () => {
+  const asked = [say("boss", 2)];
+  const commit = (author: string | null, n: number) => [{ sha: "a", author, at: day(n) }];
+  assert.equal(needsReply("me", asked, commit("me", 3)), false);
+  assert.equal(needsReply("me", asked, commit(null, 3)), false);
+  assert.equal(needsReply("me", asked, commit("claude[bot]", 3)), false);
+  assert.equal(needsReply("me", asked, commit("me", 1)), true);
+  assert.equal(needsReply("me", asked, commit("boss", 3)), true);
+});
+
+test("bots, approvals and empty review wrappers ask for nothing", () => {
+  assert.equal(needsReply("me", [say("ci[bot]", 2, { isBot: true })], []), false);
+  assert.equal(needsReply("me", [say("boss", 2, { reviewState: "APPROVED" })], []), false);
+  assert.equal(needsReply("me", [say("boss", 2, { reviewState: "COMMENTED", body: "" })], []), false);
+  assert.equal(needsReply("me", [say("boss", 2, { reviewState: "CHANGES_REQUESTED", body: "" })], []), true);
+  // A bot after the maintainer doesn't hide the maintainer.
+  assert.equal(needsReply("me", [say("boss", 2), say("ci[bot]", 3, { isBot: true })], []), true);
+});
+
+test("approved means an approval stands and nobody still asks for changes", () => {
+  const review = (author: string, n: number, reviewState: string) => say(author, n, { reviewState });
+  assert.equal(isApproved("me", [review("a", 1, "APPROVED")]), true);
+  assert.equal(isApproved("me", [review("a", 1, "APPROVED"), review("a", 2, "COMMENTED")]), true);
+  assert.equal(isApproved("me", [review("a", 1, "APPROVED"), review("b", 2, "CHANGES_REQUESTED")]), false);
+  assert.equal(isApproved("me", [review("a", 1, "CHANGES_REQUESTED"), review("a", 2, "APPROVED")]), true);
+  assert.equal(isApproved("me", [review("a", 1, "APPROVED"), review("a", 2, "DISMISSED")]), false);
+  assert.equal(isApproved("me", [review("me", 1, "APPROVED")]), false);
+});
+
+test("badges come most urgent first", () => {
+  const now = Date.parse(day(20));
+  const facts: PrFacts = {
+    headSha: "s", needsReply: true, approved: true, conflict: true, mergeablePending: false,
+    checks: ["passed", "waiting_approval", "failed", "running"],
+  };
+  assert.deepEqual(badgesFor(facts, day(1), now), ["needs_reply", "ci_failing", "conflict", "approved", "ci_waiting", "stale"]);
+  assert.deepEqual(badgesFor(null, day(19), now), []);
+  assert.deepEqual(badgesFor(null, day(6), now), []);
+  assert.deepEqual(badgesFor(null, day(5), now), ["stale"]);
+});
