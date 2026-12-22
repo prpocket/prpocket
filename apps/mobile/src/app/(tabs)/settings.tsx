@@ -12,6 +12,7 @@ import { PushCard } from "../../push/PushCard";
 import { useTheme } from "../../theme";
 import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton } from "../../ui";
 
+const REPO_URL = "https://github.com/prpocket/prpocket";
 const INSTALL_URL = "https://github.com/apps/prpocket/installations/new";
 
 const FACTS: [IconName, string][] = [
@@ -154,7 +155,8 @@ export default function SettingsScreen() {
       <SectionTitle>About</SectionTitle>
       <Card>
         <Text style={[text.small, { color: theme.text }]}>Version {Constants.expoConfig?.version ?? "unknown"}</Text>
-        <Text style={[text.small, { color: theme.muted }]}>Free and open source, under the MIT licence. The source code is not published yet.</Text>
+        <Text style={[text.small, { color: theme.muted }]}>Free and open source, under the MIT licence.</Text>
+        <TextButton link icon="mark-github" label="Source code and ideas" onPress={() => openLink(REPO_URL)} />
       </Card>
 
       <SectionTitle>Delete</SectionTitle>
