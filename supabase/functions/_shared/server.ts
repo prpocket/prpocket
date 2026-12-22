@@ -2,6 +2,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { AuthError, type Deps, type Store } from "./auth.ts";
 import { makeSealer } from "./crypto.ts";
+import { ApiError } from "./errors.ts";
 
 const env = (name: string): string => {
   const value = Deno.env.get(name);
@@ -92,6 +93,10 @@ export function serve(handler: (request: Request) => Promise<Response>): void {
       if (error instanceof AuthError) {
         const status = { invalid_request: 400, unauthenticated: 401, github_error: 502 }[error.code];
         return json({ error: { code: error.code, message: error.message } }, status);
+      }
+      if (error instanceof ApiError) {
+        const headers: HeadersInit = error.retryAfter ? { "Retry-After": String(error.retryAfter) } : {};
+        return Response.json({ error: { code: error.code, message: error.message } }, { status: error.status, headers });
       }
       console.error(error);
       return json({ error: { code: "internal", message: "something went wrong" } }, 500);
