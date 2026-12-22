@@ -1,11 +1,12 @@
 // Starting Claude on a PR, following it, and moving the PR branch once the user
 // confirms. Storage and GitHub are injected, so it is testable offline.
-import { ClaudeWorkflowAdapter, type GitHubClient, type RunHandle } from "../../../packages/agents/src/index.ts";
+import { ClaudeWorkflowAdapter, type GitHubClient, type RunHandle, stagingBranchFor } from "../../../packages/agents/src/index.ts";
 import { type JobStep, type Stage, stagesOf } from "../../../packages/agents/src/stages.ts";
 import { checkForkSetup, type ForkInspector } from "../../../packages/agents/src/setup.ts";
 import { GitHubError, type Comparison, type GitHubRest } from "../../../packages/github/src/index.ts";
 import { type ChangedFile, decidedFiles } from "../../../packages/github/src/staged.ts";
 import { ApiError } from "./errors.ts";
+import { combine, offerForPush, type OneCommitGitHub } from "./one-commit.ts";
 
 export type RunState = "queued" | "running" | "unknown" | "staged" | "confirmed" | "failed" | "discarded";
 export const ACTIVE: readonly RunState[] = ["queued", "running", "unknown", "staged"];
@@ -58,7 +59,8 @@ export const viewOf = (run: RunRow): RunView => ({
   createdAt: new Date(run.createdAt).toISOString(),
 });
 
-export type RunGitHub = GitHubClient & ForkInspector & Pick<GitHubRest, "getPull" | "compare" | "getFailures" | "commitsSince" | "contains">;
+export type RunGitHub = GitHubClient & ForkInspector & OneCommitGitHub &
+  Pick<GitHubRest, "compare" | "getFailures" | "commitsSince" | "treeOf" | "deleteBranch">;
 
 export interface RunDeps {
   store: RunStore;
@@ -177,9 +179,10 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
   if (!run.handle) return viewOf(tooOld ? await save(deps, userId, run, never) : run);
 
   const github = await deps.github();
-  // The user may have moved the branch on GitHub.
-  if (run.stagedSha && (await github.getBranchSha(run.handle.head)) === run.stagedSha) {
-    return viewOf(await save(deps, userId, run, { state: "confirmed" }));
+  if (run.stagedSha && (await isPushed(github, run.handle, run.stagedSha))) {
+    const confirmed = await save(deps, userId, run, { state: "confirmed" });
+    await cleanUp(deps, run, run.stagedSha);
+    return viewOf(confirmed);
   }
   const status = await new ClaudeWorkflowAdapter(github, () => run.id).status(run.handle);
   const steps: JobStep[] = "steps" in status && status.steps ? status.steps : [];
@@ -191,6 +194,30 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
       reason: status.state === "failed" ? explain(status.reason) : null,
     });
   return { ...viewOf(saved), ...(status.state === "staged" ? {} : { stages: stagesOf(steps) }) };
+}
+
+/**
+ * Whether the PR branch already holds the staged files. The user may have moved it on
+ * GitHub, or a push worked but its answer was lost. The commit is the user's own, so only
+ * its files can be compared.
+ */
+async function isPushed(github: RunGitHub, { head, beforeSha }: RunHandle, stagedSha: string): Promise<boolean> {
+  const now = await github.getBranchSha(head);
+  if (!now || now === beforeSha) return false;
+  if (now === stagedSha) return true;
+  const [tree, staged] = await Promise.all([now, stagedSha].map((sha) => github.treeOf(head.owner, head.repo, sha)));
+  return tree !== null && tree === staged;
+}
+
+/** Deletes a finished run's staging branch, and only that. The user's action has already succeeded, so this never fails it. */
+async function cleanUp(deps: RunDeps, { id, handle }: RunRow, stagedSha: string): Promise<void> {
+  const branch = stagingBranchFor(id);
+  if (!handle || handle.stagingBranch !== branch || handle.head.branch === branch) return;
+  try {
+    await (await deps.github()).deleteBranch({ ...handle.head, branch }, stagedSha);
+  } catch (error) {
+    console.error("could not delete a staging branch:", error instanceof Error ? error.message : error);
+  }
 }
 
 /** Claude's own error for a bad token doesn't say what to do about it. */
@@ -207,7 +234,11 @@ export async function getDiff(deps: RunDeps, userId: string, id: string) {
   const stagedSha = await github.getBranchSha({ ...head, branch: stagingBranch });
   if (!stagedSha) throw noRun();
   const compared: Comparison = await github.compare(head.owner, head.repo, beforeSha, stagedSha);
-  const merge = await mergeReview(deps, github, userId, run, compared, stagedSha);
+  const pr = await deps.pr(userId, run.prId);
+  const [merge, oneCommit] = await Promise.all([
+    mergeReview(deps, github, userId, run, compared, stagedSha),
+    pr ? offerForPush(github, pr, beforeSha, stagedSha) : undefined,
+  ]);
 
   let budget = MAX_PATCHES;
   let truncated = compared.truncated;
@@ -225,6 +256,7 @@ export async function getDiff(deps: RunDeps, userId: string, id: string) {
     ...(merge ? { merge: { from: merge.from, otherFiles: merge.otherFiles } } : {}),
     truncated,
     compareUrl: `https://github.com/${head.owner}/${head.repo}/compare/${beforeSha}...${stagedSha}`,
+    ...(oneCommit ? { oneCommit } : {}),
   };
 }
 
@@ -253,7 +285,7 @@ async function mergeReview(deps: RunDeps, github: RunGitHub, userId: string, run
   return { files, from: baseBranch, otherFiles: full.files.filter((f) => !shown.has(f.path)).length };
 }
 
-export async function confirmRun(deps: RunDeps, userId: string, id: string, body: { stagedSha?: unknown }): Promise<RunView> {
+export async function confirmRun(deps: RunDeps, userId: string, id: string, body: { stagedSha?: unknown; oneCommit?: unknown }): Promise<RunView> {
   const run = await owned(deps, userId, id);
   const reviewed = typeof body.stagedSha === "string" ? body.stagedSha : "";
   if (run.state === "confirmed" && run.stagedSha === reviewed) return viewOf(run);
@@ -261,8 +293,15 @@ export async function confirmRun(deps: RunDeps, userId: string, id: string, body
   if (!reviewed) throw new ApiError("invalid_request", "stagedSha is required");
   const github = await deps.github();
   try {
-    await new ClaudeWorkflowAdapter(github, () => run.id).confirm(run.handle, reviewed);
+    const adapter = new ClaudeWorkflowAdapter(github, () => run.id);
+    if (body.oneCommit === true) {
+      await adapter.checkReviewed(run.handle, reviewed);
+      await pushAsOne(deps, github, userId, run, reviewed);
+    } else {
+      await adapter.confirm(run.handle, reviewed);
+    }
   } catch (error) {
+    if (error instanceof ApiError) throw error;
     if (error instanceof GitHubError) {
       if (error.rateLimited) throw new ApiError("rate_limited", "GitHub's rate limit was reached", error.retryAfter);
       // 422 is "not a fast forward"; a refusal to change workflow files reads differently.
@@ -277,12 +316,31 @@ export async function confirmRun(deps: RunDeps, userId: string, id: string, body
     if (message.includes("PR branch changed")) throw new ApiError("branch_moved", message);
     throw new ApiError("invalid_request", message || "could not push");
   }
-  return viewOf(await save(deps, userId, run, { state: "confirmed", stagedSha: reviewed }));
+  const confirmed = await save(deps, userId, run, { state: "confirmed", stagedSha: reviewed });
+  await cleanUp(deps, run, reviewed);
+  return viewOf(confirmed);
+}
+
+/** The reviewed files as the PR's only commit, in place of the branch's history. */
+async function pushAsOne(deps: RunDeps, github: RunGitHub, userId: string, run: RunRow, reviewed: string): Promise<void> {
+  const pr = await deps.pr(userId, run.prId);
+  if (!pr) throw new ApiError("not_found", "no such pull request");
+  const { head, beforeSha } = run.handle!;
+  const pull = await github.getPull(pr);
+  const now = pull.head;
+  if (now && (now.owner !== head.owner || now.repo !== head.repo || now.branch !== head.branch)) {
+    throw new ApiError("branch_moved", "This pull request now comes from another branch. Run Claude again.");
+  }
+  await combine(github, pr, pull, beforeSha, reviewed);
 }
 
 /** Gives up on a run. The PR is untouched; a workflow still running only writes its staging branch. */
 export async function discardRun(deps: RunDeps, userId: string, id: string): Promise<RunView> {
   const run = await owned(deps, userId, id);
   if (!ACTIVE.includes(run.state)) return viewOf(run);
-  return viewOf(await save(deps, userId, run, { state: "discarded" }));
+  // While Claude is still working there is no finished branch to delete.
+  const finished = run.state === "staged" ? run.stagedSha : null;
+  const discarded = await save(deps, userId, run, { state: "discarded" });
+  if (finished) await cleanUp(deps, run, finished);
+  return viewOf(discarded);
 }

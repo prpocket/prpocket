@@ -1,8 +1,11 @@
 import { GitHubError } from "../../../packages/github/src/index.ts";
 import { AuthError } from "../_shared/auth.ts";
-import { requireUser, runDeps, userGitHub } from "../_shared/context.ts";
+import { branchDeps, requireUser, userGitHub } from "../_shared/context.ts";
 import { getPr, listPrs, refresh, route, toApiError, type InboxDeps } from "../_shared/inbox.ts";
 import { inboxStore } from "../_shared/inbox-store.ts";
+import { getCheckup } from "../_shared/checkup.ts";
+import { getFiles, submitReview } from "../_shared/reviews.ts";
+import { squash } from "../_shared/one-commit.ts";
 import { startRun } from "../_shared/runs.ts";
 import { openSetupPull } from "../_shared/setup-pull.ts";
 import { updateBranch } from "../_shared/update-branch.ts";
@@ -12,12 +15,16 @@ serve(async (request) => {
   const db = admin();
   const user = await requireUser(db, request);
   const github = userGitHub(db, user.id);
-  const runs = runDeps(db, github);
+  const runs = branchDeps(db, github);
   const inbox: InboxDeps = { store: inboxStore(db), runs: runs.store, now: Date.now, github };
   const to = route(request.method, request.url);
   try {
-    if (to.name === "list") return json(await listPrs(inbox, user, to.cursor));
+    if (to.name === "list") return json(await listPrs(inbox, user, to.cursor, to.role));
     if (to.name === "refresh") return json(await refresh(inbox, user));
+    if (to.name === "files") return json(await getFiles(inbox, user, to.id));
+    if (to.name === "review") return json(await submitReview(inbox, user, to.id, await request.json().catch(() => ({}))));
+    if (to.name === "squash") return json(await squash(runs, user.id, to.id, await request.json().catch(() => ({}))));
+    if (to.name === "checkup") return json(await getCheckup(inbox, user, to.id));
     if (to.name === "setup") return json(await openSetupPull({ pr: runs.pr, github }, user.id, to.id));
     if (to.name === "updateBranch") return json(await updateBranch({ pr: runs.pr, store: runs.store, github }, user.id, to.id));
     if (to.name === "startRun") {

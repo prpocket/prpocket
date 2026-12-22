@@ -1,0 +1,46 @@
+name: Something is broken
+description: The app, the backend or the workflow did something wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. **Is it a security problem?** Stop here and use "Report a vulnerability" in the Security tab instead.
+        Issues are public: leave out tokens, and the names of private repositories.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: |
+        1. Open a pull request with a merge conflict
+        2. Tap ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did you see it?
+      options:
+        - iPhone or iPad
+        - Android
+        - Claude's workflow on GitHub
+        - The backend, or a script
+        - The documentation
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Phone, system version and PRPocket commit
+      placeholder: iPhone 15, iOS 26, commit 1a2b3c4
+  - type: textarea
+    id: extra
+    attributes:
+      label: Error message, log or screenshot
+      description: Check it for private information first.

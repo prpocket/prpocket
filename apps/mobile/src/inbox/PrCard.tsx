@@ -13,7 +13,8 @@ export function PrCard({ pr, now, openable }: { pr: PrSummary; now: number; open
   const where = `${pr.owner}/${pr.repo} #${pr.number}`;
   const run = pr.activeRun ? RUN_LABEL[pr.activeRun.state] : null;
   const updated = timeAgo(pr.updatedAt, now);
-  const spoken = [pr.title, where, ...knownBadges(pr.badges).map((b) => BADGE_LABEL[b]), run, `updated ${updated}`];
+  const author = pr.role === "reviewer" ? pr.author : undefined;
+  const spoken = [pr.title, where, author && `opened by ${author}`, ...knownBadges(pr.badges).map((b) => BADGE_LABEL[b]), run, `updated ${updated}`];
 
   return (
     <Pressable
@@ -37,6 +38,14 @@ export function PrCard({ pr, now, openable }: { pr: PrSummary; now: number; open
       <Text numberOfLines={3} style={[text.strong, { color: theme.text }]}>
         {pr.title}
       </Text>
+      {author && (
+        <View style={styles.row}>
+          <Avatar login={author} size={18} />
+          <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
+            Opened by {author}
+          </Text>
+        </View>
+      )}
       <Badges badges={pr.badges} />
       {run && (
         <View style={styles.row}>

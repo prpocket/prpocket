@@ -1,4 +1,4 @@
-import type { JobStep } from "./stages.ts";
+import { failureReason, type JobStep } from "./stages.ts";
 
 /** Identifies a pull request in the upstream project. */
 export interface PrRef {
@@ -155,10 +155,7 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
         this.github.getRunNote(head.owner, head.repo, found.id),
         this.github.getRunSteps(head.owner, head.repo, found.id),
       ]);
-      const reason = note
-        ? `Claude said: ${note}`
-        : `The workflow ended as ${found.conclusion ?? "unknown"}. Its log on GitHub may say why.`;
-      return { state: "failed", reason, url, steps };
+      return { state: "failed", reason: note ? `Claude said: ${note}` : failureReason(found.conclusion, steps), url, steps };
     }
     // An agent can report success without its commit ever reaching GitHub.
     const commitSha = await this.stagedSha(run);
@@ -168,12 +165,8 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     return { state: "staged", commitSha, url };
   }
 
-  /**
-   * Moves the PR branch to the staged work, as the user and without force. The
-   * user reviewed it and answers for it, so the commit carries their name.
-   * `reviewedSha` is the commit the user was shown; nothing else is ever used.
-   */
-  async confirm(run: RunHandle, reviewedSha: string): Promise<{ commitSha: string }> {
+  /** Refuses unless the staged work is what the user was shown, and the PR branch is where the agent found it. */
+  async checkReviewed(run: RunHandle, reviewedSha: string): Promise<void> {
     const commitSha = await this.stagedSha(run);
     if (!commitSha || commitSha === run.beforeSha) throw new Error("there is no staged commit to confirm");
     if (commitSha !== reviewedSha) {
@@ -183,7 +176,16 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     if (current !== run.beforeSha) {
       throw new Error("the PR branch changed while the agent was working; refresh and run it again");
     }
-    const own = await this.github.commitAsUser(run.head, run.beforeSha, commitSha);
+  }
+
+  /**
+   * Moves the PR branch to the staged work, as the user and without force. The
+   * user reviewed it and answers for it, so the commit carries their name.
+   * `reviewedSha` is the commit the user was shown; nothing else is ever used.
+   */
+  async confirm(run: RunHandle, reviewedSha: string): Promise<{ commitSha: string }> {
+    await this.checkReviewed(run, reviewedSha);
+    const own = await this.github.commitAsUser(run.head, run.beforeSha, reviewedSha);
     await this.github.fastForwardBranch(run.head, own);
     return { commitSha: own };
   }

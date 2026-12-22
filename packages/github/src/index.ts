@@ -6,8 +6,9 @@ import type {
 } from "../../agents/src/index.ts";
 import type { ForkInspector } from "../../agents/src/setup.ts";
 import type { JobStep } from "../../agents/src/stages.ts";
+import { type Conversation, CONVERSATIONS_QUERY, toConversation } from "./conversations.ts";
 import { errorsIn, logBeforeError } from "./failures.ts";
-import { type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
+import { type BranchCommit, type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
 
 export class GitHubError extends Error {
   readonly status: number;
@@ -32,10 +33,21 @@ export interface FoundPull {
   title: string;
   url: string;
   updatedAt: string;
+  author?: string;
+  /** Set when the search was for the user's review, asked of them or of one of their teams. */
+  reviewRequested?: true;
+}
+
+/** `complete` is false when GitHub did not give the whole list. */
+export interface FoundPulls {
+  pulls: FoundPull[];
+  complete: boolean;
 }
 
 export interface PullDetail {
   title: string;
+  /** Who opened it. Missing for a deleted account. */
+  author?: string;
   url: string;
   updatedAt: string;
   open: boolean;
@@ -49,12 +61,32 @@ export interface PullDetail {
   baseBranch?: string;
   /** Logins and team names still asked to review. */
   requestedReviewers?: string[];
+  /** Only the teams among them. */
+  requestedTeams?: string[];
 }
 
 export interface Comparison {
   files: ChangedFile[];
   /** True when GitHub did not list every file. */
   truncated: boolean;
+  /** Commits that `base` lacks, not counting merges. Missing when GitHub did not list them all. */
+  commits?: number;
+}
+
+/** A pull request that was merged, as an example of what the project accepts. */
+export interface MergedPull {
+  title: string;
+  body: string;
+  baseBranch: string;
+  isBot: boolean;
+}
+
+/** Where a file is, and its page on GitHub. */
+export interface FileRef {
+  owner: string;
+  repo: string;
+  path: string;
+  url: string;
 }
 
 /** An issue comment, an inline review comment, or a review. */
@@ -70,6 +102,14 @@ export interface PullComment {
   at: string;
   /** Only for reviews: "APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED". */
   reviewState?: string;
+  /** Only for reviews: the commit that was reviewed. */
+  commitId?: string;
+  /** Only for inline comments: the same for every comment of one conversation. */
+  conversation?: string;
+  /** Only for inline comments, and only when GitHub said so. */
+  resolved?: boolean;
+  /** The code it was about has changed since. */
+  outdated?: boolean;
 }
 
 export interface PullCommit {
@@ -98,6 +138,11 @@ const seg = (s: string): string => encodeURIComponent(s);
 /** Branch names contain slashes that must stay as path separators. */
 const refPath = (branch: string): string => branch.split("/").map(seg).join("/");
 const repoPath = (owner: string, repo: string): string => `/repos/${seg(owner)}/${seg(repo)}`;
+
+// REST can't name the commit it expects to replace, so this one call is GraphQL.
+const REPLACE_REF = `mutation($repo: ID!, $name: GitRefname!, $from: GitObjectID!, $to: GitObjectID!) {
+  updateRefs(input: { repositoryId: $repo, refUpdates: [{ name: $name, beforeOid: $from, afterOid: $to, force: true }] }) { clientMutationId }
+}`;
 
 /** The GitHub calls PRPocket's adapters need, over plain REST. */
 export class GitHubRest implements GitHubClient, ForkInspector {
@@ -183,6 +228,94 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   async mergeInto(head: HeadRef, sha: string, message: string): Promise<boolean> {
     const data = await this.request("POST", `${repoPath(head.owner, head.repo)}/merges`, { base: head.branch, head: sha, commit_message: message });
     return data !== null;
+  }
+
+  async getLogin(): Promise<string> {
+    return str(await this.request("GET", "/user"), "login");
+  }
+
+  /**
+   * Every commit that `tip` has and the project's `base` branch lacks, oldest first, and the
+   * newest commit they share. Null when GitHub can't say or doesn't list them all.
+   */
+  async branchCommits(pr: { owner: string; repo: string }, base: string, tip: string): Promise<{ mergeBase: string; commits: BranchCommit[] } | null> {
+    const data = await this.orNull(`${repoPath(pr.owner, pr.repo)}/compare/${seg(base)}...${seg(tip)}?per_page=100`, [404, 422]);
+    if (data === null) return null;
+    const commits = list(data, "commits").map((item): BranchCommit => {
+      const { author } = item as { author?: { login?: unknown } | null };
+      const commit = obj(item, "commit") as { message?: unknown; author?: { email?: unknown } | null };
+      return {
+        sha: str(item, "sha"),
+        tree: str(obj(commit, "tree"), "sha"),
+        parents: list(item, "parents").map((p) => str(p, "sha")),
+        message: typeof commit.message === "string" ? commit.message : "",
+        login: typeof author?.login === "string" ? author.login : null,
+        email: typeof commit.author?.email === "string" ? commit.author.email : "",
+      };
+    });
+    if (commits.length !== num(data, "total_commits") || commits.length !== num(data, "ahead_by")) return null;
+    return { mergeBase: str(obj(data, "merge_base_commit"), "sha"), commits };
+  }
+
+  /** What a commit's files amount to: two commits with the same tree hold the same files. */
+  async treeOf(owner: string, repo: string, sha: string): Promise<string | null> {
+    const data = await this.orNull(`${repoPath(owner, repo)}/git/commits/${seg(sha)}`, [404, 422]);
+    return data === null ? null : str(obj(data, "tree"), "sha");
+  }
+
+  /** Makes one commit by the signed-in user with exactly the files of `tree`. Moves no branch. */
+  async commitTree(head: HeadRef, commit: { tree: string; parent: string; message: string }): Promise<string> {
+    const { tree, parent, message } = commit;
+    const data = await this.request("POST", `${repoPath(head.owner, head.repo)}/git/commits`, { message, tree, parents: [parent] });
+    const parents = list(data, "parents").map((p) => str(p, "sha"));
+    if (str(obj(data, "tree"), "sha") !== tree || parents.length !== 1 || parents[0] !== parent) {
+      throw new GitHubError("the new commit is not the one that was asked for", 0);
+    }
+    return str(data, "sha");
+  }
+
+  /**
+   * Points a branch at a commit that doesn't build on it, replacing its history.
+   * GitHub refuses unless the branch is still at `from`, so newer work is never lost;
+   * then this throws a GitHubError with status 409. Never the default branch, and never tried twice.
+   */
+  async replaceBranch(head: HeadRef, from: string, to: string): Promise<void> {
+    // Without a real `from`, GitHub would replace whatever is there.
+    if (![from, to].every((sha) => /^(?!0+$)[0-9a-f]{40}$/.test(sha))) throw new Error("replacing a branch needs two full commit ids");
+    const repo = await this.request("GET", repoPath(head.owner, head.repo));
+    if (str(repo, "default_branch") === head.branch) throw new Error("refusing to replace the history of the default branch");
+    let failure: GitHubError;
+    try {
+      const answer = await this.request("POST", "/graphql", {
+        query: REPLACE_REF,
+        variables: { repo: str(repo, "node_id"), name: `refs/heads/${head.branch}`, from, to },
+      });
+      // GraphQL reports failures with status 200.
+      const { data, errors } = (answer ?? {}) as { data?: { updateRefs?: unknown } | null; errors?: { type?: unknown; message?: unknown }[] };
+      if (!errors?.length && data?.updateRefs) return;
+      const { type, message } = errors?.[0] ?? {};
+      failure = new GitHubError(
+        `GitHub updateRefs failed: ${typeof message === "string" ? message : "no details"}`,
+        type === "FORBIDDEN" ? 403 : 200,
+        type === "RATE_LIMITED" ? { retryAfter: 60 } : undefined,
+      );
+    } catch (error) {
+      if (!(error instanceof GitHubError)) throw error;
+      failure = error;
+    }
+    if (failure.rateLimited || failure.status === 401) throw failure;
+    // The answer may be lost after the change was made, and its wording may change. The branch itself tells.
+    const now = await this.getBranchSha(head);
+    if (now === to) return;
+    if (now !== from) throw new GitHubError("the branch moved before it could be replaced", 409);
+    throw failure;
+  }
+
+  /** Deletes a branch only if it is still at `sha`. */
+  async deleteBranch(head: HeadRef, sha: string): Promise<boolean> {
+    if ((await this.getBranchSha(head)) !== sha) return false;
+    await this.request("DELETE", `${repoPath(head.owner, head.repo)}/git/refs/heads/${refPath(head.branch)}`);
+    return true;
   }
 
   async postComment(pr: PrRef, body: string): Promise<{ id: string; url: string }> {
@@ -346,14 +479,41 @@ export class GitHubRest implements GitHubClient, ForkInspector {
    * The user's open pull requests in public repositories, newest first.
    * `complete` is false when GitHub did not give the whole list.
    */
-  async searchOpenPulls(login: string, maxPages = 2): Promise<{ pulls: FoundPull[]; complete: boolean }> {
-    const q = encodeURIComponent(`is:pr is:open is:public author:${login}`);
+  searchOpenPulls(login: string, maxPages = 2): Promise<FoundPulls> {
+    return this.searchPulls(`is:pr is:open is:public author:${login}`, maxPages);
+  }
+
+  /**
+   * Open public pull requests by other people that matter to a reviewer: their review
+   * was asked for, they reviewed it, or it is in a repository of theirs.
+   */
+  async searchReviewPulls(login: string, maxPages = 2): Promise<FoundPulls> {
+    const search = (which: string) => this.searchPulls(`is:pr is:open is:public archived:false -author:${login} ${which}:${login}`, maxPages);
+    const [requested, reviewed, owned] = await Promise.all([
+      search("review-requested"),
+      search("reviewed-by"),
+      search("user").catch((error: unknown): FoundPulls => {
+        // This is how GitHub answers for someone with no public repositories.
+        if (error instanceof GitHubError && error.status === 422) return { pulls: [], complete: true };
+        throw error;
+      }),
+    ]);
+    const asked = requested.pulls.map((p) => ({ ...p, reviewRequested: true as const }));
+    return {
+      pulls: unique([...owned.pulls, ...reviewed.pulls, ...asked]),
+      complete: requested.complete && reviewed.complete && owned.complete,
+    };
+  }
+
+  private async searchPulls(query: string, maxPages: number): Promise<FoundPulls> {
+    const q = encodeURIComponent(query);
     const pulls: FoundPull[] = [];
     for (let page = 1; page <= maxPages; page++) {
       const { json } = await this.send("GET", `/search/issues?q=${q}&sort=updated&order=desc&per_page=100&page=${page}`);
       const items = list(json, "items");
       for (const item of items) {
         const [owner, repo] = str(item, "repository_url").split("/").slice(-2);
+        const { user } = item as { user?: { login?: unknown } | null };
         pulls.push({
           owner,
           repo,
@@ -361,29 +521,33 @@ export class GitHubRest implements GitHubClient, ForkInspector {
           title: str(item, "title"),
           url: str(item, "html_url"),
           updatedAt: str(item, "updated_at"),
+          ...(typeof user?.login === "string" ? { author: user.login } : {}),
         });
       }
       const result = json as { total_count?: unknown; incomplete_results?: unknown };
       if (result.incomplete_results === true) break;
-      if (items.length < 100 || pulls.length >= Number(result.total_count)) return { pulls, complete: true };
+      if (items.length < 100 || pulls.length >= Number(result.total_count)) return { pulls: unique(pulls), complete: true };
     }
-    return { pulls, complete: false };
+    return { pulls: unique(pulls), complete: false };
   }
 
   async getPull(pr: PrRef): Promise<PullDetail> {
     const data = await this.request("GET", `${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}`);
     const head = obj(data, "head") as { ref?: unknown; repo?: { name?: unknown; owner?: { login?: unknown } } | null };
     const branch = str(head, "ref");
-    const { mergeable, body, base, requested_reviewers, requested_teams } = data as {
+    const { mergeable, body, base, user, requested_reviewers, requested_teams } = data as {
       mergeable?: unknown;
+      user?: { login?: unknown } | null;
       body?: unknown;
       base?: { ref?: unknown };
       requested_reviewers?: { login?: unknown }[];
       requested_teams?: { name?: unknown }[];
     };
-    const requested = [...(requested_reviewers ?? []).map((r) => r.login), ...(requested_teams ?? []).map((t) => t.name)];
+    const names = (values: unknown[]) => values.filter((name): name is string => typeof name === "string");
+    const teams = names((requested_teams ?? []).map((t) => t.name));
     return {
       title: str(data, "title"),
+      ...(typeof user?.login === "string" ? { author: user.login } : {}),
       url: str(data, "html_url"),
       updatedAt: str(data, "updated_at"),
       open: str(data, "state") === "open",
@@ -393,26 +557,98 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       mergeable: typeof mergeable === "boolean" ? mergeable : null,
       body: typeof body === "string" ? body : "",
       baseBranch: typeof base?.ref === "string" ? base.ref : "",
-      requestedReviewers: requested.filter((name): name is string => typeof name === "string"),
+      requestedReviewers: [...names((requested_reviewers ?? []).map((r) => r.login)), ...teams],
+      requestedTeams: teams,
     };
   }
 
   /** The files changed between two commits of one repository. */
   async compare(owner: string, repo: string, base: string, head: string): Promise<Comparison> {
     const data = await this.request("GET", `${repoPath(owner, repo)}/compare/${seg(base)}...${seg(head)}`);
-    const files = list(data, "files").map((f) => {
-      const { patch, sha } = f as { patch?: unknown; sha?: unknown };
-      return {
-        path: str(f, "filename"),
-        additions: num(f, "additions"),
-        deletions: num(f, "deletions"),
-        status: str(f, "status"),
-        ...(typeof sha === "string" ? { sha } : {}),
-        ...(typeof patch === "string" ? { patch } : {}),
-      };
+    const files = list(data, "files").map(changedFile);
+    const { commits, total_commits } = data as { commits?: unknown; total_commits?: unknown };
+    const all = Array.isArray(commits) && commits.length === total_commits ? commits : null;
+    return {
+      files,
+      // GitHub stops listing at 300 files.
+      truncated: files.length >= 300,
+      ...(all ? { commits: all.filter((c) => list(c, "parents").length < 2).length } : {}),
+    };
+  }
+
+  /** Pull requests merged lately, newest activity first. */
+  async listMergedPulls(owner: string, repo: string): Promise<MergedPull[]> {
+    const data = await this.request("GET", `${repoPath(owner, repo)}/pulls?state=closed&sort=updated&direction=desc&per_page=50`);
+    if (!Array.isArray(data)) throw new GitHubError("unexpected response: not a list", 0);
+    return data
+      .filter((pull) => typeof pull.merged_at === "string")
+      .map((pull) => ({
+        title: str(pull, "title"),
+        body: typeof pull.body === "string" ? pull.body : "",
+        baseBranch: str(obj(pull, "base"), "ref"),
+        isBot: pull.user?.type === "Bot",
+      }));
+  }
+
+  /** The project's contributing guide and PR template, wherever it keeps them. */
+  async findGuides(owner: string, repo: string): Promise<{ guide: FileRef | null; template: FileRef | null }> {
+    const data = await this.orNull(`${repoPath(owner, repo)}/community/profile`, [404]);
+    if (data === null) {
+      // GitHub has no profile for forks, so look in the usual places.
+      const at = (path: string) => ({ owner, repo, path, url: `https://github.com/${seg(owner)}/${seg(repo)}/blob/HEAD/${path}` });
+      return { guide: at("CONTRIBUTING.md"), template: at(".github/PULL_REQUEST_TEMPLATE.md") };
+    }
+    const files = obj(data, "files") as { contributing?: unknown; pull_request_template?: unknown };
+    const ref = (file: unknown): FileRef | null => {
+      const { url } = (file ?? {}) as { url?: unknown };
+      // Can be in the owner's shared .github repository. Only names are taken, so the token stays on baseUrl.
+      const at = typeof url === "string" ? /\/repos\/([^/]+)\/([^/]+)\/contents\/([^?]+)/.exec(url) : null;
+      return at && { owner: at[1], repo: at[2], path: at[3], url: link(file, "html_url") };
+    };
+    return { guide: ref(files.contributing), template: ref(files.pull_request_template) };
+  }
+
+  /** Names in one folder at a commit or branch. Empty when there is no such folder. */
+  async listFolder(owner: string, repo: string, path: string, ref: string): Promise<string[]> {
+    const data = await this.orNull(`${repoPath(owner, repo)}/contents/${refPath(path)}?ref=${seg(ref)}`, [404]);
+    return Array.isArray(data) ? data.map((item) => str(item, "name")) : [];
+  }
+
+  /** The PR's review conversations, oldest first. `complete` is false when there are more than were read. */
+  async listConversations(pr: PrRef, maxPages = 5): Promise<{ conversations: Conversation[]; complete: boolean }> {
+    const conversations: Conversation[] = [];
+    let after: string | null = null;
+    for (let page = 1; page <= maxPages; page++) {
+      const data = await this.query(CONVERSATIONS_QUERY, { owner: pr.owner, repo: pr.repo, number: pr.number, after });
+      const threads = obj(obj(obj(data, "repository"), "pullRequest"), "reviewThreads");
+      conversations.push(...list(threads, "nodes").map(toConversation).filter((c) => c !== null));
+      const next = obj(threads, "pageInfo") as { hasNextPage?: unknown };
+      if (next.hasNextPage !== true) return { conversations, complete: true };
+      after = str(next, "endCursor");
+    }
+    return { conversations, complete: false };
+  }
+
+  /** Every file a pull request changes, as far as `maxPages` pages of 100 go. */
+  async listFiles(pr: PrRef, maxPages = 3): Promise<Comparison> {
+    const files: ChangedFile[] = [];
+    for (let page = 1; page <= maxPages; page++) {
+      const { json, headers } = await this.send("GET", `${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}/files?per_page=100&page=${page}`);
+      if (!Array.isArray(json)) throw new GitHubError("unexpected response: not a list", 0);
+      files.push(...json.map(changedFile));
+      if (!/rel="next"/.test(headers.get("link") ?? "")) return { files, truncated: false };
+    }
+    return { files, truncated: true };
+  }
+
+  /** Posts a review as the user, on the commit they read. Answers its address. */
+  async createReview(pr: PrRef, review: { event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT"; body: string; commitId: string }): Promise<string> {
+    const data = await this.request("POST", `${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}/reviews`, {
+      event: review.event,
+      commit_id: review.commitId,
+      ...(review.body ? { body: review.body } : {}),
     });
-    // GitHub stops listing at 300 files.
-    return { files, truncated: files.length >= 300 };
+    return str(data, "html_url");
   }
 
   /** Comments on the PR's conversation tab. */
@@ -425,10 +661,18 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   async listReviewComments(pr: PrRef): Promise<PullComment[]> {
     const items = await this.newest(`${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}/comments`);
     return items.map((item) => {
-      const { path, line, original_line } = item as { path?: unknown; line?: unknown; original_line?: unknown };
+      const { id, in_reply_to_id, path, line, original_line } = item as {
+        id?: unknown;
+        in_reply_to_id?: unknown;
+        path?: unknown;
+        line?: unknown;
+        original_line?: unknown;
+      };
       const at = typeof line === "number" ? line : original_line;
       return {
         ...comment("rc", item, "created_at"),
+        // Every reply names the first comment, not the one before it.
+        conversation: `rc${String(in_reply_to_id ?? id)}`,
         ...(typeof path === "string" ? { path } : {}),
         ...(typeof at === "number" ? { line: at } : {}),
       };
@@ -440,7 +684,14 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     // A pending review is the user's unsent draft, and has no time yet.
     return items
       .filter((item) => (item as { state?: unknown }).state !== "PENDING")
-      .map((item) => ({ ...comment("r", item, "submitted_at"), reviewState: str(item, "state") }));
+      .map((item) => {
+        const { commit_id } = item as { commit_id?: unknown };
+        return {
+          ...comment("r", item, "submitted_at"),
+          reviewState: str(item, "state"),
+          ...(typeof commit_id === "string" ? { commitId: commit_id } : {}),
+        };
+      });
   }
 
   async listCommits(pr: PrRef): Promise<PullCommit[]> {
@@ -520,12 +771,25 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     }
   }
 
+  /** A GraphQL read. GitHub reports most of its failures with status 200. */
+  private async query(query: string, variables: Record<string, unknown>): Promise<unknown> {
+    const { json, headers } = await this.send("POST", "/graphql", { query, variables }, true);
+    const { data, errors } = (json ?? {}) as { data?: unknown; errors?: { type?: unknown; message?: unknown }[] };
+    if (data && !errors?.length) return data;
+    const limited = errors?.some((e) => e.type === "RATE_LIMITED" || /rate limit/i.test(String(e.message)));
+    throw new GitHubError(
+      `GitHub GraphQL failed: ${limited ? "rate limit reached" : String(errors?.[0]?.message ?? "no details").slice(0, 300)}`,
+      0,
+      limited ? { retryAfter: secondsToWait(headers) } : undefined,
+    );
+  }
+
   private async request(method: string, path: string, body?: unknown): Promise<unknown> {
     return (await this.send(method, path, body)).json;
   }
 
   /** Reads are tried again after a brief failure on GitHub's side. Writes never are: the first one may have worked. */
-  private async send(method: string, path: string, body?: unknown): Promise<{ json: unknown; text: string; headers: Headers }> {
+  private async send(method: string, path: string, body?: unknown, isRead = method === "GET"): Promise<{ json: unknown; text: string; headers: Headers }> {
     for (let tries = 1; ; tries++) {
       try {
         return await this.sendOnce(method, path, body);
@@ -533,7 +797,7 @@ export class GitHubRest implements GitHubClient, ForkInspector {
         const status = error instanceof GitHubError ? error.status : 0;
         // No answer has already cost the caller a long wait, so it gets one more try, not two.
         const most = status >= 500 ? 3 : status === 0 ? 2 : 1;
-        if (method !== "GET" || tries >= most) throw error;
+        if (!isRead || tries >= most) throw error;
         await new Promise((done) => setTimeout(done, this.retryDelayMs * tries));
       }
     }
@@ -563,25 +827,43 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     if (!response.ok) {
       const detail = (json as { message?: unknown } | null)?.message;
       const exhausted = response.headers.get("x-ratelimit-remaining") === "0";
-      const wait = Number(response.headers.get("retry-after") ?? Number.NaN);
       const limited =
         response.status === 429 ||
-        (response.status === 403 && (exhausted || !Number.isNaN(wait) || /rate limit/i.test(String(detail))));
-      const reset = Number(response.headers.get("x-ratelimit-reset") ?? Number.NaN);
-      const retryAfter = !Number.isNaN(wait)
-        ? wait
-        : exhausted && !Number.isNaN(reset)
-          ? Math.ceil(reset - Date.now() / 1000)
-          : 60;
+        (response.status === 403 && (exhausted || response.headers.has("retry-after") || /rate limit/i.test(String(detail))));
       // The message never includes the token or request headers.
       throw new GitHubError(
         `GitHub ${method} ${path} failed (${response.status}): ${limited ? "rate limit reached" : typeof detail === "string" ? detail : "no details"}`,
         response.status,
-        limited ? { retryAfter: Math.max(1, retryAfter) } : undefined,
+        limited ? { retryAfter: secondsToWait(response.headers) } : undefined,
       );
     }
     return { json, text, headers: response.headers };
   }
+}
+
+/** Pages can overlap when a PR changes while they are read. The last one found wins. */
+const unique = (pulls: FoundPull[]): FoundPull[] =>
+  [...new Map(pulls.map((p) => [`${p.owner}/${p.repo}#${p.number}`, p])).values()];
+
+function changedFile(data: unknown): ChangedFile {
+  const { patch, sha } = data as { patch?: unknown; sha?: unknown };
+  return {
+    path: str(data, "filename"),
+    additions: num(data, "additions"),
+    deletions: num(data, "deletions"),
+    status: str(data, "status"),
+    ...(typeof sha === "string" ? { sha } : {}),
+    ...(typeof patch === "string" ? { patch } : {}),
+  };
+}
+
+/** How long a rate limit lasts, from the headers that came with it. */
+function secondsToWait(headers: Headers): number {
+  const wait = Number(headers.get("retry-after") ?? Number.NaN);
+  const reset = Number(headers.get("x-ratelimit-reset") ?? Number.NaN);
+  const exhausted = headers.get("x-ratelimit-remaining") === "0";
+  const seconds = !Number.isNaN(wait) ? wait : exhausted && !Number.isNaN(reset) ? Math.ceil(reset - Date.now() / 1000) : 60;
+  return Math.max(1, seconds);
 }
 
 function checkState(run: unknown): Check["state"] {

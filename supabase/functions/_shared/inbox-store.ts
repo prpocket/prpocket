@@ -15,11 +15,15 @@ const toRow = (r: Record<string, any>): PrRow => ({
   number: r.number,
   title: r.title,
   url: r.url,
+  role: r.role,
+  author: r.author,
   updatedAt: r.updated_at,
   facts: r.facts,
   factsUpdatedAt: r.facts_updated_at,
   checkedAt: r.checked_at,
 });
+
+const SYNCED = { author: "synced_at", reviewer: "reviews_synced_at" } as const;
 
 export function inboxStore(db: ReturnType<typeof admin>): InboxStore {
   const rows = () => db.from("pull_requests");
@@ -39,18 +43,18 @@ export function inboxStore(db: ReturnType<typeof admin>): InboxStore {
       const wait = Math.ceil((Date.parse(last!.attempted_at) + gapMs - now) / 1000);
       return { ok: false, retryAfter: Math.max(1, wait) };
     },
-    async finishSync(userId, syncedAt) {
-      must(await db.from("inbox_syncs").update({ synced_at: syncedAt }).eq("user_id", userId));
+    async finishSync(userId, syncedAt, roles) {
+      must(await db.from("inbox_syncs").update(Object.fromEntries(roles.map((role) => [SYNCED[role], syncedAt]))).eq("user_id", userId));
     },
-    async getSyncedAt(userId) {
-      const row = must(await db.from("inbox_syncs").select("synced_at").eq("user_id", userId).maybeSingle());
-      return row?.synced_at ?? null;
+    async getSyncedAt(userId, role) {
+      const row = must(await db.from("inbox_syncs").select("synced_at, reviews_synced_at").eq("user_id", userId).maybeSingle());
+      return row?.[SYNCED[role]] ?? null;
     },
     async listRows(userId) {
       return (must(await rows().select().eq("user_id", userId)) ?? []).map(toRow);
     },
-    async pageRows(userId, after, limit) {
-      let query = rows().select().eq("user_id", userId);
+    async pageRows(userId, role, after, limit) {
+      let query = rows().select().eq("user_id", userId).eq("role", role);
       if (after) {
         // Both values were checked by the caller.
         const at = `"${after.updatedAt}"`;
@@ -63,13 +67,13 @@ export function inboxStore(db: ReturnType<typeof admin>): InboxStore {
       const row = must(await rows().select().eq("user_id", userId).eq("id", id).maybeSingle());
       return row && toRow(row);
     },
-    async savePulls(userId, pulls) {
+    async savePulls(userId, role, pulls) {
       if (!pulls.length) return;
       must(
         await rows().upsert(
           pulls.map((p) => ({
             user_id: userId, owner: p.owner, repo: p.repo, number: p.number,
-            title: p.title, url: p.url, updated_at: p.updatedAt,
+            title: p.title, url: p.url, updated_at: p.updatedAt, role, author: p.author ?? null,
           })),
           { onConflict: "user_id,owner,repo,number" },
         ),
@@ -88,7 +92,10 @@ export function inboxStore(db: ReturnType<typeof admin>): InboxStore {
       );
     },
     async deleteRows(userId, ids) {
-      if (ids.length) must(await rows().delete().eq("user_id", userId).in("id", ids));
+      // The ids go in the address, which has a length limit.
+      for (let i = 0; i < ids.length; i += 100) {
+        must(await rows().delete().eq("user_id", userId).in("id", ids.slice(i, i + 100)));
+      }
     },
   };
 }

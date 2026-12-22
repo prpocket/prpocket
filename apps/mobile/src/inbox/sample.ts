@@ -22,7 +22,8 @@ async function noDetails(): Promise<never> {
 }
 
 export const samplePrSource: PrSource = {
-  async list() {
+  async list(_cursor, role) {
+    if (role === "reviewer") return { syncedAt: new Date().toISOString(), items: [{ ...pr(231, "ui-kit", "Add a date picker", ["review_requested"], 3), role, author: "sample-user" }] };
     return {
       syncedAt: new Date().toISOString(),
       items: [
@@ -46,5 +47,11 @@ export const samplePrSource: PrSource = {
   getDiff: noDetails,
   confirmRun: noDetails,
   discardRun: noDetails,
+  getFiles: noDetails,
+  squash: noDetails,
+  submitReview: noDetails,
+  getCheckup: noDetails,
+  me: async () => ({ login: "sample-user", installations: ["sample-user"] }),
+  deleteAccount: noDetails,
   async refresh() {},
 };

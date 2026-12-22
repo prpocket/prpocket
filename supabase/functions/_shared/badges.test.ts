@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { PullComment } from "../../../packages/github/src/index.ts";
-import { badgesFor, botReview, isApproved, needsReply, reviewersFor, type PrFacts } from "./badges.ts";
+import type { PullComment, PullDetail } from "../../../packages/github/src/index.ts";
+import { badgesFor, botReview, isApproved, needsReply, newCommits, reviewersFor, reviewRequested, type PrFacts } from "./badges.ts";
 
 const day = (n: number) => `2026-12-${String(n).padStart(2, "0")}T00:00:00Z`;
 const say = (author: string, n: number, extra: Partial<PullComment> = {}): PullComment =>
@@ -53,6 +53,35 @@ test("badges come most urgent first", () => {
   assert.deepEqual(badgesFor(null, day(19), now), []);
   assert.deepEqual(badgesFor(null, day(6), now), []);
   assert.deepEqual(badgesFor(null, day(5), now), ["stale"]);
+});
+
+test("a reviewer sees what a review needs, not what the author owes", () => {
+  const now = Date.parse(day(20));
+  const facts: PrFacts = {
+    headSha: "s", needsReply: true, botReview: true, reviewRequested: true, newCommits: true, approved: true, conflict: true,
+    mergeablePending: false, checks: ["waiting_approval", "failed"],
+  };
+  assert.deepEqual(badgesFor(facts, day(1), now, "reviewer"), [
+    "review_requested", "new_commits", "ci_failing", "conflict", "approved", "ci_waiting", "stale",
+  ]);
+  assert.deepEqual(badgesFor(facts, day(19), now), ["needs_reply", "ci_failing", "conflict", "bot_review", "approved", "ci_waiting"]);
+});
+
+test("a review is requested by name, or through a team the user is in", () => {
+  const pull = (requestedReviewers: string[], requestedTeams: string[] = []) => ({ requestedReviewers, requestedTeams }) as PullDetail;
+  assert.equal(reviewRequested("me", pull(["Me"]), false), true);
+  assert.equal(reviewRequested("me", pull(["ann"]), true), false);
+  assert.equal(reviewRequested("me", pull(["core"], ["core"]), true), true);
+  assert.equal(reviewRequested("me", pull(["core"], ["core"]), false), false);
+});
+
+test("commits are new until the user reviewed the latest one", () => {
+  const review = (author: string, n: number, commitId?: string) => say(author, n, { reviewState: "COMMENTED", commitId });
+  assert.equal(newCommits("me", "b", []), false);
+  assert.equal(newCommits("me", "b", [review("ann", 1, "a")]), false);
+  assert.equal(newCommits("me", "b", [review("Me", 1, "a")]), true);
+  assert.equal(newCommits("me", "b", [review("me", 1, "b"), review("me", 2, "a")]), false);
+  assert.equal(newCommits("me", "b", [review("me", 1)]), true);
 });
 
 test("a bot's request for changes counts until the author answers it", () => {

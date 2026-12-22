@@ -1,7 +1,7 @@
-import type { PrDetail, Badge, PrCheck, PrSummary, PrThread, Reviewer, RunView } from "./types.ts";
+import type { PrDetail, Badge, PrCheck, PrSummary, PrThread, Reviewer, Role, RunView } from "./types.ts";
 
 /** Most urgent first. */
-const ORDER: Badge[] = ["needs_reply", "ci_failing", "conflict", "bot_review", "approved", "ci_waiting", "stale"];
+const ORDER: Badge[] = ["review_requested", "new_commits", "needs_reply", "ci_failing", "conflict", "bot_review", "approved", "ci_waiting", "stale"];
 
 export const BADGE_LABEL: Record<Badge, string> = {
   needs_reply: "Needs reply",
@@ -11,6 +11,8 @@ export const BADGE_LABEL: Record<Badge, string> = {
   approved: "Approved",
   ci_waiting: "CI waiting",
   stale: "Stale",
+  review_requested: "Review requested",
+  new_commits: "New commits",
 };
 
 export const RUN_LABEL: Record<RunView["state"], string> = {
@@ -50,18 +52,47 @@ export const REVIEW_LABEL: Record<Reviewer["state"], string> = {
 export const isActive = (state: RunView["state"]): boolean =>
   state === "queued" || state === "running" || state === "unknown" || state === "staged";
 
-const NEEDS_YOU: Badge[] = ["needs_reply", "ci_failing", "conflict", "bot_review"];
+/** An older backend ignores the role it is asked for and sends the user's own. */
+export const ofRole = (items: readonly PrSummary[], role: Role): PrSummary[] => items.filter((pr) => (pr.role ?? "author") === role);
 
-/** The inbox in the order a contributor works through it. Empty groups are left out. */
-export function groupInbox(items: readonly PrSummary[]): { title: string; data: PrSummary[] }[] {
-  const groups = { "Needs you": [] as PrSummary[], "Waiting on others": [] as PrSummary[], Quiet: [] as PrSummary[] };
-  for (const pr of items) {
-    if (pr.activeRun?.state === "staged" || pr.badges.some((b) => NEEDS_YOU.includes(b))) groups["Needs you"].push(pr);
-    else if (pr.badges.includes("stale")) groups.Quiet.push(pr);
-    else groups["Waiting on others"].push(pr);
-  }
+const FOR_YOU: Record<Role, Badge[]> = {
+  author: ["needs_reply", "ci_failing", "conflict", "bot_review"],
+  reviewer: ["review_requested", "new_commits"],
+};
+
+const isForYou = (pr: PrSummary, role: Role): boolean => pr.activeRun?.state === "staged" || pr.badges.some((b) => FOR_YOU[role].includes(b));
+
+export const countForYou = (items: readonly PrSummary[], role: Role): number => items.filter((pr) => isForYou(pr, role)).length;
+
+const GROUPS: Record<Role, [forYou: string, forOthers: string]> = {
+  author: ["Needs you", "Waiting on others"],
+  reviewer: ["Waiting for you", "Waiting on the author"],
+};
+
+/** A list in the order the user works through it. Empty groups are left out. */
+export function groupInbox(items: readonly PrSummary[], role: Role): { title: string; data: PrSummary[] }[] {
+  const [forYou, forOthers] = GROUPS[role];
+  const groups: Record<string, PrSummary[]> = { [forYou]: [], [forOthers]: [], Quiet: [] };
+  for (const pr of items) groups[isForYou(pr, role) ? forYou : pr.badges.includes("stale") ? "Quiet" : forOthers].push(pr);
   return Object.entries(groups).filter(([, data]) => data.length > 0).map(([title, data]) => ({ title, data }));
 }
+
+/** The badges to offer as filters, most urgent first. */
+export const presentBadges = (items: readonly PrSummary[]): Badge[] => ORDER.filter((b) => items.some((pr) => pr.badges.includes(b)));
+
+/** Every word must be in the title, "owner/repo" or "#number". */
+export function filterPrs(items: readonly PrSummary[], query: string, badge: Badge | null): PrSummary[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return items.filter((pr) => {
+    const searched = `${pr.title} ${pr.owner}/${pr.repo} #${pr.number}`.toLowerCase();
+    return (badge === null || pr.badges.includes(badge)) && words.every((word) => searched.includes(word));
+  });
+}
+
+const STALE_MS = 5 * 60_000;
+
+/** Whether the list is old enough to ask GitHub again without being told to. */
+export const isStale = (syncedAt: string, now: number): boolean => now - Date.parse(syncedAt) > STALE_MS;
 
 /** Something the user adds to an instruction. Claude can't see the PR, so its text goes along. */
 export interface Attachment {
@@ -93,6 +124,13 @@ export function attachChecks(checks: readonly PrCheck[]): Attachment | null {
 /** Only when it may help: a needless update adds a commit and restarts everyone's checks. */
 export const canUpdateBranch = (pr: PrDetail, run: RunView | null): boolean =>
   (pr.behindBy ?? 0) > 0 && pr.checks.some((c) => c.state === "failed") && !pr.badges.includes("conflict") && !(run && isActive(run.state));
+
+/** Said before anything that replaces a branch's history. */
+export const historyWarning = (branch: string): string =>
+  `This replaces the history of ${branch}. Anyone with a local copy, you included, must reset theirs to match before working on it again.`;
+
+/** What the server says when the latest code can't be merged in without decisions. */
+export const isConflict = (error: unknown): boolean => error instanceof Error && /conflicts with this PR/i.test(error.message);
 
 export const CONFLICT: Attachment = {
   id: "conflict",

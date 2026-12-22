@@ -9,8 +9,13 @@ import {
   type PullComment,
   type PullDetail,
 } from "../../../packages/github/src/index.ts";
-import { badgesFor, botReview, isApproved, needsReply, reviewersFor, type Badge, type PrFacts, type Reviewer } from "./badges.ts";
+import { type Conversation, markConversations } from "../../../packages/github/src/conversations.ts";
+import {
+  badgesFor, botReview, isApproved, needsReply, newCommits, reviewersFor, reviewRequested,
+  type Badge, type PrFacts, type Reviewer, type Role,
+} from "./badges.ts";
 import { ApiError } from "./errors.ts";
+import { offerForPull, type OneCommit, type OneCommitReads } from "./one-commit.ts";
 import { viewOf, type RunStore, type RunView } from "./runs.ts";
 
 export interface PrRow {
@@ -20,6 +25,9 @@ export interface PrRow {
   number: number;
   title: string;
   url: string;
+  role: Role;
+  /** Null on rows stored before this existed, which are all the user's own. */
+  author: string | null;
   updatedAt: string;
   facts: PrFacts | null;
   /** The `updatedAt` the facts were read at. */
@@ -40,22 +48,24 @@ export interface Cursor {
 export interface InboxStore {
   /** Atomically records an attempt, unless the last one was less than `gapMs` ago. */
   claimSync(userId: string, now: number, gapMs: number): Promise<{ ok: true } | { ok: false; retryAfter: number }>;
-  finishSync(userId: string, syncedAt: string): Promise<void>;
-  getSyncedAt(userId: string): Promise<string | null>;
+  /** Records when the lists of these roles were last read. */
+  finishSync(userId: string, syncedAt: string, roles: Role[]): Promise<void>;
+  getSyncedAt(userId: string, role: Role): Promise<string | null>;
   listRows(userId: string): Promise<PrRow[]>;
   /** Newest first, then by id, starting after the cursor. */
-  pageRows(userId: string, after: Cursor | null, limit: number): Promise<PrRow[]>;
+  pageRows(userId: string, role: Role, after: Cursor | null, limit: number): Promise<PrRow[]>;
   getRow(userId: string, id: string): Promise<PrRow | null>;
-  /** Adds new PRs and updates title, url and updatedAt of known ones, keeping their id and facts. */
-  savePulls(userId: string, pulls: FoundPull[]): Promise<void>;
+  /** Adds new PRs and updates what search says of known ones, their role included, keeping their id and facts. */
+  savePulls(userId: string, role: Role, pulls: FoundPull[]): Promise<void>;
   saveFacts(userId: string, id: string, update: RowUpdate): Promise<void>;
   deleteRows(userId: string, ids: string[]): Promise<void>;
 }
 
-export type InboxGitHub = ForkInspector &
+export type InboxGitHub = ForkInspector & OneCommitReads &
   Pick<
     GitHubRest,
     | "searchOpenPulls"
+    | "searchReviewPulls"
     | "getPull"
     | "listIssueComments"
     | "listReviewComments"
@@ -63,6 +73,13 @@ export type InboxGitHub = ForkInspector &
     | "listCommits"
     | "listChecks"
     | "behindBy"
+    | "listFiles"
+    | "createReview"
+    | "listConversations"
+    | "listMergedPulls"
+    | "findGuides"
+    | "listFolder"
+    | "compare"
   >;
 
 export interface InboxDeps {
@@ -72,6 +89,8 @@ export interface InboxDeps {
   runs?: Pick<RunStore, "activeFor" | "latestFor">;
   now: () => number;
 }
+
+export type { Role };
 
 export interface User {
   id: string;
@@ -86,6 +105,9 @@ export interface PrSummary {
   title: string;
   url: string;
   badges: Badge[];
+  role: Role;
+  /** Who opened it. Only for `reviewer`. */
+  author?: string;
   updatedAt: string;
   activeRun?: RunView;
 }
@@ -103,11 +125,12 @@ export interface PrDetail extends PrSummary {
   threads: Omit<PullComment, "reviewState">[];
   checks: Check[];
   setup: SetupReport;
+  oneCommit?: OneCommit;
 }
 
 export const PAGE_SIZE = 30;
 export const REFRESH_GAP_MS = 60_000;
-/** Limits per refresh, for GitHub's rate limit and the function's time limit. The rest waits for the next one. */
+/** Limits per refresh, shared by both roles, for GitHub's rate limit and the function's time limit. The rest waits for the next one. */
 export const MAX_FULL = 20;
 export const MAX_LIGHT = 20;
 const RECHECK_MS = 30 * 60_000;
@@ -123,13 +146,15 @@ const summary = (row: PrRow, now: number): PrSummary => ({
   number: row.number,
   title: row.title,
   url: row.url,
-  badges: badgesFor(row.facts, row.updatedAt, now),
+  badges: badgesFor(row.facts, row.updatedAt, now, row.role),
+  role: row.role,
+  ...(row.role === "reviewer" && row.author ? { author: row.author } : {}),
   updatedAt: new Date(row.updatedAt).toISOString(),
 });
 
-// Facts from before bot reviews were tracked are read again.
+// Facts from before something was tracked, or read for the other role, are read again.
 const changed = (row: PrRow): boolean =>
-  !row.facts || row.facts.botReview === undefined || !row.factsUpdatedAt || Date.parse(row.factsUpdatedAt) !== Date.parse(row.updatedAt);
+  !row.facts || (row.role === "author" ? row.facts.botReview : row.facts.newCommits) === undefined || !row.factsUpdatedAt || Date.parse(row.factsUpdatedAt) !== Date.parse(row.updatedAt);
 
 /** Checks and conflicts can change without touching the PR's `updatedAt`. */
 function unsettled(row: PrRow, now: number): boolean {
@@ -146,6 +171,22 @@ const conflictFacts = (pull: PullDetail, before: PrFacts | null) => ({
   mergeablePending: pull.mergeable === null,
 });
 
+const reviewFacts = (row: PrRow, pull: PullDetail, login: string, reviews: PullComment[], checks: Check[], asked: boolean): PrFacts => ({
+  headSha: pull.headSha,
+  needsReply: false,
+  approved: isApproved(row.author ?? "", reviews),
+  reviewRequested: reviewRequested(login, pull, asked),
+  newCommits: newCommits(login, pull.headSha, reviews),
+  ...conflictFacts(pull, row.facts),
+  checks: checks.map((c) => c.state),
+});
+
+/** A PR to review needs none of its comments for the list. */
+async function readForReview(github: InboxGitHub, row: PrRow, pull: PullDetail, login: string, asked: boolean) {
+  const [reviews, checks] = await Promise.all([github.listReviews(row), github.listChecks(row.owner, row.repo, pull.headSha)]);
+  return { facts: reviewFacts(row, pull, login, reviews, checks, asked) };
+}
+
 async function readAll(github: InboxGitHub, row: PrRow, pull: PullDetail, login: string) {
   const [issue, inline, reviews, commits, checks] = await Promise.all([
     github.listIssueComments(row),
@@ -154,8 +195,8 @@ async function readAll(github: InboxGitHub, row: PrRow, pull: PullDetail, login:
     github.listCommits(row),
     github.listChecks(row.owner, row.repo, pull.headSha),
   ]);
-  const comments = [...issue, ...inline, ...reviews];
-  const facts: PrFacts = {
+  const comments = [...issue, ...inline, ...reviews.map(({ commitId: _, ...review }) => review)];
+  const facts: PrFacts = row.role === "reviewer" ? reviewFacts(row, pull, login, reviews, checks, !!row.facts?.reviewRequested) : {
     headSha: pull.headSha,
     needsReply: needsReply(login, comments, commits),
     approved: isApproved(login, reviews),
@@ -184,38 +225,66 @@ async function pool<T>(items: T[], size: number, work: (item: T) => Promise<void
   if (failure !== undefined) throw failure;
 }
 
-/** Finds the user's open PRs and reads the ones that changed or are still unsettled. */
+const keyOf = (pr: { owner: string; repo: string; number: number }): string => `${pr.owner}/${pr.repo}#${pr.number}`;
+
+/** A limit or a bad token. Trying anything else would fail the same way. */
+const stopsAll = (error: unknown): boolean => !(error instanceof GitHubError) || error.rateLimited || error.status === 401;
+
+/** Each role gets half of the places, and what the other one leaves free. */
+function share(rows: PrRow[], max: number): PrRow[] {
+  const own = rows.filter((r) => r.role === "author");
+  const others = rows.filter((r) => r.role === "reviewer");
+  const forOthers = Math.min(others.length, Math.max(max / 2, max - own.length));
+  return [...own.slice(0, max - forOthers), ...others.slice(0, forOthers)];
+}
+
+/** Finds the open PRs of both roles and reads the ones that changed or are still unsettled. */
 export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: string }> {
   const claim = await deps.store.claimSync(user.id, deps.now(), REFRESH_GAP_MS);
   if (!claim.ok) throw new ApiError("rate_limited", "refreshed a moment ago; try again shortly", claim.retryAfter);
 
   const github = await deps.github();
-  const found = await github.searchOpenPulls(user.login);
-  await deps.store.savePulls(user.id, found.pulls);
+  const [found, reviews] = await Promise.all([
+    github.searchOpenPulls(user.login),
+    github.searchReviewPulls(user.login).catch((error: unknown) => {
+      if (stopsAll(error)) throw error;
+      // The user's own PRs are still worth reading. The reviewer list keeps its old time.
+      console.error("could not find pull requests to review:", (error as Error).message);
+      return null;
+    }),
+  ]);
+  const own = new Set(found.pulls.map(keyOf));
+  const toReview = (reviews?.pulls ?? []).filter((p) => !own.has(keyOf(p)));
+  await deps.store.savePulls(user.id, "author", found.pulls);
+  await deps.store.savePulls(user.id, "reviewer", toReview);
 
-  const open = new Set(found.pulls.map((p) => `${p.owner}/${p.repo}#${p.number}`));
+  const open = new Set([...own, ...toReview.map(keyOf)]);
   const rows = await deps.store.listRows(user.id);
-  const isOpen = (r: PrRow) => open.has(`${r.owner}/${r.repo}#${r.number}`);
-  // Only a whole list shows that a PR is no longer open.
-  if (found.complete) await deps.store.deleteRows(user.id, rows.filter((r) => !isOpen(r)).map((r) => r.id));
+  // Only a whole list shows that a PR is no longer open, and only for the role it lists.
+  const whole = { author: found.complete, reviewer: reviews?.complete ?? false };
+  const isGone = (r: PrRow) => whole[r.role] && !open.has(keyOf(r));
+  await deps.store.deleteRows(user.id, rows.filter(isGone).map((r) => r.id));
 
-  const live = rows.filter(isOpen);
+  // Rows missing from a cut-off list stay in, so reading them shows when they are closed.
+  const live = rows.filter((r) => !isGone(r));
+  const asked = new Set(toReview.filter((p) => p.reviewRequested).map(keyOf));
+  const outdated = (r: PrRow) => changed(r) || (asked.has(keyOf(r)) && !r.facts!.reviewRequested);
   const full = live
-    .filter(changed)
-    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-    .slice(0, MAX_FULL);
+    .filter(outdated)
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   const light = live
-    .filter((r) => !changed(r) && unsettled(r, deps.now()))
-    .sort((a, b) => Date.parse(a.checkedAt ?? a.updatedAt) - Date.parse(b.checkedAt ?? b.updatedAt))
-    .slice(0, MAX_LIGHT);
+    .filter((r) => !outdated(r) && unsettled(r, deps.now()))
+    .sort((a, b) => Date.parse(a.checkedAt ?? a.updatedAt) - Date.parse(b.checkedAt ?? b.updatedAt));
 
-  await pool([...full, ...light], 4, async (row) => {
+  await pool([...share(full, MAX_FULL), ...share(light, MAX_LIGHT)], 4, async (row) => {
     try {
       const pull = await github.getPull(row);
       if (!pull.open) return await deps.store.deleteRows(user.id, [row.id]);
       const checkedAt = new Date(deps.now()).toISOString();
-      if (changed(row)) {
-        const { facts } = await readAll(github, row, pull, user.login);
+      if (outdated(row)) {
+        const { facts } = row.role === "reviewer"
+          ? await readForReview(github, row, pull, user.login, asked.has(keyOf(row)))
+          : await readAll(github, row, pull, user.login);
         await deps.store.saveFacts(user.id, row.id, { facts, factsUpdatedAt: row.updatedAt, checkedAt });
       } else {
         const checks = await github.listChecks(row.owner, row.repo, pull.headSha);
@@ -228,13 +297,13 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
         await deps.store.saveFacts(user.id, row.id, { facts, checkedAt });
       }
     } catch (error) {
-      // One unreadable repository must not hide the rest. A limit or a bad token stops everything.
-      if (!(error instanceof GitHubError) || error.rateLimited || error.status === 401) throw error;
+      // One unreadable repository must not hide the rest.
+      if (stopsAll(error)) throw error;
     }
   });
 
   const syncedAt = new Date(deps.now()).toISOString();
-  await deps.store.finishSync(user.id, syncedAt);
+  await deps.store.finishSync(user.id, syncedAt, reviews ? ["author", "reviewer"] : ["author"]);
   return { syncedAt };
 }
 
@@ -259,11 +328,17 @@ export async function listPrs(
   deps: InboxDeps,
   user: User,
   cursor: string | null,
+  role: Role = "author",
 ): Promise<{ items: PrSummary[]; nextCursor?: string; syncedAt: string }> {
   const after = cursor ? decodeCursor(cursor) : null;
-  // The first visit has nothing stored yet.
-  const syncedAt = (await deps.store.getSyncedAt(user.id)) ?? (await refresh(deps, user)).syncedAt;
-  const rows = await deps.store.pageRows(user.id, after, PAGE_SIZE + 1);
+  let syncedAt = await deps.store.getSyncedAt(user.id, role);
+  if (!syncedAt) {
+    // This list was never read, so an empty one would be wrong.
+    await refresh(deps, user);
+    syncedAt = await deps.store.getSyncedAt(user.id, role);
+    if (!syncedAt) throw new ApiError("github_error", "GitHub could not list the pull requests; try again");
+  }
+  const rows = await deps.store.pageRows(user.id, role, after, PAGE_SIZE + 1);
   const page = rows.slice(0, PAGE_SIZE);
   const active = (await deps.runs?.activeFor(user.id, page.map((r) => r.id))) ?? [];
   const runOf = new Map(active.map((run) => [run.prId, viewOf(run)]));
@@ -288,29 +363,53 @@ async function setupFor(github: InboxGitHub, head: PullDetail["head"]): Promise<
   }
 }
 
-/** One PR, read live from GitHub. Also brings the stored row up to date. */
-export async function getPr(deps: InboxDeps, user: User, id: string): Promise<PrDetail> {
-  const gone = new ApiError("not_found", "no such pull request");
+/** Which conversations are resolved is a nice extra: without it the comments are still shown. */
+async function conversationsFor(github: InboxGitHub, row: PrRow): Promise<Conversation[]> {
+  try {
+    return (await github.listConversations(row)).conversations;
+  } catch (error) {
+    if (error instanceof GitHubError && (error.rateLimited || error.status === 401)) throw error;
+    console.error("conversations:", error instanceof Error ? error.message : "unknown error");
+    return [];
+  }
+}
+
+const gone = () => new ApiError("not_found", "no such pull request");
+
+export async function storedPr(deps: InboxDeps, user: User, id: string): Promise<PrRow> {
   const row = UUID.test(id) ? await deps.store.getRow(user.id, id) : null;
-  if (!row) throw gone;
-  const github = await deps.github();
-  let pull: PullDetail;
+  if (!row) throw gone();
+  return row;
+}
+
+/** A stored PR as it is on GitHub now. Forgets it when it is closed. */
+export async function livePull(deps: InboxDeps, user: User, github: InboxGitHub, row: PrRow): Promise<PullDetail> {
+  let pull: PullDetail | null = null;
   try {
     pull = await github.getPull(row);
   } catch (error) {
     if (!(error instanceof GitHubError) || error.status !== 404) throw error;
-    await deps.store.deleteRows(user.id, [row.id]);
-    throw gone;
   }
-  if (!pull.open) {
-    await deps.store.deleteRows(user.id, [row.id]);
-    throw gone;
-  }
-  const [{ facts, comments, checks, reviews }, setup, run, behindBy] = await Promise.all([
-    readAll(github, row, pull, user.login),
-    setupFor(github, pull.head),
+  if (pull?.open) return pull;
+  await deps.store.deleteRows(user.id, [row.id]);
+  throw gone();
+}
+
+/** One PR, read live from GitHub. Also brings the stored row up to date. */
+export async function getPr(deps: InboxDeps, user: User, id: string): Promise<PrDetail> {
+  const row = await storedPr(deps, user, id);
+  const github = await deps.github();
+  const pull = await livePull(deps, user, github, row);
+  const read = readAll(github, row, pull, user.login);
+  const [{ facts, comments, checks, reviews }, setup, run, behindBy, conversations, oneCommit] = await Promise.all([
+    read,
+    // Claude can't work on someone else's branch, so there is nothing to set up.
+    row.role === "reviewer" ? { ready: false, checks: [] } : setupFor(github, pull.head),
     deps.runs?.latestFor(user.id, row.id),
     pull.head && pull.baseBranch ? github.behindBy(row, pull.baseBranch, pull.head) : null,
+    conversationsFor(github, row),
+    // Someone else's branch is not the user's to rewrite.
+    row.role === "reviewer" ? undefined : offerForPull(github, row, pull, user.login, async () => (await read).checks),
   ]);
   const update = {
     title: pull.title,
@@ -327,10 +426,10 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     body: (pull.body ?? "").slice(0, MAX_BODY),
     baseBranch: pull.baseBranch ?? "",
     behindBy: behindBy ?? 0,
-    reviewers: reviewersFor(user.login, reviews, pull.requestedReviewers ?? []),
+    reviewers: reviewersFor(row.role === "reviewer" ? (row.author ?? "") : user.login, reviews, pull.requestedReviewers ?? []),
     ...(run ? { latestRun: viewOf(run) } : {}),
     head: pull.head ?? { owner: "", repo: "", branch: pull.branch },
-    threads: comments
+    threads: markConversations(comments, conversations)
       // A review with no text of its own only groups inline comments.
       .filter((c) => c.body.trim())
       .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
@@ -338,10 +437,15 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
       .map(({ reviewState: _, ...c }) => ({ ...c, body: c.body.slice(0, MAX_BODY) })),
     checks,
     setup,
+    ...(oneCommit ? { oneCommit } : {}),
   };
 }
 
-export type Route = { name: "list"; cursor: string | null } | { name: "refresh" } | { name: "detail"; id: string }
+export type Route = { name: "list"; cursor: string | null; role: Role } | { name: "refresh" } | { name: "detail"; id: string }
+  | { name: "files"; id: string }
+  | { name: "review"; id: string }
+  | { name: "checkup"; id: string }
+  | { name: "squash"; id: string }
   | { name: "startRun"; id: string }
   | { name: "setup"; id: string }
   | { name: "updateBranch"; id: string };
@@ -353,11 +457,17 @@ export function route(method: string, url: string): Route {
   const start = parts.indexOf("prs");
   const rest = parts.slice(start + 1);
   if (start >= 0) {
-    if (method === "GET" && rest.length === 0) return { name: "list", cursor: searchParams.get("cursor") };
+    if (method === "GET" && rest.length === 0) {
+      return { name: "list", cursor: searchParams.get("cursor"), role: searchParams.get("role") === "reviewer" ? "reviewer" : "author" };
+    }
     if (method === "POST" && rest.length === 1 && rest[0] === "refresh") return { name: "refresh" };
     if (method === "POST" && rest.length === 2 && rest[1] === "setup") return { name: "setup", id: rest[0] };
     if (method === "POST" && rest.length === 2 && rest[1] === "update-branch") return { name: "updateBranch", id: rest[0] };
     if (method === "POST" && rest.length === 2 && rest[1] === "runs") return { name: "startRun", id: rest[0] };
+    if (method === "GET" && rest.length === 2 && rest[1] === "files") return { name: "files", id: rest[0] };
+    if (method === "POST" && rest.length === 2 && rest[1] === "review") return { name: "review", id: rest[0] };
+    if (method === "POST" && rest.length === 2 && rest[1] === "squash") return { name: "squash", id: rest[0] };
+    if (method === "GET" && rest.length === 2 && rest[1] === "checkup") return { name: "checkup", id: rest[0] };
     if (method === "GET" && rest.length === 1) return { name: "detail", id: rest[0] };
   }
   throw new ApiError("not_found", "no such endpoint");

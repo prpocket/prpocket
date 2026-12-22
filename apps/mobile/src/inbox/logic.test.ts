@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attachChecks, attachComment, buildInstruction, canUpdateBranch, groupInbox, knownBadges, mergeNote, mergePage, parsePatch, plainText, sortChecks, sortInbox, timeAgo } from "./logic.ts";
+import { attachChecks, attachComment, buildInstruction, canUpdateBranch, countForYou, filterPrs, groupInbox, historyWarning, isConflict, isStale, knownBadges, mergeNote, mergePage, ofRole, parsePatch, plainText, presentBadges, sortChecks, sortInbox, timeAgo } from "./logic.ts";
 import type { Badge, PrSummary } from "./types.ts";
 
 const pr = (id: string, badges: Badge[], updatedAt = "2026-12-20T00:00:00Z"): PrSummary => ({
@@ -79,9 +79,53 @@ test("an instruction is the user's words, then what they attached", () => {
 
 test("groups the inbox by who has to act", () => {
   const ready = { ...pr("ready", []), activeRun: { id: "r", state: "staged" as const, instruction: "", createdAt: "" } };
-  const groups = groupInbox([pr("reply", ["needs_reply"]), pr("ok", ["approved"]), pr("old", ["stale"]), pr("both", ["conflict", "stale"]), ready]);
+  const groups = groupInbox([pr("reply", ["needs_reply"]), pr("ok", ["approved"]), pr("old", ["stale"]), pr("both", ["conflict", "stale"]), ready], "author");
   assert.deepEqual(groups.map((g) => [g.title, ids(g.data)]), [["Needs you", ["reply", "both", "ready"]], ["Waiting on others", ["ok"]], ["Quiet", ["old"]]]);
-  assert.deepEqual(groupInbox([]), []);
+  assert.deepEqual(groupInbox([], "author"), []);
+});
+
+test("groups reviews by whether the user or the author has to act", () => {
+  const items = [pr("asked", ["review_requested", "stale"]), pr("pushed", ["new_commits"]), pr("red", ["ci_failing"]), pr("old", ["stale"])];
+  const groups = groupInbox(items, "reviewer");
+  assert.deepEqual(groups.map((g) => [g.title, ids(g.data)]), [["Waiting for you", ["asked", "pushed"]], ["Waiting on the author", ["red"]], ["Quiet", ["old"]]]);
+  assert.equal(countForYou(items, "reviewer"), 2);
+  assert.equal(countForYou(items, "author"), 1);
+});
+
+test("keeps the user's own pull requests out of the review list, even from an older backend", () => {
+  const items = [pr("unmarked", []), { ...pr("own", []), role: "author" as const }, { ...pr("theirs", []), role: "reviewer" as const }];
+  assert.deepEqual(ids(ofRole(items, "author")), ["unmarked", "own"]);
+  assert.deepEqual(ids(ofRole(items, "reviewer")), ["theirs"]);
+});
+
+test("filters by title, repository, number and badge", () => {
+  const items = [
+    { ...pr("a", ["stale"]), title: "Fix the Login page", owner: "acme", repo: "web", number: 41 },
+    { ...pr("b", ["conflict", "stale"]), title: "Add tests (.*)", owner: "acme", repo: "login-api", number: 7 },
+  ];
+  const found = (query: string, badge: Badge | null = null) => ids(filterPrs(items, query, badge));
+  assert.deepEqual(found("  "), ["a", "b"]);
+  assert.deepEqual(found("LOGIN"), ["a", "b"]);
+  assert.deepEqual(found("login fix"), ["a"]);
+  assert.deepEqual(found("acme/web"), ["a"]);
+  assert.deepEqual(found("#7"), ["b"]);
+  assert.deepEqual(found("(.*)"), ["b"]);
+  assert.deepEqual(found("", "conflict"), ["b"]);
+  assert.deepEqual(found("fix", "conflict"), []);
+  assert.deepEqual(presentBadges(items), ["conflict", "stale"]);
+});
+
+test("a list is stale after five minutes", () => {
+  const now = Date.parse("2026-12-22T12:00:00Z");
+  assert.equal(isStale("2026-12-22T11:56:00Z", now), false);
+  assert.equal(isStale("2026-12-22T11:54:00Z", now), true);
+  assert.equal(isStale("2026-12-22T12:01:00Z", now), false);
+});
+
+test("tells a conflict from other failures, and warns about replaced history", () => {
+  assert.equal(isConflict(new Error("The latest code conflicts with this PR. Ask Claude to resolve the merge conflict.")), true);
+  assert.equal(isConflict(new Error("GitHub could not be read; try again")), false);
+  assert.match(historyWarning("fix/x"), /replaces the history of fix\/x.*must reset/);
 });
 
 test("numbers the lines of a patch", () => {

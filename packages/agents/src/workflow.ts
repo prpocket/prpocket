@@ -70,7 +70,16 @@ const checkCommand = (tools: Tools): string | null =>
   tools.check && tools.install ? "bash /tmp/prpocket-check.sh" : tools.check;
 
 /** Raise when forks should be offered a new copy. */
-export const WORKFLOW_VERSION = "prpocket-workflow: 3";
+export const WORKFLOW_VERSION = "prpocket-workflow: 4";
+
+/** A shell function that tries a read again after a brief failure. Prints only what the successful try printed. */
+const RETRY = `retry() {
+            for wait in 2 5 10 0; do
+              if out=$("$@"); then printf '%s\\n' "$out"; return 0; fi
+              sleep "$wait"
+            done
+            return 1
+          }`;
 
 /** The workflow a fork needs, for .github/workflows/prpocket-fix.yml on its default branch. */
 export const fixWorkflow = (tools: Tools): string => `# ${WORKFLOW_VERSION}
@@ -141,9 +150,10 @@ jobs:
         env:
           GH_TOKEN: \${{ github.token }}
         run: |
-          parent=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name // .full_name')
-          base=$(gh api "repos/$parent" --jq .default_branch)
-          git fetch --no-tags "https://github.com/$parent.git" "+refs/heads/$base:refs/remotes/upstream/$base"
+          ${RETRY}
+          parent=$(retry gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name // .full_name')
+          base=$(retry gh api "repos/$parent" --jq .default_branch)
+          retry git fetch --no-tags "https://github.com/$parent.git" "+refs/heads/$base:refs/remotes/upstream/$base"
           echo "ref=upstream/$base" >> "$GITHUB_OUTPUT"
 
 ${steps(tools)}      - uses: anthropics/claude-code-action@v1
@@ -188,7 +198,12 @@ ${tools.install ? "            Dependencies are still installing. Before running
           BRANCH: prpocket/fix-\${{ inputs.request_id }}
           BEFORE: \${{ steps.before.outputs.sha }}
         run: |
-          after=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)
+          if [ "$(git rev-parse HEAD)" = "$BEFORE" ]; then
+            echo "Claude made no commit."
+            exit 1
+          fi
+          ${RETRY}
+          after=$(retry gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)
           echo "before=$BEFORE after=$after local=$(git rev-parse HEAD)"
           [ "$after" != "$BEFORE" ] && [ "$after" = "$(git rev-parse HEAD)" ]
 `;

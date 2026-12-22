@@ -1,17 +1,27 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useState } from "react";
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
 import { AskSheet } from "../../inbox/AskSheet";
 import { Badges } from "../../inbox/Badges";
+import { CheckupCard } from "../../inbox/CheckupCard";
 import { ClaudeBar } from "../../inbox/ClaudeBar";
+import { ConversationCard } from "../../inbox/ConversationCard";
+import { Dock, DockBar } from "../../inbox/DockBar";
 import { ApiError } from "../../inbox/http";
-import { type Attachment, attachComment, canUpdateBranch, CHECK_LABEL, plainText, REVIEW_LABEL, RUN_LABEL, sortChecks, timeAgo } from "../../inbox/logic";
+import { type Attachment, canUpdateBranch, CHECK_LABEL, isActive, plainText, REVIEW_LABEL, RUN_LABEL, sortChecks, timeAgo } from "../../inbox/logic";
+import { LongText } from "../../inbox/LongText";
+import { type NextAction, nextStep } from "../../inbox/next";
+import { NextStep } from "../../inbox/NextStep";
+import { attachConversation, type Conversation, groupComments, openConversations, overLimit } from "../../inbox/review";
 import { prSource } from "../../inbox/source";
-import type { PrCheck, PrDetail, PrThread, Reviewer, RunView } from "../../inbox/types";
+import type { PrCheck, PrDetail, Reviewer, RunView } from "../../inbox/types";
+import { SquashBranch } from "../../inbox/SquashBranch";
 import { UpdateBranch } from "../../inbox/UpdateBranch";
+import { type Checkup, useCheckup } from "../../inbox/useCheckup";
+import { useLogin } from "../../inbox/useLogin";
 import { useRun } from "../../inbox/useRun";
 import { MONO, type Theme, useTheme } from "../../theme";
 import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton } from "../../ui";
@@ -28,8 +38,17 @@ export default function PrScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<Tab>("Overview");
   const [asking, setAsking] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [words, setWords] = useState("");
   const [attached, setAttached] = useState<Attachment[]>([]);
+  const [showAll, setShowAll] = useState(false);
+  /** Ids of the ticked conversations, or null when the user isn't picking. */
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const login = useLogin();
+  const checkup = useCheckup(pr?.detail);
+  const threads = pr?.detail.threads;
+  const conversations = useMemo(() => groupComments(threads ?? []), [threads]);
+  const open = useMemo(() => openConversations(conversations, login), [conversations, login]);
   useRun(run, setRun);
 
   const load = useCallback(async () => {
@@ -80,9 +99,46 @@ export default function PrScreen() {
 
   const { detail, now } = pr;
   const failed = detail.checks.filter((c) => c.state === "failed").length;
-  const ask = (thread: PrThread) => {
-    const a = attachComment(thread);
+  const mine = detail.role !== "reviewer";
+  // One run at a time, so there is nothing to offer while one is going.
+  const canAsk = mine && detail.setup.ready && !(run && isActive(run.state));
+  const ask = (a: Attachment) => {
     setAttached((list) => (list.some((x) => x.id === a.id) ? list : [...list, a]));
+    setAsking(true);
+  };
+  const step = nextStep(detail, run, checkup.items, now);
+  const update = async () => {
+    setUpdating(true);
+    let failure: string | null = null;
+    try {
+      await prSource.updateBranch(detail.id);
+    } catch (e) {
+      failure = e instanceof Error ? e.message : "Something went wrong.";
+    }
+    await load();
+    if (failure) setError(failure);
+    setUpdating(false);
+  };
+  const follow = (action: NextAction) => {
+    if (action.kind === "ask") {
+      setWords(action.words);
+      setAttached(action.attachments);
+      setAsking(true);
+    } else if (action.kind === "run") router.push({ pathname: "/run/[id]", params: { id: action.runId, branch: detail.head.branch } });
+    else if (action.kind === "tab") setTab(action.tab);
+    else if (action.kind === "url") openLink(action.url);
+    else if (action.kind === "setup") router.push({ pathname: "/setup/[id]", params: { id: detail.id } });
+    else if (action.kind === "review") openFiles(detail.id);
+    else if (action.kind === "update") {
+      Alert.alert("Update this branch?", `This merges the latest ${detail.baseBranch} into ${detail.head.branch} as you. Maintainers will see the new commit.`, [
+        { text: "Cancel", style: "cancel" },
+        { text: "Update", onPress: () => void update() },
+      ]);
+    }
+  };
+  const askPicked = (list: Attachment[]) => {
+    setAttached(list);
+    setPicked(null);
     setAsking(true);
   };
 
@@ -119,7 +175,8 @@ export default function PrScreen() {
         <View style={styles.row}>
           <Avatar login={detail.owner} size={22} />
           <Text style={[text.small, { color: theme.muted }]}>
-            {detail.owner}/{detail.repo} · {timeAgo(detail.updatedAt, now)}
+            {detail.owner}/{detail.repo} · {!mine && detail.author ? `by ${detail.author} · ` : ""}
+            {timeAgo(detail.updatedAt, now)}
           </Text>
         </View>
         <Text accessibilityRole="header" style={[text.title, { color: theme.text }]}>
@@ -130,13 +187,16 @@ export default function PrScreen() {
         <View accessibilityRole="tablist" style={[styles.tabs, { backgroundColor: theme.raised }]}>
           {(["Overview", "Comments", "Checks"] as const).map((name) => {
             const on = name === tab;
-            const count = name === "Comments" ? detail.threads.length : name === "Checks" ? detail.checks.length : 0;
+            const count = name === "Comments" ? open.length : name === "Checks" ? detail.checks.length : 0;
             return (
               <Pressable
                 key={name}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: on }}
-                onPress={() => setTab(name)}
+                onPress={() => {
+                  setTab(name);
+                  setPicked(null);
+                }}
                 style={[styles.tab, on && { backgroundColor: theme.card }]}
               >
                 <Text style={[text.small, { color: on ? theme.text : theme.muted, fontWeight: "600" }]}>
@@ -149,30 +209,52 @@ export default function PrScreen() {
           })}
         </View>
 
-        {tab !== "Comments" && canUpdateBranch(detail, run) && <UpdateBranch pr={detail} onUpdated={load} />}
-        {detail.setup.ready && detail.setup.outdated && (
+        {tab === "Overview" && step && (
+          // Combining commits has its own card just below, with the message and the warning.
+          <NextStep step={step.action?.kind === "squash" ? { ...step, action: undefined } : step} busy={updating} onAction={follow} />
+        )}
+        {mine && tab !== "Comments" && !(tab === "Overview" && step?.action?.kind === "update") && canUpdateBranch(detail, run) && <UpdateBranch pr={detail} onUpdated={load} />}
+        {mine && tab !== "Comments" && !(run && isActive(run.state)) && <SquashBranch pr={detail} onDone={load} />}
+        {mine && detail.setup.ready && detail.setup.outdated && (
           <TextButton
             label="A better Claude workflow is available. Update"
             icon="zap"
             onPress={() => router.push({ pathname: "/setup/[id]", params: { id: detail.id } })}
           />
         )}
-        {tab === "Overview" && <Overview pr={detail} run={run} />}
-        {tab === "Comments" &&
-          (detail.threads.length === 0 ? (
-            <Empty icon="comment" label="No comments yet" />
-          ) : (
-            // Newest first: that is what needs an answer.
-            [...detail.threads].reverse().map((t) => <Comment key={t.id} thread={t} now={now} onAsk={detail.setup.ready ? () => ask(t) : undefined} />)
-          ))}
+        {tab === "Overview" && <Overview pr={detail} run={mine ? run : null} checkup={checkup} onAsk={canAsk ? ask : undefined} />}
+        {tab === "Comments" && (
+          <Comments
+            all={conversations}
+            open={open}
+            now={now}
+            showAll={showAll}
+            onShowAll={setShowAll}
+            picked={canAsk ? picked : null}
+            onPicked={setPicked}
+            onAsk={canAsk ? ask : undefined}
+          />
+        )}
         {tab === "Checks" &&
           (detail.checks.length === 0 ? <Empty icon="checklist" label="No checks reported" /> : <Checks checks={detail.checks} />)}
       </ScrollView>
 
-      <ClaudeBar pr={detail} run={run} onAsk={() => setAsking(true)} />
+      {!mine ? (
+        <DockBar
+          icon="code-review"
+          label="Review"
+          hint={detail.badges.includes("new_commits") ? "There are new commits since your last one" : "Read the changes, then approve or comment"}
+          onPress={() => openFiles(detail.id)}
+        />
+      ) : picked && canAsk ? (
+        <PickBar conversations={conversations} open={open} picked={picked} words={words} onPicked={setPicked} onAsk={askPicked} />
+      ) : (
+        <ClaudeBar pr={detail} run={run} onAsk={() => setAsking(true)} />
+      )}
       {asking && (
         <AskSheet
           pr={detail}
+          conversations={conversations}
           now={now}
           words={words}
           attached={attached}
@@ -191,13 +273,15 @@ export default function PrScreen() {
   );
 }
 
+const openFiles = (id: string) => router.push({ pathname: "/pr/[id]/files", params: { id } });
+
 const reviewLook = (state: Reviewer["state"], theme: Theme): [IconName, string] =>
   state === "approved" ? ["check-circle-fill", theme.success]
   : state === "changes_requested" ? ["file-diff", theme.danger]
   : state === "requested" ? ["hourglass", theme.warning]
   : ["comment", theme.muted];
 
-function Overview({ pr, run }: { pr: PrDetail; run: RunView | null }) {
+function Overview({ pr, run, checkup, onAsk }: { pr: PrDetail; run: RunView | null; checkup: Checkup; onAsk?: (a: Attachment) => void }) {
   const theme = useTheme();
   const description = plainText(pr.body);
   const finished = run && (run.state === "failed" || run.state === "confirmed") ? run : null;
@@ -217,6 +301,17 @@ function Overview({ pr, run }: { pr: PrDetail; run: RunView | null }) {
           </Card>
         </Pressable>
       )}
+
+      <CheckupCard checkup={checkup} onAsk={onAsk} />
+      <Pressable accessibilityRole="button" onPress={() => openFiles(pr.id)}>
+        <Card>
+          <View style={styles.row}>
+            <Icon name="file-diff" size={18} color={theme.accent} />
+            <Text style={[text.strong, styles.grow, { color: theme.text }]}>Read the changes</Text>
+            <Icon name="chevron-right" color={theme.muted} />
+          </View>
+        </Card>
+      </Pressable>
 
       <SectionTitle count={pr.reviewers.length}>Reviewers</SectionTitle>
       <Card>
@@ -291,46 +386,95 @@ function Empty({ icon, label }: { icon: IconName; label: string }) {
   );
 }
 
-const PREVIEW_LINES = 7;
+interface CommentsProps {
+  all: Conversation[];
+  open: Conversation[];
+  now: number;
+  showAll: boolean;
+  onShowAll: (all: boolean) => void;
+  picked: string[] | null;
+  onPicked: (ids: string[]) => void;
+  /** Missing when Claude can't be asked. */
+  onAsk?: (a: Attachment) => void;
+}
 
-function LongText({ value }: { value: string }) {
+function Comments({ all, open, now, showAll, onShowAll, picked, onPicked, onAsk }: CommentsProps) {
   const theme = useTheme();
-  const [expanded, setExpanded] = useState(false);
-  const long = value.length > 280 || value.split("\n").length > PREVIEW_LINES;
+  if (all.length === 0) return <Empty icon="comment" label="No comments yet" />;
+  const filtered = open.length < all.length;
+  const shown = showAll ? all : open;
   return (
     <>
-      <Text selectable style={[text.body, { color: theme.text }]} numberOfLines={expanded ? undefined : PREVIEW_LINES}>
-        {value}
-      </Text>
-      {long && <TextButton label={expanded ? "Show less" : "Show more"} onPress={() => setExpanded(!expanded)} />}
+      <View style={styles.row}>
+        {filtered &&
+          [false, true].map((value) => {
+            const on = value === showAll;
+            return (
+              <Pressable
+                key={String(value)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                onPress={() => onShowAll(value)}
+                style={[styles.filter, { borderColor: on ? theme.accent : theme.border, backgroundColor: on ? theme.accentSoft : theme.card }]}
+              >
+                <Text style={[text.small, { color: on ? theme.accent : theme.muted, fontWeight: "600" }]}>
+                  {value ? `All ${all.length}` : `Open ${open.length}`}
+                </Text>
+              </Pressable>
+            );
+          })}
+        <View style={styles.grow} />
+        {onAsk && !picked && shown.length > 1 && <TextButton label="Select" icon="checklist" onPress={() => onPicked([])} />}
+      </View>
+      {filtered && !showAll && (
+        <Text style={[text.small, { color: theme.muted }]}>Open means not resolved on GitHub, plus general comments from other people.</Text>
+      )}
+      {shown.length === 0 && <Empty icon="check-circle" label="Nothing open" />}
+      {shown.map((c) => {
+        const attachment = onAsk ? attachConversation(c) : null;
+        const on = picked?.includes(c.id) ?? false;
+        return (
+          <ConversationCard
+            key={c.id}
+            conversation={c}
+            now={now}
+            onAsk={onAsk && attachment ? () => onAsk(attachment) : undefined}
+            pick={picked && attachment ? { on, toggle: () => onPicked(on ? picked.filter((id) => id !== c.id) : [...picked, c.id]) } : undefined}
+          />
+        );
+      })}
     </>
   );
 }
 
-function Comment({ thread, now, onAsk }: { thread: PrThread; now: number; onAsk?: () => void }) {
+interface PickBarProps {
+  conversations: Conversation[];
+  open: Conversation[];
+  picked: string[];
+  words: string;
+  onPicked: (ids: string[] | null) => void;
+  onAsk: (attachments: Attachment[]) => void;
+}
+
+/** Takes the place of the Claude bar while the user ticks conversations. */
+function PickBar({ conversations, open, picked, words, onPicked, onAsk }: PickBarProps) {
   const theme = useTheme();
+  const attach = (list: Conversation[]) => list.map(attachConversation).filter((a) => a !== null);
+  const chosen = attach(conversations.filter((c) => picked.includes(c.id)));
+  const over = overLimit(words, chosen);
   return (
-    <Card>
-      <View style={styles.row}>
-        <Avatar login={thread.author || "ghost"} size={30} />
-        <Text numberOfLines={1} style={[text.strong, styles.grow, { color: theme.text }]}>
-          {thread.author.replace(/\[bot\]$/, "") || "deleted user"}
-          {thread.isBot && <Text style={{ color: theme.muted, fontWeight: "400" }}> bot</Text>}
-        </Text>
-        <Text style={[text.small, { color: theme.muted }]}>{timeAgo(thread.at, now)}</Text>
+    <Dock>
+      <View style={[styles.row, styles.spread, styles.tall]}>
+        <TextButton label="Cancel" onPress={() => onPicked(null)} />
+        <TextButton label="Select all open" onPress={() => onPicked(attach(open).map((a) => a.id))} />
       </View>
-      {thread.path && (
-        <Text style={[styles.mono, styles.path, { color: theme.muted, backgroundColor: theme.raised }]}>
-          {thread.path}
-          {thread.line ? `:${thread.line}` : ""}
+      {over > 0 && (
+        <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
+          Too much for one request, by {over} characters. Untick something and ask about it next.
         </Text>
       )}
-      <LongText value={plainText(thread.body) || "(no readable text)"} />
-      <View style={[styles.row, styles.spread]}>
-        {onAsk ? <TextButton label="Ask Claude" icon="sparkle-fill" onPress={onAsk} /> : <View />}
-        <TextButton link label="Reply on GitHub" icon="reply" color={theme.muted} onPress={() => openLink(thread.url)} />
-      </View>
-    </Card>
+      <Button icon="sparkle-fill" label={`Ask Claude about ${chosen.length}`} disabled={chosen.length === 0 || over > 0} onPress={() => onAsk(chosen)} />
+    </Dock>
   );
 }
 
@@ -349,6 +493,6 @@ const styles = StyleSheet.create({
   dot: { width: 7, height: 7, borderRadius: 4 },
   branches: { flexDirection: "row", alignItems: "center", gap: 8, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
   mono: { fontFamily: MONO, fontSize: 13, lineHeight: 18 },
-  path: { alignSelf: "flex-start", borderRadius: 6, overflow: "hidden", paddingHorizontal: 8, paddingVertical: 3 },
+  filter: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 14, minHeight: 44, justifyContent: "center" },
   empty: { alignItems: "center", gap: 10, paddingVertical: 48 },
 });

@@ -1,102 +1,103 @@
-# Setup: GitHub App and Supabase
+# Run your own backend
+
+You only need this to run a separate copy of PRPocket. To work on the app, the [README](../README.md#try-it) is enough.
 
 Never paste a secret, password or token into a chat, an issue or a commit.
 
-## 1. Register the GitHub App (about 5 minutes)
+You need a GitHub account, a [Supabase](https://supabase.com) account (the free plan is enough to start) and Node.js. Replace `<project-ref>` below with your Supabase project's reference, the part before `.supabase.co`. It is not a secret.
 
-Open <https://github.com/organizations/prpocket/settings/apps/new> and fill in:
+## 1. Create the Supabase project
+
+In the [dashboard](https://supabase.com/dashboard), choose **New project** and a region near your users. Generate the database password and keep it in a password manager. Don't create tables by hand; they come from `supabase/migrations/`. Supabase may pause a free project that isn't used.
+
+Under **Authentication → Sign In / Providers**, turn **Allow new users to sign up** off. Only the backend creates accounts.
+
+## 2. Register a GitHub App
+
+Open <https://github.com/settings/apps/new> (or the same page in an organisation's settings).
 
 | Field | Value |
 |---|---|
-| GitHub App name | `PRPocket` (names are global; if taken, try `PRPocket App`) |
-| Homepage URL | `https://github.com/prpocket` |
-| Callback URL | leave empty for now |
-| Expire user authorization tokens | **on** |
-| Request user authorization during installation | off |
-| Enable Device Flow | **on** (the check below needs it) |
-| Webhook: Active | **off** until the backend exists |
+| Name | Anything free; names are shared by all of GitHub |
+| Homepage URL | Your repository or website |
+| Callback URL | `https://<project-ref>.supabase.co/functions/v1/auth-callback` |
+| Expire user authorization tokens | **On** (sign-in fails without it) |
+| Request user authorization during installation | Off |
+| Enable Device Flow | Only for the login check in step 6 |
+| Webhook: Active | **Off**; nothing receives them yet |
+| Where can it be installed? | **Any account**, if other people will use it |
 
-**Repository permissions** (leave everything else as "No access"):
+Repository permissions. Leave everything else as "No access":
 
 | Permission | Access | Why |
 |---|---|---|
-| Actions | Read and write | Start the fix workflow |
-| Checks | Read | Show CI results |
-| Contents | Read and write | Move your PR branch on Confirm |
+| Actions | Read and write | Start Claude's workflow and follow it |
+| Checks | Read | Show check results |
+| Contents | Read and write | Move your branch when you confirm |
 | Issues | Read and write | Comments |
-| Pull requests | Read and write | Read and comment on PRs |
-| Secrets | Read | Check a credential is saved (names only) |
-| Workflows | Read and write | Add `prpocket-fix.yml` to a fork through a setup pull request |
+| Pull requests | Read and write | Read them, open the setup pull request, post reviews |
+| Secrets | Read | See that a Claude token is saved. GitHub gives names only, never values |
+| Workflows | Read and write | Add `prpocket-fix.yml` through a setup pull request |
 
-(Metadata: read is added automatically.) No account or organisation permissions.
+GitHub adds "Metadata: read" by itself. Create the app, copy the **Client ID** (not a secret), and generate a **client secret**. You don't need a private key.
 
-**Where can this GitHub App be installed?** Choose **Any account**, or you can't install it on your own fork.
+## 3. Save the secrets
 
-Click **Create GitHub App**. Then:
+In the Supabase dashboard, under **Edge Functions → Secrets**, add:
 
-1. Copy the **Client ID** (it starts with `Iv`). It is not a secret.
-2. Don't generate a client secret or private key yet; nothing uses them.
-3. Click **Install App**, choose your account, then **Only select repositories** and pick `fork-test`.
+- `GITHUB_APP_CLIENT_ID`
+- `GITHUB_APP_CLIENT_SECRET`
+- `TOKEN_ENCRYPTION_KEY`: 32 random bytes in base64
 
-## 2. Check the login
-
-In PowerShell, from the project folder:
+This copies a new key to the clipboard without showing it:
 
 ```powershell
-cd packages\github
-$env:GITHUB_APP_CLIENT_ID = "<your client id>"
-npm run login-check
+# Windows PowerShell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) | Set-Clipboard
 ```
 
-It prints a code. Enter it at <https://github.com/login/device> and approve. It then only reads, and prints PASS or FAIL lines. It never prints the token.
+```bash
+# macOS
+openssl rand -base64 32 | tr -d '\n' | pbcopy
+```
 
-## 3. Create the Supabase project
+If you change this key later, stored tokens can't be read and everyone must sign in again.
 
-1. Sign in at <https://supabase.com/dashboard> and choose **New project**.
-2. Name `prpocket`, region **Mumbai (ap-south-1)**, plan **Free**.
-3. Generate the database password and keep it in a password manager.
-4. Note the **project ref** (the part before `.supabase.co`). It is not a secret.
+## 4. Point the code at your project
 
-Don't create tables by hand; they will come from `supabase/migrations/`. A free project may be paused after a period without use.
+- `apps/mobile/src/config.ts`: `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (dashboard, **Project Settings → API Keys**). Both are public. Never put a secret key here.
+- `supabase/config.toml`: `project_id`.
+- `apps/mobile/src/app/setup/[id].tsx`: the link to `github.com/apps/prpocket`, which should name your GitHub App.
 
-## What to send back
+## 5. Deploy
 
-- The Client ID and the output of the login check.
-- The Supabase project ref.
+From the repository root:
 
-## 4. Deploy sign-in
-
-1. GitHub App settings: set **Callback URL** to `https://tgmrmvkmsewhfxnfzqwf.supabase.co/functions/v1/auth-callback` and save.
-2. Same page: **Generate a new client secret**. Copy it.
-3. Supabase dashboard, **Edge Functions → Secrets**, add:
-   - `GITHUB_APP_CLIENT_ID`: the Client ID
-   - `GITHUB_APP_CLIENT_SECRET`: the secret you just copied
-   - `TOKEN_ENCRYPTION_KEY`: 32 random bytes in base64
-
-   This PowerShell puts a new key on the clipboard without showing it:
-
-   ```powershell
-   $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) | Set-Clipboard
-   ```
-4. Sign the command-line tool in, then link, migrate and deploy:
-
-```powershell
+```bash
 npx supabase@2 login
-npx supabase@2 link --project-ref tgmrmvkmsewhfxnfzqwf
+npx supabase@2 link --project-ref <project-ref>
 npx supabase@2 db push
 npx supabase@2 functions deploy
 ```
 
-Changing `TOKEN_ENCRYPTION_KEY` later makes stored tokens unreadable, so users must sign in again.
+Run the last two again after pulling changes. When a change adds tables or columns, `db push` goes first.
 
-Deployed to the project on 22 Dec 2026, and a real sign-in passed all three checks the same day.
+## 6. Check it
 
-## 5. Check a real sign-in
-
-In Supabase, **Authentication → Sign In / Providers**, turn **Allow new users to sign up** off. Accounts are created by the backend only.
+**A real sign-in**, against your deployed backend:
 
 ```powershell
+# Windows PowerShell
 cd supabase
-$env:SUPABASE_PUBLISHABLE_KEY = "<publishable key from Project Settings, API keys>"
+$env:SUPABASE_URL = "https://<project-ref>.supabase.co"
+$env:SUPABASE_PUBLISHABLE_KEY = "<publishable key>"
 npm run sign-in-check
 ```
+
+It walks you through signing in, then prints PASS lines and never prints a token.
+
+**What a GitHub App token can read** (optional; needs Device Flow). In `packages/github`, set `GITHUB_APP_CLIENT_ID`, `LIVE_UPSTREAM` (a public `owner/repo` whose pull request #1 is yours) and `LIVE_FORK` (your fork of it, with PRPocket set up), then run `npm run login-check`. It only reads.
+
+## Let Claude work in a fork
+
+The app guides you through this: open one of your pull requests and tap **Set up Claude**. It covers installing the GitHub App on the fork, merging the workflow file, turning Actions on, saving a Claude token as a secret, and installing the [Claude GitHub App](https://github.com/apps/claude) on that fork.

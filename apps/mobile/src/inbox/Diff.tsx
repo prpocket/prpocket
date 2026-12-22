@@ -1,30 +1,32 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { MONO, useTheme } from "../theme";
 import { Icon, text } from "../ui";
 import { type DiffLine, parsePatch } from "./logic";
+import { isWorkflow } from "./review";
 import type { RunDiff } from "./types";
 
+type File = RunDiff["files"][number];
+
 /** Longer files start closed, so the page opens quickly. */
-const OPEN_LINES = 150;
+export const OPEN_LINES = 150;
 
-export function DiffFile({ file, wrap }: { file: RunDiff["files"][number]; wrap: boolean }) {
+/** A file's name and size. Without `onToggle` there is nothing to open. */
+export function FileHeader({ file, open, onToggle }: { file: File; open: boolean; onToggle?: () => void }) {
   const theme = useTheme();
-  const lines = useMemo(() => (file.patch === undefined ? null : parsePatch(file.patch)), [file.patch]);
-  const [open, setOpen] = useState(lines !== null && lines.length <= OPEN_LINES);
   const slash = file.path.lastIndexOf("/") + 1;
-
   return (
-    <View style={[styles.file, { backgroundColor: theme.card, borderColor: theme.border }]}>
+    <>
       <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
+        accessibilityRole={onToggle ? "button" : "text"}
+        accessibilityState={onToggle ? { expanded: open } : undefined}
         accessibilityLabel={`${file.path}, ${file.additions} added, ${file.deletions} removed`}
-        onPress={() => setOpen(!open)}
+        disabled={!onToggle}
+        onPress={onToggle}
         style={styles.header}
       >
-        <Icon name={open ? "chevron-down" : "chevron-right"} color={theme.muted} />
+        <Icon name={!onToggle ? "file" : open ? "chevron-down" : "chevron-right"} color={theme.muted} />
         <View style={styles.grow}>
           <Text style={[text.strong, { color: theme.text }]}>{file.path.slice(slash)}</Text>
           {slash > 0 && <Text style={[styles.folder, { color: theme.muted }]}>{file.path.slice(0, slash - 1)}</Text>}
@@ -32,10 +34,22 @@ export function DiffFile({ file, wrap }: { file: RunDiff["files"][number]; wrap:
         <Text style={[styles.count, { color: theme.success }]}>+{file.additions}</Text>
         <Text style={[styles.count, { color: theme.danger }]}>−{file.deletions}</Text>
       </Pressable>
-      {file.path.startsWith(".github/workflows/") && (
+      {isWorkflow(file.path) && (
         <Text style={[text.small, styles.note, { color: theme.warning }]}>This changes what runs automatically in the repository.</Text>
       )}
       {file.note && <Text style={[text.small, styles.note, { color: theme.warning }]}>{file.note}</Text>}
+    </>
+  );
+}
+
+export function DiffFile({ file, wrap }: { file: File; wrap: boolean }) {
+  const theme = useTheme();
+  const lines = useMemo(() => (file.patch === undefined ? null : parsePatch(file.patch)), [file.patch]);
+  const [open, setOpen] = useState(lines !== null && lines.length <= OPEN_LINES);
+
+  return (
+    <View style={[styles.file, { backgroundColor: theme.card, borderColor: theme.border }]}>
+      <FileHeader file={file} open={open} onToggle={() => setOpen(!open)} />
       {open && lines === null && <Text style={[text.small, styles.note, { color: theme.muted }]}>Too large to show here. Read it on GitHub.</Text>}
       {open &&
         lines !== null &&
@@ -52,7 +66,7 @@ export function DiffFile({ file, wrap }: { file: RunDiff["files"][number]; wrap:
 
 const SIGN: Record<DiffLine["kind"], string> = { add: "+", del: "−", context: " ", hunk: "", note: "" };
 
-function Line({ line, wrap = false }: { line: DiffLine; wrap?: boolean }) {
+export const Line = memo(function Line({ line, wrap = false }: { line: DiffLine; wrap?: boolean }) {
   const { diff, text: plain, muted } = useTheme();
   const [background, color] =
     line.kind === "add" ? [diff.add, diff.addText]
@@ -68,7 +82,7 @@ function Line({ line, wrap = false }: { line: DiffLine; wrap?: boolean }) {
       </Text>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   file: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, overflow: "hidden" },
