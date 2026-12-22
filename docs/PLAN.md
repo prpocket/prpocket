@@ -97,3 +97,24 @@ Contracts: `AgentAdapter`, `RunHandle`, `RunStatus` and `GitHubClient` in `packa
 3. End-to-end on a test repo: open a PR, add a review comment, receive the push notification, tap "Fix with Claude", see the commit, see the checklist update.
 4. Run on a real iOS device (EAS build / TestFlight) and an Android device.
 5. Confirm the app cannot merge and that every push needs a confirm tap.
+
+## Maintainer side (added 2026-12-22)
+
+PRPocket is for maintainers as well as contributors. Proposed: one app, one sign-in, two tabs, "My PRs" and "To review". The list, the PR detail screen and the backend are shared.
+
+Proposed first version, not yet confirmed:
+- "To review": open PRs where your review is requested, or in repos where you have installed the app.
+- Badges: review requested, author replied, CI awaiting approval, conflict, stale.
+- Actions, each behind a confirm tap: approve, request changes, comment, approve a waiting workflow run.
+- Later: PR summary, checklist of requested changes against new commits, contribution-guide check.
+
+Rules:
+- The app still does not merge (reopen only as an explicit decision).
+- Approving a workflow run executes a contributor's code: show changed workflow files first.
+- PR text is untrusted input to any AI feature and must never trigger an action.
+
+Order: PR detail screen first (both sides need it), then "To review".
+
+## Device test (2026-12-22)
+
+Sign-in and inbox run on an iPhone in Expo Go: 9 PRs listed, badges shown, tapping a PR opens it on GitHub.
