@@ -1,6 +1,6 @@
 import { GitHubError } from "../../../packages/github/src/index.ts";
 import { AuthError } from "../_shared/auth.ts";
-import { requireUser, runDeps, userGitHub } from "../_shared/context.ts";
+import { branchDeps, requireUser, userGitHub } from "../_shared/context.ts";
 import { getPr, listPrs, refresh, route, toApiError, type InboxDeps } from "../_shared/inbox.ts";
 import { inboxStore } from "../_shared/inbox-store.ts";
 import { getCheckup } from "../_shared/checkup.ts";
@@ -15,11 +15,11 @@ serve(async (request) => {
   const db = admin();
   const user = await requireUser(db, request);
   const github = userGitHub(db, user.id);
-  const runs = runDeps(db, github);
+  const runs = branchDeps(db, github);
   const inbox: InboxDeps = { store: inboxStore(db), runs: runs.store, now: Date.now, github };
   const to = route(request.method, request.url);
   try {
-    if (to.name === "list") return json(await listPrs(inbox, user, to.cursor));
+    if (to.name === "list") return json(await listPrs(inbox, user, to.cursor, to.role));
     if (to.name === "refresh") return json(await refresh(inbox, user));
     if (to.name === "files") return json(await getFiles(inbox, user, to.id));
     if (to.name === "review") return json(await submitReview(inbox, user, to.id, await request.json().catch(() => ({}))));

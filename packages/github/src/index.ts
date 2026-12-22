@@ -32,6 +32,15 @@ export interface FoundPull {
   title: string;
   url: string;
   updatedAt: string;
+  author?: string;
+  /** Set when the search was for the user's review, asked of them or of one of their teams. */
+  reviewRequested?: true;
+}
+
+/** `complete` is false when GitHub did not give the whole list. */
+export interface FoundPulls {
+  pulls: FoundPull[];
+  complete: boolean;
 }
 
 export interface PullDetail {
@@ -49,6 +58,8 @@ export interface PullDetail {
   baseBranch?: string;
   /** Logins and team names still asked to review. */
   requestedReviewers?: string[];
+  /** Only the teams among them. */
+  requestedTeams?: string[];
 }
 
 export interface Comparison {
@@ -70,6 +81,8 @@ export interface PullComment {
   at: string;
   /** Only for reviews: "APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED". */
   reviewState?: string;
+  /** Only for reviews: the commit that was reviewed. */
+  commitId?: string;
 }
 
 export interface PullCommit {
@@ -346,14 +359,41 @@ export class GitHubRest implements GitHubClient, ForkInspector {
    * The user's open pull requests in public repositories, newest first.
    * `complete` is false when GitHub did not give the whole list.
    */
-  async searchOpenPulls(login: string, maxPages = 2): Promise<{ pulls: FoundPull[]; complete: boolean }> {
-    const q = encodeURIComponent(`is:pr is:open is:public author:${login}`);
+  searchOpenPulls(login: string, maxPages = 2): Promise<FoundPulls> {
+    return this.searchPulls(`is:pr is:open is:public author:${login}`, maxPages);
+  }
+
+  /**
+   * Open public pull requests by other people that matter to a reviewer: their review
+   * was asked for, they reviewed it, or it is in a repository of theirs.
+   */
+  async searchReviewPulls(login: string, maxPages = 2): Promise<FoundPulls> {
+    const search = (which: string) => this.searchPulls(`is:pr is:open is:public archived:false -author:${login} ${which}:${login}`, maxPages);
+    const [requested, reviewed, owned] = await Promise.all([
+      search("review-requested"),
+      search("reviewed-by"),
+      search("user").catch((error: unknown): FoundPulls => {
+        // This is how GitHub answers for someone with no public repositories.
+        if (error instanceof GitHubError && error.status === 422) return { pulls: [], complete: true };
+        throw error;
+      }),
+    ]);
+    const asked = requested.pulls.map((p) => ({ ...p, reviewRequested: true as const }));
+    return {
+      pulls: unique([...owned.pulls, ...reviewed.pulls, ...asked]),
+      complete: requested.complete && reviewed.complete && owned.complete,
+    };
+  }
+
+  private async searchPulls(query: string, maxPages: number): Promise<FoundPulls> {
+    const q = encodeURIComponent(query);
     const pulls: FoundPull[] = [];
     for (let page = 1; page <= maxPages; page++) {
       const { json } = await this.send("GET", `/search/issues?q=${q}&sort=updated&order=desc&per_page=100&page=${page}`);
       const items = list(json, "items");
       for (const item of items) {
         const [owner, repo] = str(item, "repository_url").split("/").slice(-2);
+        const { user } = item as { user?: { login?: unknown } | null };
         pulls.push({
           owner,
           repo,
@@ -361,13 +401,14 @@ export class GitHubRest implements GitHubClient, ForkInspector {
           title: str(item, "title"),
           url: str(item, "html_url"),
           updatedAt: str(item, "updated_at"),
+          ...(typeof user?.login === "string" ? { author: user.login } : {}),
         });
       }
       const result = json as { total_count?: unknown; incomplete_results?: unknown };
       if (result.incomplete_results === true) break;
-      if (items.length < 100 || pulls.length >= Number(result.total_count)) return { pulls, complete: true };
+      if (items.length < 100 || pulls.length >= Number(result.total_count)) return { pulls: unique(pulls), complete: true };
     }
-    return { pulls, complete: false };
+    return { pulls: unique(pulls), complete: false };
   }
 
   async getPull(pr: PrRef): Promise<PullDetail> {
@@ -381,7 +422,8 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       requested_reviewers?: { login?: unknown }[];
       requested_teams?: { name?: unknown }[];
     };
-    const requested = [...(requested_reviewers ?? []).map((r) => r.login), ...(requested_teams ?? []).map((t) => t.name)];
+    const names = (values: unknown[]) => values.filter((name): name is string => typeof name === "string");
+    const teams = names((requested_teams ?? []).map((t) => t.name));
     return {
       title: str(data, "title"),
       url: str(data, "html_url"),
@@ -393,26 +435,39 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       mergeable: typeof mergeable === "boolean" ? mergeable : null,
       body: typeof body === "string" ? body : "",
       baseBranch: typeof base?.ref === "string" ? base.ref : "",
-      requestedReviewers: requested.filter((name): name is string => typeof name === "string"),
+      requestedReviewers: [...names((requested_reviewers ?? []).map((r) => r.login)), ...teams],
+      requestedTeams: teams,
     };
   }
 
   /** The files changed between two commits of one repository. */
   async compare(owner: string, repo: string, base: string, head: string): Promise<Comparison> {
     const data = await this.request("GET", `${repoPath(owner, repo)}/compare/${seg(base)}...${seg(head)}`);
-    const files = list(data, "files").map((f) => {
-      const { patch, sha } = f as { patch?: unknown; sha?: unknown };
-      return {
-        path: str(f, "filename"),
-        additions: num(f, "additions"),
-        deletions: num(f, "deletions"),
-        status: str(f, "status"),
-        ...(typeof sha === "string" ? { sha } : {}),
-        ...(typeof patch === "string" ? { patch } : {}),
-      };
-    });
+    const files = list(data, "files").map(changedFile);
     // GitHub stops listing at 300 files.
     return { files, truncated: files.length >= 300 };
+  }
+
+  /** Every file a pull request changes, as far as `maxPages` pages of 100 go. */
+  async listFiles(pr: PrRef, maxPages = 3): Promise<Comparison> {
+    const files: ChangedFile[] = [];
+    for (let page = 1; page <= maxPages; page++) {
+      const { json, headers } = await this.send("GET", `${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}/files?per_page=100&page=${page}`);
+      if (!Array.isArray(json)) throw new GitHubError("unexpected response: not a list", 0);
+      files.push(...json.map(changedFile));
+      if (!/rel="next"/.test(headers.get("link") ?? "")) return { files, truncated: false };
+    }
+    return { files, truncated: true };
+  }
+
+  /** Posts a review as the user, on the commit they read. Answers its address. */
+  async createReview(pr: PrRef, review: { event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT"; body: string; commitId: string }): Promise<string> {
+    const data = await this.request("POST", `${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}/reviews`, {
+      event: review.event,
+      commit_id: review.commitId,
+      ...(review.body ? { body: review.body } : {}),
+    });
+    return str(data, "html_url");
   }
 
   /** Comments on the PR's conversation tab. */
@@ -440,7 +495,14 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     // A pending review is the user's unsent draft, and has no time yet.
     return items
       .filter((item) => (item as { state?: unknown }).state !== "PENDING")
-      .map((item) => ({ ...comment("r", item, "submitted_at"), reviewState: str(item, "state") }));
+      .map((item) => {
+        const { commit_id } = item as { commit_id?: unknown };
+        return {
+          ...comment("r", item, "submitted_at"),
+          reviewState: str(item, "state"),
+          ...(typeof commit_id === "string" ? { commitId: commit_id } : {}),
+        };
+      });
   }
 
   async listCommits(pr: PrRef): Promise<PullCommit[]> {
@@ -582,6 +644,22 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     }
     return { json, text, headers: response.headers };
   }
+}
+
+/** Pages can overlap when a PR changes while they are read. The last one found wins. */
+const unique = (pulls: FoundPull[]): FoundPull[] =>
+  [...new Map(pulls.map((p) => [`${p.owner}/${p.repo}#${p.number}`, p])).values()];
+
+function changedFile(data: unknown): ChangedFile {
+  const { patch, sha } = data as { patch?: unknown; sha?: unknown };
+  return {
+    path: str(data, "filename"),
+    additions: num(data, "additions"),
+    deletions: num(data, "deletions"),
+    status: str(data, "status"),
+    ...(typeof sha === "string" ? { sha } : {}),
+    ...(typeof patch === "string" ? { patch } : {}),
+  };
 }
 
 function checkState(run: unknown): Check["state"] {
