@@ -1,5 +1,5 @@
 // What a maintainer sees of a project: its open pull requests by whose turn it is.
-import type { Board, BoardPull, ProjectRef, Stage } from "./types.ts";
+import type { Board, BoardIssue, BoardPull, IssueFilter, IssuePage, ProjectRef, Stage } from "./types.ts";
 
 export const STAGE_TITLE: Record<Stage, string> = {
   merge: "Ready to merge",
@@ -42,6 +42,25 @@ export function groupPulls(pulls: readonly BoardPull[], filter: PullFilter | nul
 export function addPage(board: Board, page: Board): Board {
   const pulls = new Map([...board.pulls, ...page.pulls].map((pr) => [pr.number, pr]));
   return { ...board, pulls: [...pulls.values()], next: page.next };
+}
+
+export const ISSUE_FILTERS: Record<IssueFilter, string> = { free: "Free to take", starter: "For newcomers" };
+
+export const isTaken = (issue: Pick<BoardIssue, "assigned" | "hasPull">): boolean => issue.assigned || issue.hasPull === true;
+
+/** Adds the next page of issues. */
+export function addIssues(shown: IssuePage, page: IssuePage): IssuePage {
+  const issues = new Map([...shown.issues, ...page.issues].map((i) => [i.number, i]));
+  return { ...page, issues: [...issues.values()] };
+}
+
+/** Those nobody answered come first. GitHub can't leave out the ones with a pull request, so "free" does it here. */
+export function groupIssues(issues: readonly BoardIssue[], filter: IssueFilter | null): { title: string; data: BoardIssue[] }[] {
+  const kept = filter === "free" ? issues.filter((i) => !isTaken(i)) : issues;
+  return [
+    { title: "No answer yet", data: kept.filter((i) => i.comments === 0) },
+    { title: "Being discussed", data: kept.filter((i) => i.comments > 0) },
+  ].filter(({ data }) => data.length > 0);
 }
 
 export function sizeOf({ additions, deletions, files }: Pick<BoardPull, "additions" | "deletions" | "files">): string {

@@ -2,7 +2,7 @@ import { GitHubError } from "../../../packages/github/src/index.ts";
 import { AuthError } from "../_shared/auth.ts";
 import { requireUser, userGitHub } from "../_shared/context.ts";
 import { toApiError } from "../_shared/inbox.ts";
-import { addProject, getBoard, listProjects, openPull, type ProjectDeps, projectRoute, removeProject } from "../_shared/projects.ts";
+import { addProject, getBoard, listIssues, listProjects, openPull, type ProjectDeps, projectRoute, removeProject } from "../_shared/projects.ts";
 import { openIssue } from "../_shared/issues.ts";
 import { issueStore } from "../_shared/issues-store.ts";
 import { runStore } from "../_shared/runs-store.ts";
@@ -23,6 +23,7 @@ serve(async (request) => {
       return json({ ...projects, issues: started.map(({ branch: _, ...issue }) => issue) });
     }
     if (to.name === "board") return json(await getBoard(deps, to, to.after));
+    if (to.name === "issues") return json(await listIssues(deps, to, to.after, to.filter));
     if (to.name === "add") return json(await addProject(deps, user, to));
     if (to.name === "open") return json(await openPull(deps, user, to, to.number));
     if (to.name === "openIssue") {

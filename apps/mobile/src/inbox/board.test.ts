@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addPage, groupPulls, parseProject, sizeOf, usefulFilters } from "./board.ts";
+import { addIssues, addPage, groupIssues, groupPulls, parseProject, sizeOf, usefulFilters } from "./board.ts";
 import type { Board, BoardPull } from "./types.ts";
 
 const pull = (number: number, more: Partial<BoardPull> = {}): BoardPull => ({
@@ -33,4 +33,14 @@ test("a project is read from a name or an address", () => {
   assert.deepEqual(parseProject("a/b.js"), { owner: "a", repo: "b.js" });
   for (const text of ["react", "", "a/..", "a b/c", "https://gitlab.com/a/b", "-a/b"]) assert.equal(parseProject(text), null, text);
   assert.equal(sizeOf({ additions: 3, deletions: 1, files: 1 }), "+3 −1 in 1 file");
+});
+
+test("issues: unanswered first, and free means no assignee and no pull request", () => {
+  const issue = (number: number, more: object = {}) => ({ number, title: "t", url: "u", author: "a", createdAt: "2026-12-01T00:00:00Z", comments: 0, assigned: false, hasPull: false, labels: [], ...more });
+  const all = [issue(1, { comments: 3 }), issue(2), issue(3, { hasPull: true }), issue(4, { assigned: true })];
+  const numbers = (groups: { title: string; data: { number: number }[] }[]) => groups.map((g) => [g.title, g.data.map((i) => i.number)]);
+  assert.deepEqual(numbers(groupIssues(all, null)), [["No answer yet", [2, 3, 4]], ["Being discussed", [1]]]);
+  assert.deepEqual(numbers(groupIssues(all, "free")), [["No answer yet", [2]], ["Being discussed", [1]]]);
+  const joined = addIssues({ total: 9, issues: [issue(1), issue(2)], next: "a" }, { total: 8, issues: [issue(2), issue(5)] });
+  assert.deepEqual([joined.issues.map((i) => i.number), joined.next, joined.total], [[1, 2, 5], undefined, 8]);
 });

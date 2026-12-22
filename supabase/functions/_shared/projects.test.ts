@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GitHubError, type FoundPull } from "../../../packages/github/src/index.ts";
 import { ApiError } from "./errors.ts";
-import { addProject, getBoard, listProjects, MAX_PROJECTS, openPull, type ProjectDeps, type ProjectRef, projectRoute, removeProject } from "./projects.ts";
+import { addProject, getBoard, listIssues, listProjects, MAX_PROJECTS, openPull, type ProjectDeps, type ProjectRef, projectRoute, removeProject } from "./projects.ts";
 
 const me = { id: "user-a", login: "me" };
 const code = (c: string) => (e: unknown) => e instanceof ApiError && e.code === c;
@@ -29,6 +29,7 @@ function world() {
     github: async () => ({
       getBoard: async (owner, repo) =>
         state.exists ? { owner, repo: repo.toLowerCase(), url: "u", isPrivate: state.isPrivate, totalPulls: 2, totalIssues: 3, pulls: [], issues: [] } : null,
+      listIssues: async (_o, _r, after, filter) => (state.exists ? { isPrivate: state.isPrivate, total: 1, issues: [], next: `${after}-${filter}` } : null),
       countOpen: async (projects) => {
         if (state.countFails) throw state.countFails;
         return projects.slice(0, 1).map((p) => ({ ...p, openPulls: 2, openIssues: 3 }));
@@ -94,10 +95,21 @@ test("an open pull request of an added project can be opened, as its author or n
   await assert.rejects(openPull(deps, me, { owner: "up", repo: "app" }, 5), code("not_found"));
 });
 
+test("issues are only listed for public projects, with a known filter", async () => {
+  const { deps, state } = world();
+  const app = { owner: "up", repo: "app" };
+  assert.deepEqual(await listIssues(deps, app, "c1", "free"), { total: 1, issues: [], next: "c1-free" });
+  await assert.rejects(listIssues(deps, app, null, "mine"), code("invalid_request"));
+  await assert.rejects(listIssues(deps, app, "a b", null), code("invalid_request"));
+  state.isPrivate = true;
+  await assert.rejects(listIssues(deps, app, null, null), code("not_found"));
+});
+
 test("routes", () => {
   const base = "https://x.test/functions/v1/projects";
   assert.deepEqual(projectRoute("GET", base), { name: "list" });
   assert.deepEqual(projectRoute("GET", `${base}/up/app?after=c1`), { name: "board", owner: "up", repo: "app", after: "c1" });
+  assert.deepEqual(projectRoute("GET", `${base}/up/app/issues?filter=free`), { name: "issues", owner: "up", repo: "app", after: null, filter: "free" });
   assert.deepEqual(projectRoute("PUT", `${base}/up/app`), { name: "add", owner: "up", repo: "app" });
   assert.deepEqual(projectRoute("DELETE", `${base}/up/app`), { name: "remove", owner: "up", repo: "app" });
   assert.deepEqual(projectRoute("POST", `${base}/up/app/pulls/7`), { name: "open", owner: "up", repo: "app", number: 7 });

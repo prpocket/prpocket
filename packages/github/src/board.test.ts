@@ -28,7 +28,7 @@ const repository = (pulls: unknown[], more = {}) => ({
   json: { data: { repository: {
     name: "r", url: "https://github.com/o/r", isPrivate: false, owner: { login: "o" }, allIssues: { totalCount: 1 },
     pullRequests: { totalCount: pulls.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes: pulls },
-    issues: { nodes: [{ number: 9, title: "I", url: "https://github.com/o/r/issues/9", createdAt: day(2), author: null, comments: { totalCount: 0 }, assignees: { totalCount: 1 }, labels: null }] },
+    issues: { totalCount: 1, pageInfo: { hasNextPage: true, endCursor: "i1" }, nodes: [{ number: 9, title: "I", url: "https://github.com/o/r/issues/9", createdAt: day(2), author: null, comments: { totalCount: 0 }, assignees: { totalCount: 1 }, labels: null }] },
     ...more,
   } } },
 });
@@ -66,16 +66,18 @@ test("a board carries what the list shows, page by page, and never asks for the 
     repository([pull({ author: { __typename: "Bot", login: "dependabot" }, authorAssociation: "FIRST_TIME_CONTRIBUTOR" }), null], {
       pullRequests: { totalCount: 41, pageInfo: { hasNextPage: true, endCursor: "c1" }, nodes: [pull({ authorAssociation: "FIRST_TIME_CONTRIBUTOR" }), null] },
     }),
-    repository([], { issues: undefined }),
+    repository([]),
+    repository([]),
   );
   const board = (await client.getBoard("O", "R"))!;
   assert.deepEqual([board.owner, board.repo, board.totalPulls, board.totalIssues, board.next], ["o", "r", 41, 1, "c1"]);
   const [first] = board.pulls;
   assert.deepEqual([first.firstTime, first.isBot, first.files, first.comments, first.labels], [true, false, 2, 4, [{ name: "bug", color: "ff0000" }]]);
-  assert.deepEqual(board.issues[0], { number: 9, title: "I", url: "https://github.com/o/r/issues/9", author: "ghost", createdAt: day(2), comments: 0, assigned: true, labels: [] });
+  assert.deepEqual(board.issues[0], { number: 9, title: "I", url: "https://github.com/o/r/issues/9", author: "ghost", createdAt: day(2), comments: 0, assigned: true, hasPull: false, labels: [] });
   const second = (await client.getBoard("o", "r", "c1"))!;
-  assert.deepEqual([second.issues, second.next], [[], undefined]);
-  assert.deepEqual(bodies.map((b) => [b.variables.after, b.variables.first]), [[null, true], ["c1", false]]);
+  assert.equal(board.nextIssues, "i1");
+  assert.deepEqual([second.issues, second.next, second.nextIssues], [[], undefined, undefined]);
+  assert.deepEqual(bodies.map((b) => [b.variables.after, "filter" in b.variables]), [[null, false], [null, true], ["c1", false]], "issues only with the first page");
   assert.ok(!BOARD_QUERY.includes("reviewDecision"));
 });
 
@@ -99,4 +101,21 @@ test("own projects leave out forks and archived ones", async () => {
   const repo = (name: string, more = {}) => ({ name, owner: { login: "me" }, fork: false, archived: false, private: false, ...more });
   const { client } = fake({ json: [repo("a"), repo("b", { fork: true }), repo("c", { archived: true })] });
   assert.deepEqual(await client.listOwnProjects("me"), [{ owner: "me", repo: "a" }]);
+});
+
+test("issues come in pages, and the filter goes to GitHub", async () => {
+  const sent: any[] = [];
+  const issue = { number: 9, title: "I", url: "u", createdAt: "2026-12-01T00:00:00Z", author: null, comments: { totalCount: 2 }, assignees: { totalCount: 0 }, labels: null, closedByPullRequestsReferences: { totalCount: 1 } };
+  const github = new GitHubRest({
+    token: "t",
+    fetch: (async (_url: unknown, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)).variables);
+      return Response.json({ data: { repository: { isPrivate: false, issues: { totalCount: 70, pageInfo: { hasNextPage: sent.length === 1, endCursor: "c2" }, nodes: [issue] } } } });
+    }) as unknown as typeof fetch,
+  });
+  const page = (await github.listIssues("o", "r", null, "free"))!;
+  assert.deepEqual([page.total, page.next, page.issues[0].hasPull, page.issues[0].assigned], [70, "c2", true, false]);
+  assert.equal((await github.listIssues("o", "r", "c2", "starter"))!.next, undefined);
+  assert.deepEqual(sent[0], { owner: "o", repo: "r", after: null, filter: { assignee: null } });
+  assert.ok(sent[1].filter.labels.includes("good first issue"));
 });

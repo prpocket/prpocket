@@ -6,7 +6,7 @@ import type {
 } from "../../agents/src/index.ts";
 import type { ForkInspector } from "../../agents/src/setup.ts";
 import type { JobStep } from "../../agents/src/stages.ts";
-import { type Board, BOARD_QUERY, countsQuery, type ProjectCounts, toBoard, toCounts } from "./board.ts";
+import { filterBy, type IssueFilter, type IssuePage, ISSUES_QUERY, toIssuePage, type Board, BOARD_QUERY, countsQuery, type ProjectCounts, toBoard, toCounts } from "./board.ts";
 import { type Conversation, CONVERSATIONS_QUERY, toConversation } from "./conversations.ts";
 import { type LabelChoice, LABELS_QUERY, toLabelChoice } from "./labels.ts";
 import { ISSUE_QUERY, type IssueDetail, toIssueDetail } from "./issues.ts";
@@ -645,9 +645,23 @@ export class GitHubRest implements GitHubClient, ForkInspector {
 
   /** What is open in a project. Null when there is no such project, or the user can't see it. */
   async getBoard(owner: string, repo: string, after: string | null = null): Promise<Board | null> {
-    const { json, headers } = await this.send("POST", "/graphql", { query: BOARD_QUERY, variables: { owner, repo, after, first: after === null } }, true);
+    // Two requests at once, because one for both takes GitHub about a second longer.
+    const [{ json, headers }, first] = await Promise.all([
+      this.send("POST", "/graphql", { query: BOARD_QUERY, variables: { owner, repo, after } }, true),
+      after === null ? this.listIssues(owner, repo, null, null) : null,
+    ]);
     const { data, errors } = (json ?? {}) as { data?: { repository?: Record<string, unknown> | null } | null; errors?: GraphQLError[] };
-    if (data?.repository) return toBoard(data.repository);
+    if (data?.repository) return toBoard(data.repository, first);
+    if (errors?.some((e) => e.type === "NOT_FOUND")) return null;
+    throw graphQLFailure(errors, headers);
+  }
+
+  /** Open issues, newest first. Null when there is no such project, or the user can't see it. */
+  async listIssues(owner: string, repo: string, after: string | null, filter: IssueFilter | null): Promise<IssuePage | null> {
+    const variables = { owner, repo, after, filter: filterBy(filter) };
+    const { json, headers } = await this.send("POST", "/graphql", { query: ISSUES_QUERY, variables }, true);
+    const { data, errors } = (json ?? {}) as { data?: { repository?: Record<string, unknown> | null } | null; errors?: GraphQLError[] };
+    if (data?.repository) return toIssuePage(data.repository);
     if (errors?.some((e) => e.type === "NOT_FOUND")) return null;
     throw graphQLFailure(errors, headers);
   }

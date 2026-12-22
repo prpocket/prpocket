@@ -1,5 +1,5 @@
 // The real data source, following docs/API.md sections 4 and 5.
-import type { Board, CheckupItem, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, ProjectRef, ProjectView, PrSource, RunDiff, RunView, StartedIssue } from "./types.ts";
+import type { Board, CheckupItem, IssuePage, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, ProjectRef, ProjectView, PrSource, RunDiff, RunView, StartedIssue } from "./types.ts";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -84,6 +84,12 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
       const board = (await call(projectPath(project, after ? `?after=${encodeURIComponent(after)}` : ""), "GET")) as Board | null;
       if (!Array.isArray(board?.pulls) || !Array.isArray(board.issues)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return board;
+    },
+    async listIssues(project, { after, filter }) {
+      const query = [after && `after=${encodeURIComponent(after)}`, filter && `filter=${filter}`].filter(Boolean).join("&");
+      const page = (await call(projectPath(project, `/issues${query && `?${query}`}`), "GET")) as IssuePage | null;
+      if (!Array.isArray(page?.issues)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return page;
     },
     async openPull(project, number) {
       const opened = (await call(projectPath(project, `/pulls/${number}`), "POST")) as { id: string } | null;

@@ -56,6 +56,7 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 - A Projects tab: every open pull request and the newest issues of the projects you look after, with what is ready to merge, who waits for a review and for how long.
 - Saved replies for the things you write in every review. They stay on your phone.
 - For someone else's pull request: Claude explains what it does, where to look first and what could go wrong. It only reads, and the review stays yours.
+- Finding an issue to work on: which are free to take, which already have a pull request, and which are meant for newcomers.
 - **Solve an issue**: open one from a project, and Claude works on it in your fork, on the project's latest code. You read the change, push it, and open the pull request yourself. The app warns you when someone else is already on it.
 - For maintainers: answer an issue, close it, and set labels on issues and pull requests.
 

@@ -227,8 +227,18 @@ export interface BoardIssue {
   createdAt: string;
   comments: number;
   assigned: boolean;
+  /** Missing from an older backend. */
+  hasPull?: boolean;
   labels: Label[];
 }
+
+export interface IssuePage {
+  total: number;
+  issues: BoardIssue[];
+  next?: string;
+}
+
+export type IssueFilter = "free" | "starter";
 
 export interface IssueComment {
   author: string;
@@ -282,6 +292,8 @@ export interface Board extends ProjectRef {
   pulls: BoardPull[];
   /** The newest ones, on the first page only. */
   issues: BoardIssue[];
+  /** Where the next issues start. */
+  nextIssues?: string;
   next?: string;
 }
 
@@ -325,6 +337,7 @@ export interface PrSource {
   getCheckup(prId: string): Promise<{ items: CheckupItem[] }>;
   /** `issues` is missing from an older backend. */
   listProjects(): Promise<{ items: ProjectView[]; suggestions: ProjectRef[]; issues?: StartedIssue[] }>;
+  listIssues(project: ProjectRef, options: { after?: string; filter?: IssueFilter }): Promise<IssuePage>;
   addProject(project: ProjectRef): Promise<ProjectView>;
   removeProject(project: ProjectRef): Promise<void>;
   getBoard(project: ProjectRef, after?: string): Promise<Board>;

@@ -86,7 +86,8 @@ interface Board {             // read live, most recently updated pull requests 
   pulls: { number, title, url, author, isBot, firstTime, updatedAt, additions, deletions, files, comments, labels: { name, color }[],
            stage: "merge" | "review" | "author" | "draft"; // who it waits for
            why: string; since: string }[];
-  issues: { number, title, url, author, createdAt, comments, assigned, labels }[]; // the 30 newest, on the first page only
+  issues: { number, title, url, author, createdAt, comments, assigned, hasPull, labels }[]; // the 30 newest, on the first page only. hasPull: an open pull request already solves it
+  nextIssues?: string;        // send as `after` to GET /projects/:owner/:repo/issues
   next?: string;              // send as `after` for the next page
 }
 
@@ -180,6 +181,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `PUT /projects/:owner/:repo` | | `ProjectView`. `not_found` when it is private or doesn't exist |
 | `DELETE /projects/:owner/:repo` | | `204` |
 | `GET /projects/:owner/:repo?after=` | | `Board` |
+| `GET /projects/:owner/:repo/issues?after=&filter=` | | `{ total, issues, next? }`: 30 at a time, newest first. `filter=free` leaves out issues with an assignee, `filter=starter` keeps those labelled for newcomers |
 | `POST /projects/:owner/:repo/pulls/:number` | | `{ id }`: makes the pull request available under `/prs/:id`. Only for added projects |
 | `POST /projects/:owner/:repo/issues/:number` | | `{ id }`: makes the issue available under `/issues/:id`. Only for added projects |
 | `GET /projects/:owner/:repo/labels/:number` | | `{ canTriage, all: { name, color, description? }[], on: string[] }`: the project's labels, and the names of those this issue or pull request has |

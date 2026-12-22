@@ -1,7 +1,7 @@
 // Projects the user looks after: which ones, and everything open in each. What is open
 // is read live from GitHub; only the names of the projects are stored.
 import { GitHubError, type FoundPull, type GitHubRest } from "../../../packages/github/src/index.ts";
-import type { Board } from "../../../packages/github/src/board.ts";
+import type { Board, IssueFilter, IssuePage } from "../../../packages/github/src/board.ts";
 import { ApiError } from "./errors.ts";
 import type { Role, User } from "./inbox.ts";
 
@@ -29,11 +29,12 @@ export interface ProjectStore {
 
 export interface ProjectDeps {
   store: ProjectStore;
-  github: () => Promise<Pick<GitHubRest, "getBoard" | "countOpen" | "listOwnProjects" | "getPull">>;
+  github: () => Promise<Pick<GitHubRest, "getBoard" | "listIssues" | "countOpen" | "listOwnProjects" | "getPull">>;
 }
 
 export const MAX_PROJECTS = 20;
 const MAX_SUGGESTIONS = 8;
+const CURSOR = /^[\w+/=-]{1,300}$/;
 
 const key = (p: ProjectRef): string => `${p.owner}/${p.repo}`.toLowerCase();
 const isOwner = (s: string): boolean => /^[a-z\d][a-z\d-]{0,38}$/i.test(s);
@@ -75,10 +76,21 @@ export async function listProjects(deps: ProjectDeps, user: User): Promise<{ ite
 /** Everything open in a project, whoever opened it. Only for public ones, like the rest of PRPocket. */
 export async function getBoard(deps: ProjectDeps, project: ProjectRef, after: string | null = null): Promise<Omit<Board, "isPrivate">> {
   const { owner, repo } = checked(project);
-  if (after !== null && !/^[\w+/=-]{1,300}$/.test(after)) throw new ApiError("invalid_request", "after is not valid");
+  if (after !== null && !CURSOR.test(after)) throw new ApiError("invalid_request", "after is not valid");
   const board = await (await deps.github()).getBoard(owner, repo, after);
   if (!board || board.isPrivate) throw new ApiError("not_found", `There is no public project called ${owner}/${repo} on GitHub.`);
   const { isPrivate: _, ...rest } = board;
+  return rest;
+}
+
+/** More of a project's open issues, or only those that fit. */
+export async function listIssues(deps: ProjectDeps, project: ProjectRef, after: string | null, filter: string | null): Promise<Omit<IssuePage, "isPrivate">> {
+  const { owner, repo } = checked(project);
+  if (after !== null && !CURSOR.test(after)) throw new ApiError("invalid_request", "after is not valid");
+  if (filter !== null && filter !== "free" && filter !== "starter") throw new ApiError("invalid_request", "filter must be free or starter");
+  const page = await (await deps.github()).listIssues(owner, repo, after, filter as IssueFilter | null);
+  if (!page || page.isPrivate) throw new ApiError("not_found", `There is no public project called ${owner}/${repo} on GitHub.`);
+  const { isPrivate: _, ...rest } = page;
   return rest;
 }
 
@@ -113,7 +125,7 @@ export async function openPull(deps: ProjectDeps, user: User, project: ProjectRe
   return { id: await deps.store.visit(user.id, role, found) };
 }
 
-export type ProjectRoute = { name: "list" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "add" | "remove" } & ProjectRef) | ({ name: "open" | "openIssue" | "labels" | "changeLabels"; number: number } & ProjectRef);
+export type ProjectRoute = { name: "list" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "issues"; after: string | null; filter: string | null } & ProjectRef) | ({ name: "add" | "remove" } & ProjectRef) | ({ name: "open" | "openIssue" | "labels" | "changeLabels"; number: number } & ProjectRef);
 
 /** `/projects`, `/projects/:owner/:repo`, and `/pulls/:number`, `/issues/:number` or `/labels/:number` after that. */
 export function projectRoute(method: string, url: string): ProjectRoute {
@@ -125,6 +137,9 @@ export function projectRoute(method: string, url: string): ProjectRoute {
     if (method === "GET") return { name: "board", owner, repo, after: searchParams.get("after") };
     if (method === "PUT") return { name: "add", owner, repo };
     if (method === "DELETE") return { name: "remove", owner, repo };
+  }
+  if (method === "GET" && repo && kind === "issues" && !number) {
+    return { name: "issues", owner, repo, after: searchParams.get("after"), filter: searchParams.get("filter") };
   }
   if (method === "POST" && (kind === "pulls" || kind === "issues") && /^\d{1,9}$/.test(number ?? "") && !extra) {
     return { name: kind === "pulls" ? "open" : "openIssue", owner, repo, number: Number(number) };

@@ -40,8 +40,27 @@ export interface BoardIssue {
   createdAt: string;
   comments: number;
   assigned: boolean;
+  /** An open pull request already solves it. */
+  hasPull: boolean;
   labels: Label[];
 }
+
+export interface IssuePage {
+  isPrivate: boolean;
+  /** How many match. */
+  total: number;
+  issues: BoardIssue[];
+  next?: string;
+}
+
+/** "free": nobody is assigned. "starter": meant for newcomers. */
+export type IssueFilter = "free" | "starter";
+
+/** Any of these will do. GitHub's own name, and how projects vary it. */
+const STARTER_LABELS = ["good first issue", "good-first-issue", "help wanted", "help-wanted", "beginner friendly", "first-timers-only"];
+
+/** For GitHub's IssueFilters. */
+export const filterBy = (filter: IssueFilter | null) => (filter === "free" ? { assignee: null } : filter === "starter" ? { labels: STARTER_LABELS } : {});
 
 export interface Board {
   owner: string;
@@ -56,6 +75,8 @@ export interface Board {
   issues: BoardIssue[];
   /** Where the next pull requests start. */
   next?: string;
+  /** Where the next issues start. */
+  nextIssues?: string;
 }
 
 export interface ProjectCounts {
@@ -66,8 +87,22 @@ export interface ProjectCounts {
 }
 
 const LABELS = "labels(first: 6) { nodes { name color } }";
+const ISSUES = `pageInfo { hasNextPage endCursor }
+      nodes {
+        number title url createdAt author { login } comments { totalCount } assignees { totalCount } ${LABELS}
+        closedByPullRequestsReferences(first: 1, includeClosedPrs: false) { totalCount }
+      }`;
 
-export const BOARD_QUERY = `query($owner: String!, $repo: String!, $after: String, $first: Boolean!) {
+export const ISSUES_QUERY = `query($owner: String!, $repo: String!, $after: String, $filter: IssueFilters) {
+  repository(owner: $owner, name: $repo) {
+    isPrivate
+    issues(states: OPEN, first: 30, after: $after, filterBy: $filter, orderBy: { field: CREATED_AT, direction: DESC }) {
+      totalCount ${ISSUES}
+    }
+  }
+}`;
+
+export const BOARD_QUERY = `query($owner: String!, $repo: String!, $after: String) {
   repository(owner: $owner, name: $repo) {
     name url isPrivate owner { login }
     pullRequests(states: OPEN, first: 40, after: $after, orderBy: { field: UPDATED_AT, direction: DESC }) {
@@ -83,9 +118,6 @@ export const BOARD_QUERY = `query($owner: String!, $repo: String!, $after: Strin
       }
     }
     allIssues: issues(states: OPEN) { totalCount }
-    issues(states: OPEN, first: 30, orderBy: { field: CREATED_AT, direction: DESC }) @include(if: $first) {
-      nodes { number title url createdAt author { login } comments { totalCount } assignees { totalCount } ${LABELS} }
-    }
   }
 }`;
 
@@ -151,12 +183,22 @@ const toIssue = (issue: Raw): BoardIssue => ({
   createdAt: String(issue.createdAt),
   comments: Number(issue.comments?.totalCount ?? 0),
   assigned: Number(issue.assignees?.totalCount ?? 0) > 0,
+  hasPull: Number(issue.closedByPullRequestsReferences?.totalCount ?? 0) > 0,
   labels: labels(issue),
 });
 
-/** From BOARD_QUERY's `repository`. */
-export function toBoard(repository: Raw): Board {
+const nextOf = (list: Raw | null | undefined): string | null => (list?.pageInfo?.hasNextPage ? String(list.pageInfo.endCursor) : null);
+
+/** From ISSUES_QUERY's `repository`. */
+export function toIssuePage(repository: Raw): IssuePage {
+  const next = nextOf(repository.issues);
+  return { isPrivate: repository.isPrivate !== false, total: Number(repository.issues.totalCount), issues: nodes(repository.issues).map(toIssue), ...(next ? { next } : {}) };
+}
+
+/** From BOARD_QUERY's `repository`, and the first issues when they were asked for. */
+export function toBoard(repository: Raw, first: IssuePage | null): Board {
   const { pullRequests } = repository;
+  const next = nextOf(pullRequests);
   return {
     // As GitHub writes them, whatever the user typed.
     owner: String(repository.owner.login),
@@ -166,8 +208,9 @@ export function toBoard(repository: Raw): Board {
     totalPulls: Number(pullRequests.totalCount),
     totalIssues: Number(repository.allIssues.totalCount),
     pulls: nodes(pullRequests).map(toPull),
-    issues: nodes(repository.issues).map(toIssue),
-    ...(pullRequests.pageInfo.hasNextPage ? { next: String(pullRequests.pageInfo.endCursor) } : {}),
+    issues: first?.issues ?? [],
+    ...(next ? { next } : {}),
+    ...(first?.next ? { nextIssues: first.next } : {}),
   };
 }
 

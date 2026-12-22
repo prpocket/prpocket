@@ -4,12 +4,12 @@ import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, Sectio
 
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
-import { addPage, countOf, FILTERS, groupPulls, type PullFilter, sizeOf, usefulFilters } from "../../../inbox/board";
+import { addIssues, addPage, countOf, FILTERS, groupIssues, groupPulls, ISSUE_FILTERS, type PullFilter, sizeOf, usefulFilters } from "../../../inbox/board";
 import { BoardRow } from "../../../inbox/BoardRow";
 import { ApiError } from "../../../inbox/http";
 import { timeAgo } from "../../../inbox/logic";
 import { prSource } from "../../../inbox/source";
-import type { Board, BoardIssue, BoardPull } from "../../../inbox/types";
+import type { Board, BoardIssue, BoardPull, IssueFilter, IssuePage } from "../../../inbox/types";
 import { useTheme } from "../../../theme";
 import { Icon, openLink, SectionTitle, text, TextButton } from "../../../ui";
 
@@ -23,13 +23,17 @@ export default function ProjectScreen() {
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const [busy, setBusy] = useState<"refresh" | "more" | "remove" | null>(null);
+  const [busy, setBusy] = useState<"refresh" | "more" | "filter" | "remove" | null>(null);
   const [opening, setOpening] = useState<number | null>(null);
   const [tab, setTab] = useState<"pulls" | "issues">("pulls");
   const [chosen, setChosen] = useState<PullFilter | null>(null);
+  const [wanted, setWanted] = useState<IssueFilter | null>(null);
+  // Issues beyond the board's own, or those that fit the filter.
+  const [found, setFound] = useState<IssuePage | null>(null);
   // Only the newest load may change the board, so an old next page never lands on a fresh one.
   const turn = useRef(0);
   const paged = useRef(false);
+  const issueTurn = useRef(0);
 
   const messageOf = useCallback(
     (e: unknown) => {
@@ -57,11 +61,47 @@ export default function ProjectScreen() {
     }, [load]),
   );
 
+  /** Null when a newer choice overtook it. */
+  const readIssues = async (filter: IssueFilter | null, after?: string): Promise<IssuePage | null> => {
+    const mine = ++issueTurn.current;
+    try {
+      const page = await prSource.listIssues({ owner, repo }, { ...(after ? { after } : {}), ...(filter ? { filter } : {}) });
+      if (mine === issueTurn.current) setError(null);
+      return mine === issueTurn.current ? page : null;
+    } catch (e) {
+      if (mine === issueTurn.current) setError(messageOf(e));
+      return null;
+    }
+  };
+  const chooseIssues = async (filter: IssueFilter | null) => {
+    setWanted(filter);
+    setFound(null);
+    if (!filter) {
+      issueTurn.current++;
+      setBusy(null);
+      return;
+    }
+    setBusy("filter");
+    const page = await readIssues(filter);
+    if (page) setFound(page);
+    setBusy((now) => (now === "filter" ? null : now));
+  };
   const refresh = async () => {
     paged.current = false;
     setBusy("refresh");
-    await load();
+    const [, page] = await Promise.all([load(), wanted ? readIssues(wanted) : null]);
+    if (page || !wanted) setFound(page);
     setBusy(null);
+  };
+  const moreIssues = async (shown: IssuePage) => {
+    setBusy("more");
+    const page = await readIssues(wanted, shown.next);
+    if (page) {
+      paged.current = true;
+      setFound(addIssues(shown, page));
+    }
+    // Choosing a filter meanwhile has its own spinner.
+    setBusy((now) => (now === "more" ? null : now));
   };
   const more = async () => {
     if (!board?.next) return;
@@ -107,15 +147,12 @@ export default function ProjectScreen() {
 
   const filters = usefulFilters(board?.pulls ?? []);
   const filter = chosen && filters.includes(chosen) ? chosen : null;
+  // Until a filter's own list is here, nothing of the full one is shown under it.
+  const shown: IssuePage = found ?? (wanted || !board ? { total: 0, issues: [] } : { total: board.totalIssues, issues: board.issues, next: board.nextIssues });
   const sections: { title: string; data: Row[] }[] =
     tab === "pulls"
       ? groupPulls(board?.pulls ?? [], filter).map(({ title, data }) => ({ title, data: data.map((pull) => ({ kind: "pull", pull })) }))
-      : [
-          { title: "No answer yet", data: (board?.issues ?? []).filter((i) => i.comments === 0) },
-          { title: "Being discussed", data: (board?.issues ?? []).filter((i) => i.comments > 0) },
-        ]
-          .filter(({ data }) => data.length > 0)
-          .map(({ title, data }) => ({ title, data: data.map((issue) => ({ kind: "issue", issue })) }));
+      : groupIssues(shown.issues, wanted).map(({ title, data }) => ({ title, data: data.map((issue) => ({ kind: "issue", issue })) }));
 
   const tabButton = (key: typeof tab, label: string) => (
     <Pressable
@@ -184,7 +221,11 @@ export default function ProjectScreen() {
                 busy={opening === item.issue.number}
                 facts={[
                   { icon: "comment", text: countOf(item.issue.comments, "comment") },
-                  { icon: "person", text: item.issue.assigned ? "Assigned" : "Nobody assigned" },
+                  item.issue.hasPull
+                    ? { icon: "git-pull-request", text: "Has a pull request" }
+                    : item.issue.assigned
+                      ? { icon: "person", text: "Assigned" }
+                      : { icon: "person", text: "Free to take", strong: true },
                 ]}
                 onPress={() => opening === null && void openRow("issue", item.issue.number)}
               />
@@ -198,17 +239,17 @@ export default function ProjectScreen() {
               </View>
               {tab === "pulls" && filters.length > 0 && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-                  {filters.map((each) => {
-                    const on = each === filter;
-                    return (
-                      <Pressable key={each} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setChosen(on ? null : each)} style={styles.target}>
-                        <View style={[styles.chip, { borderColor: on ? theme.accent : theme.border, backgroundColor: on ? theme.accentSoft : theme.card }]}>
-                          <Text style={[styles.chipText, { color: on ? theme.accent : theme.muted }]}>{FILTERS[each].label}</Text>
-                        </View>
-                      </Pressable>
-                    );
-                  })}
+                  {filters.map((each) => (
+                    <Chip key={each} label={FILTERS[each].label} on={each === filter} onPress={() => setChosen(each === filter ? null : each)} />
+                  ))}
                 </ScrollView>
+              )}
+              {tab === "issues" && board.totalIssues > 0 && (
+                <View style={[styles.chips, styles.wrap]}>
+                  {(Object.keys(ISSUE_FILTERS) as IssueFilter[]).map((each) => (
+                    <Chip key={each} label={ISSUE_FILTERS[each]} on={each === wanted} onPress={() => void chooseIssues(each === wanted ? null : each)} />
+                  ))}
+                </View>
               )}
               {error && (
                 <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
@@ -218,7 +259,13 @@ export default function ProjectScreen() {
             </View>
           }
           ListEmptyComponent={
-            <Text style={[text.body, styles.middle, styles.none, { color: theme.muted }]}>{tab === "pulls" ? "No open pull requests." : "No open issues."}</Text>
+            tab === "issues" && busy === "filter" ? (
+              <ActivityIndicator color={theme.accent} style={styles.none} accessibilityLabel="Loading the issues" />
+            ) : (
+              <Text style={[text.body, styles.middle, styles.none, { color: theme.muted }]}>
+                {tab === "pulls" ? "No open pull requests." : !wanted ? "No open issues." : error ? "" : shown.next ? "None in the newest ones." : "None right now."}
+              </Text>
+            )
           }
           ListFooterComponent={
             <View style={styles.footer}>
@@ -230,12 +277,12 @@ export default function ProjectScreen() {
                   <Button kind="quiet" label="Load more" busy={busy === "more"} disabled={busy !== null} onPress={() => void more()} />
                 </>
               )}
-              {tab === "issues" && board.totalIssues > board.issues.length && (
+              {tab === "issues" && shown.next && (
                 <>
                   <Text style={[text.small, styles.middle, { color: theme.muted }]}>
-                    Showing the {board.issues.length} newest of {board.totalIssues}.
+                    Looked at the {shown.issues.length} newest of {shown.total}.
                   </Text>
-                  <Button kind="quiet" icon="mark-github" label="All issues on GitHub" onPress={() => openLink(`https://github.com/${owner}/${repo}/issues`)} />
+                  <Button kind="quiet" label="Load more" busy={busy === "more"} disabled={busy !== null} onPress={() => void moreIssues(shown)} />
                 </>
               )}
               <View style={styles.remove}>
@@ -246,6 +293,17 @@ export default function ProjectScreen() {
         />
       )}
     </View>
+  );
+}
+
+function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} onPress={onPress} style={styles.target}>
+      <View style={[styles.chip, { borderColor: on ? theme.accent : theme.border, backgroundColor: on ? theme.accentSoft : theme.card }]}>
+        <Text style={[styles.chipText, { color: on ? theme.accent : theme.muted }]}>{label}</Text>
+      </View>
+    </Pressable>
   );
 }
 
@@ -260,6 +318,7 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: "row", borderRadius: 14, padding: 4 },
   tab: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   chips: { gap: 6 },
+  wrap: { flexDirection: "row", flexWrap: "wrap" },
   target: { minHeight: 44, justifyContent: "center" },
   chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 5 },
   chipText: { fontSize: 13, fontWeight: "600" },
