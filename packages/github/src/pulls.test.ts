@@ -6,12 +6,14 @@ type Reply = { status?: number; json?: unknown; headers?: Record<string, string>
 
 function fake(reply: (url: URL) => Reply) {
   const urls: string[] = [];
-  const fetcher = (async (url: string) => {
+  const sent: { method: string; body: unknown }[] = [];
+  const fetcher = (async (url: string, init: RequestInit) => {
     urls.push(url);
+    if (init.method !== "GET") sent.push({ method: init.method!, body: JSON.parse(String(init.body)) });
     const r = reply(new URL(url));
     return new Response(JSON.stringify(r.json ?? null), { status: r.status ?? 200, headers: r.headers });
   }) as unknown as typeof fetch;
-  return { urls, client: new GitHubRest({ token: "secret-token", fetch: fetcher }) };
+  return { urls, sent, client: new GitHubRest({ token: "secret-token", fetch: fetcher, retryDelayMs: 0 }) };
 }
 
 const pr = { owner: "up", repo: "app", number: 7 };
@@ -47,6 +49,57 @@ test("a cut-off or partial search says so", async () => {
   assert.equal((await partial.client.searchOpenPulls("octo")).complete, false);
 });
 
+test("PRs to review come from three searches, without repeats", async () => {
+  const { urls, client } = fake((url) => {
+    const q = url.searchParams.get("q")!;
+    const items = q.includes("review-requested:") ? [item(1), item(2)] : q.includes("reviewed-by:") ? [item(2), item(3)] : [item(1), item(4), item(4)];
+    return { json: { total_count: items.length, items: items.map((i) => ({ ...i, user: { login: "ann" } })) } };
+  });
+  const found = await client.searchReviewPulls("octo");
+  assert.deepEqual(found.pulls.map((p) => [p.number, !!p.reviewRequested]).sort(), [[1, true], [2, true], [3, false], [4, false]]);
+  assert.equal(found.pulls[0].author, "ann");
+  assert.equal(found.complete, true);
+  assert.deepEqual(urls.map((u) => new URL(u).searchParams.get("q")), ["review-requested", "reviewed-by", "user"].map(
+    (which) => `is:pr is:open is:public archived:false -author:octo ${which}:octo`,
+  ));
+});
+
+test("having no repositories is not an error, and one cut-off search makes the list partial", async () => {
+  const refused = (which: string) =>
+    fake((url) => (url.searchParams.get("q")!.includes(` ${which}:`) ? { status: 422, json: { message: "Validation Failed" } } : { json: { total_count: 0, items: [] } })).client;
+  assert.deepEqual(await refused("user").searchReviewPulls("octo"), { pulls: [], complete: true });
+  await assert.rejects(() => refused("reviewed-by").searchReviewPulls("octo"), GitHubError);
+  const partial = fake((url) => ({ json: { total_count: 0, items: [], incomplete_results: url.searchParams.get("q")!.includes("reviewed-by:") } }));
+  assert.equal((await partial.client.searchReviewPulls("octo")).complete, false);
+});
+
+test("a PR's files are read page by page, up to a limit", async () => {
+  const file = { filename: "a.ts", status: "modified", additions: 1, deletions: 0, patch: "@@" };
+  const pages = (last: number) => fake((url) => ({
+    json: [file],
+    headers: Number(url.searchParams.get("page")) < last ? { link: '<https://evil.test/x>; rel="next"' } : {},
+  }));
+  const two = pages(2);
+  const read = await two.client.listFiles(pr);
+  assert.deepEqual([read.files.length, read.truncated], [2, false]);
+  assert.deepEqual(read.files[0], { path: "a.ts", status: "modified", additions: 1, deletions: 0, patch: "@@" });
+  assert.equal(two.urls[1], "https://api.github.com/repos/up/app/pulls/7/files?per_page=100&page=2");
+  const three = await pages(3).client.listFiles(pr);
+  assert.deepEqual([three.files.length, three.truncated], [3, false]);
+  const many = await pages(9).client.listFiles(pr);
+  assert.deepEqual([many.files.length, many.truncated], [3, true]);
+});
+
+test("a review names the commit, and is sent once even when GitHub fails", async () => {
+  const ok = fake(() => ({ json: { html_url: "https://github.com/up/app/pull/7#r1" } }));
+  assert.equal(await ok.client.createReview(pr, { event: "APPROVE", body: "", commitId: "abc" }), "https://github.com/up/app/pull/7#r1");
+  assert.deepEqual(ok.sent, [{ method: "POST", body: { event: "APPROVE", commit_id: "abc" } }]);
+  assert.equal(ok.urls[0], "https://api.github.com/repos/up/app/pulls/7/reviews");
+  const down = fake(() => ({ status: 502 }));
+  await assert.rejects(() => down.client.createReview(pr, { event: "COMMENT", body: "hi", commitId: "abc" }), GitHubError);
+  assert.equal(down.sent.length, 1);
+});
+
 test("PR detail keeps unknown mergeability and a deleted fork apart", async () => {
   const data = {
     title: "t", html_url: "u", updated_at: "2026-12-01T00:00:00Z", state: "open", mergeable: null,
@@ -54,6 +107,9 @@ test("PR detail keeps unknown mergeability and a deleted fork apart", async () =
   };
   const live = await fake(() => ({ json: data })).client.getPull(pr);
   assert.equal(live.mergeable, null);
+  const asked = { ...data, requested_reviewers: [{ login: "ann" }], requested_teams: [{ name: "core" }] };
+  const { requestedReviewers, requestedTeams } = await fake(() => ({ json: asked })).client.getPull(pr);
+  assert.deepEqual([requestedReviewers, requestedTeams], [["ann", "core"], ["core"]]);
   assert.deepEqual(live.head, { owner: "octo", repo: "app", branch: "fix/x" });
   const closed = { ...data, mergeable: false, state: "closed", head: { sha: "abc", ref: "fix/x", repo: null } };
   const gone = await fake(() => ({ json: closed })).client.getPull(pr);
@@ -70,7 +126,7 @@ test("comments, inline comments and reviews are mapped, and bots are marked", as
       return { json: [{ ...base, user: { login: "ci[bot]", type: "Bot" } }, { ...base, id: 2, user: null }] };
     }
     if (url.pathname.endsWith("/pulls/7/comments")) return { json: [{ ...base, path: "a.ts", line: null, original_line: 4 }] };
-    return { json: [{ ...base, state: "APPROVED", body: null, submitted_at: "2026-12-02T00:00:00Z" }, { ...base, state: "PENDING" }] };
+    return { json: [{ ...base, state: "APPROVED", commit_id: "abc", body: null, submitted_at: "2026-12-02T00:00:00Z" }, { ...base, state: "PENDING" }] };
   });
   const issue = await client.listIssueComments(pr);
   assert.deepEqual(issue.map((c) => [c.id, c.author, c.isBot]), [["c1", "ci[bot]", true], ["c2", "", false]]);
@@ -80,8 +136,8 @@ test("comments, inline comments and reviews are mapped, and bots are marked", as
   const reviews = await client.listReviews(pr);
   assert.equal(reviews.length, 1);
   assert.deepEqual(
-    [reviews[0].id, reviews[0].reviewState, reviews[0].body, reviews[0].at],
-    ["r1", "APPROVED", "", "2026-12-02T00:00:00Z"],
+    [reviews[0].id, reviews[0].commitId, reviews[0].reviewState, reviews[0].body, reviews[0].at],
+    ["r1", "abc", "APPROVED", "", "2026-12-02T00:00:00Z"],
   );
 });
 
