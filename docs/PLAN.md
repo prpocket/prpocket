@@ -39,7 +39,7 @@ Agreed in [API.md](API.md), being built in parallel. Move a line to "Done" once 
 
 ## Next
 
-1. **Try notifications on a phone.** Built, but not received on a real phone yet. Expo Go on Android can't show them, and Expo's documents don't say whether Expo Go on an iPhone can.
+1. **Notifications for real changes.** The first one arrived on an iPhone in Expo Go on 23 December 2026. One for a finished run or a changed pull request has not been seen yet. Expo Go on Android can't show them.
 2. **Issues to pull requests.** Pick an issue, and Claude prepares a branch in your fork. You confirm before a pull request is opened.
 3. **Comparing agents.** A second agent behind the `AgentAdapter` interface, the same task given to both, and the two changes side by side.
 4. **Store builds.** Test builds first (TestFlight and Google Play testing), then the stores. Needs a [privacy page](PRIVACY.md) at a public address, a contact address, a demo account for reviewers, screenshots, and testing on a real Android phone.
