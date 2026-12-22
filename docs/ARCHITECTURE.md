@@ -8,7 +8,7 @@ A tour for someone about to change the code. The exact requests and answers are 
 |---|---|---|
 | App, `apps/mobile` | Screens. Talks only to the backend | `src/app/` (one file per screen), `src/inbox/types.ts` |
 | Backend, `supabase/functions` | Signs users in, reads GitHub, starts and follows runs, pushes on confirm | `prs/index.ts`, `runs/index.ts`, then `_shared/` |
-| Database, `supabase/migrations` | Accounts, encrypted tokens, the inbox, runs | The three `.sql` files |
+| Database, `supabase/migrations` | Accounts, encrypted tokens, the inbox, runs | The `.sql` files, oldest first |
 | GitHub client, `packages/github` | One class, `GitHubRest`, over GitHub's REST API | `src/index.ts` |
 | Agents, `packages/agents` | Starts Claude, reads a run's state, checks a fork's setup, writes the workflow | `src/index.ts`, `src/workflow.ts`, `src/setup.ts` |
 
@@ -33,6 +33,10 @@ See `_shared/auth.ts` (backend) and `src/auth/` (app).
 A refresh searches GitHub for the user's open public pull requests and reads the ones that changed. It works out facts ("has a conflict", "a person is waiting"), stores those, and turns them into badges in `_shared/badges.ts`. Comments are not stored; opening a pull request reads it live.
 
 A refresh happens when the app asks, at most once a minute. While notifications are on, a timer also looks for news.
+
+## Projects
+
+The Projects tab shows everything open in a project, whoever opened it. One GraphQL query per page reads it live (`packages/github/src/board.ts`), and the same file decides whose turn each pull request is. Don't add `reviewDecision` to that query: on busy projects GitHub then gives up after ten seconds.
 
 ## A Claude run
 

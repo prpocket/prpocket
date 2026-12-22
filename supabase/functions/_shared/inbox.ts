@@ -34,6 +34,8 @@ export interface PrRow {
   /** The `updatedAt` the facts were read at. */
   factsUpdatedAt: string | null;
   checkedAt: string | null;
+  /** When the user last opened it from a project. Null when it is on one of their lists. */
+  visitedAt: string | null;
 }
 
 export type RowUpdate = Partial<Pick<PrRow, "title" | "url" | "updatedAt" | "factsUpdatedAt">> & {
@@ -53,10 +55,10 @@ export interface InboxStore {
   finishSync(userId: string, syncedAt: string, roles: Role[]): Promise<void>;
   getSyncedAt(userId: string, role: Role): Promise<string | null>;
   listRows(userId: string): Promise<PrRow[]>;
-  /** Newest first, then by id, starting after the cursor. */
+  /** One of the user's lists, without what they only visited. Newest first, then by id, starting after the cursor. */
   pageRows(userId: string, role: Role, after: Cursor | null, limit: number): Promise<PrRow[]>;
   getRow(userId: string, id: string): Promise<PrRow | null>;
-  /** Adds new PRs and updates what search says of known ones, their role included, keeping their id and facts. */
+  /** Puts PRs on a list. Updates what search says of known ones, their role included, keeping their id and facts. */
   savePulls(userId: string, role: Role, pulls: FoundPull[]): Promise<void>;
   saveFacts(userId: string, id: string, update: RowUpdate): Promise<void>;
   deleteRows(userId: string, ids: string[]): Promise<void>;
@@ -141,6 +143,8 @@ export const REFRESH_GAP_MS = 60_000;
 export const MAX_FULL = 20;
 export const MAX_LIGHT = 20;
 const RECHECK_MS = 30 * 60_000;
+/** How long a PR opened from a project stays available without being opened again. */
+export const KEEP_VISITED_MS = 30 * 86_400_000;
 const MAX_THREADS = 200;
 const MAX_BODY = 10_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -269,11 +273,13 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
   const rows = await deps.store.listRows(user.id);
   // Only a whole list shows that a PR is no longer open, and only for the role it lists.
   const whole = { author: found.complete, reviewer: reviews?.complete ?? false };
-  const isGone = (r: PrRow) => whole[r.role] && !open.has(keyOf(r));
+  const isGone = (r: PrRow) =>
+    r.visitedAt ? deps.now() - Date.parse(r.visitedAt) > KEEP_VISITED_MS : whole[r.role] && !open.has(keyOf(r));
   await deps.store.deleteRows(user.id, rows.filter(isGone).map((r) => r.id));
 
   // Rows missing from a cut-off list stay in, so reading them shows when they are closed.
-  const live = rows.filter((r) => !isGone(r));
+  // One that was only visited is read when it is opened.
+  const live = rows.filter((r) => !isGone(r) && !r.visitedAt);
   const asked = new Set(toReview.filter((p) => p.reviewRequested).map(keyOf));
   const outdated = (r: PrRow) => changed(r) || (asked.has(keyOf(r)) && !r.facts!.reviewRequested);
   const full = live

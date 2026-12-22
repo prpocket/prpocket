@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GitHubError, GitHubRest, type FoundPull, type PullComment } from "../../../packages/github/src/index.ts";
 import { ApiError } from "./errors.ts";
-import { getPr, listPrs, refresh, route, toApiError, MAX_FULL, PAGE_SIZE, type InboxDeps, type InboxStore, type PrRow } from "./inbox.ts";
+import { getPr, KEEP_VISITED_MS, listPrs, refresh, route, toApiError, MAX_FULL, PAGE_SIZE, type InboxDeps, type InboxStore, type PrRow } from "./inbox.ts";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const me = { id: "user-a", login: "me" };
@@ -26,7 +26,7 @@ function memoryStore() {
     listRows: async (u) => mine(u).map((r) => ({ ...r })),
     pageRows: async (u, role, after, limit) =>
       mine(u)
-        .filter((r) => r.role === role)
+        .filter((r) => r.role === role && !r.visitedAt)
         .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || a.id.localeCompare(b.id))
         .filter((r) => !after || Date.parse(r.updatedAt) < Date.parse(after.updatedAt) ||
           (Date.parse(r.updatedAt) === Date.parse(after.updatedAt) && r.id > after.id))
@@ -34,7 +34,7 @@ function memoryStore() {
     getRow: async (u, id) => own(u, id) && { ...own(u, id)! },
     savePulls: async (u, role, pulls) => {
       for (const { reviewRequested: _, author = null, ...found } of pulls) {
-        const p = { ...found, role, author };
+        const p = { ...found, role, author, visitedAt: null };
         const old = mine(u).find((r) => r.owner === p.owner && r.repo === p.repo && r.number === p.number);
         if (old) Object.assign(old, p);
         else {
@@ -384,6 +384,30 @@ test("the detail of someone else's PR has no setup without a fork, and names no 
   assert.deepEqual(detail.badges, ["new_commits"], "no needs_reply, and the author's own approval doesn't count");
   assert.deepEqual(detail.reviewers.map((r) => [r.login, r.state]), [["me", "commented"]]);
   assert.deepEqual([detail.role, detail.author, detail.threads.length], ["reviewer", "boss", 1]);
+});
+
+test("a PR opened from a project is on no list, survives a refresh, and joins a list once GitHub says so", async () => {
+  const { deps, state, rows } = world([]);
+  await refresh(deps, me);
+  const visited = { ...theirs(5), id: uuid(500), userId: me.id, role: "reviewer" as const, author: "ann", facts: null, factsUpdatedAt: null, checkedAt: null, visitedAt: new Date(state.now).toISOString() };
+  rows.set(visited.id, visited);
+  state.now += 60_000;
+  state.calls = [];
+  await refresh(deps, me);
+  assert.deepEqual((await listPrs(deps, me, null, "reviewer")).items, []);
+  assert.ok(!state.calls.includes("pull:5"), "it is read when it is opened, not in the background");
+  assert.equal((await getPr(deps, me, visited.id)).number, 5);
+
+  state.toReview = [theirs(5, { author: "ann" })];
+  state.now += 60_000;
+  await refresh(deps, me);
+  assert.deepEqual((await listPrs(deps, me, null, "reviewer")).items.map((i) => i.id), [visited.id]);
+
+  rows.get(visited.id)!.visitedAt = new Date(state.now).toISOString();
+  state.toReview = [];
+  state.now += KEEP_VISITED_MS + 1;
+  await refresh(deps, me);
+  assert.equal(rows.has(visited.id), false, "forgotten after a month");
 });
 
 test("routes and GitHub errors follow the API", () => {

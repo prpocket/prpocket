@@ -1,5 +1,5 @@
 // The real data source, following docs/API.md sections 4 and 5.
-import type { CheckupItem, Me, PrDetail, PrFiles, PrPage, PrSource, RunDiff, RunView } from "./types.ts";
+import type { Board, CheckupItem, Me, PrDetail, PrFiles, PrPage, ProjectRef, ProjectView, PrSource, RunDiff, RunView } from "./types.ts";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -64,7 +64,32 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
   };
   const runPath = (id: string, action = "") => `/runs/${encodeURIComponent(id)}${action}`;
 
+  const projectPath = ({ owner, repo }: ProjectRef, rest = "") => `/projects/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${rest}`;
+
   return {
+    async listProjects() {
+      const found = (await call("/projects", "GET")) as { items: ProjectView[]; suggestions: ProjectRef[] } | null;
+      if (!Array.isArray(found?.items) || !Array.isArray(found.suggestions)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return found;
+    },
+    async addProject(project) {
+      const added = (await call(projectPath(project), "PUT")) as ProjectView | null;
+      if (typeof added?.repo !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return added;
+    },
+    async removeProject(project) {
+      await call(projectPath(project), "DELETE");
+    },
+    async getBoard(project, after) {
+      const board = (await call(projectPath(project, after ? `?after=${encodeURIComponent(after)}` : ""), "GET")) as Board | null;
+      if (!Array.isArray(board?.pulls) || !Array.isArray(board.issues)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return board;
+    },
+    async openPull(project, number) {
+      const opened = (await call(projectPath(project, `/pulls/${number}`), "POST")) as { id: string } | null;
+      if (typeof opened?.id !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return opened;
+    },
     startRun: (prId, instruction, requestKey, options = {}) =>
       run(`/prs/${encodeURIComponent(prId)}/runs`, "POST", { instruction, requestKey, ...options }),
     async openSetup(prId) {

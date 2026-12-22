@@ -78,6 +78,18 @@ interface OneCommit {
   message: string;            // what the combined commit will say
 }
 
+interface ProjectView { owner: string; repo: string; openPulls?: number; openIssues?: number }  // counts are missing when GitHub could not say
+
+interface Board {             // read live, most recently updated pull requests first
+  owner: string; repo: string; url: string;
+  totalPulls: number; totalIssues: number;
+  pulls: { number, title, url, author, isBot, firstTime, updatedAt, additions, deletions, files, comments, labels: { name, color }[],
+           stage: "merge" | "review" | "author" | "draft"; // who it waits for
+           why: string; since: string }[];
+  issues: { number, title, url, author, createdAt, comments, assigned, labels }[]; // the 30 newest, on the first page only
+  next?: string;              // send as `after` for the next page
+}
+
 interface RunView {
   id: string;
   prId: string;
@@ -121,6 +133,14 @@ Questions are allowed on them (`mode: "ask"`). Claude runs in `home`: the projec
 
 `needs_reply` means the latest comment that isn't from the user or a bot has no later reply or commit from the user. `bot_review` means a bot's review still requests changes and the user has not commented or committed since.
 
+### Projects
+
+A user can add up to 20 public projects and see everything open in each. Only the names are stored.
+
+`stage` counts only reviews by the project's owner, members and collaborators, never by bots. In order: a draft is `draft`; a conflict, failing checks or an unanswered request for changes is `author`; a standing approval with no newer commits is `merge`; everything else is `review`. It is a guide, not the project's own merge rules.
+
+Opening a pull request from a project stores it like the others, so all of `/prs/:id` works, but it is on neither list. It is forgotten 30 days after it was last opened, unless GitHub puts it on a list first.
+
 ## 4. Endpoints
 
 All are Supabase edge functions under `/functions/v1`, JSON in and out.
@@ -137,6 +157,11 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command Claude will run, or null |
 | `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while Claude has a run on the PR |
 | `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups) |
+| `GET /projects` | | `{ items: ProjectView[], suggestions: { owner, repo }[] }` |
+| `PUT /projects/:owner/:repo` | | `ProjectView`. `not_found` when it is private or doesn't exist |
+| `DELETE /projects/:owner/:repo` | | `204` |
+| `GET /projects/:owner/:repo?after=` | | `Board` |
+| `POST /projects/:owner/:repo/pulls/:number` | | `{ id }`: makes the pull request available under `/prs/:id`. Only for added projects |
 | `GET /runs/:id` | | `RunView` |
 | `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions, note? }[], merge?: { from, otherFiles }, truncated, compareUrl, oneCommit? }` |
 | `POST /prs/:id/squash` | `{ headSha }` | `{ headSha }`: combines the PR's commits into one, as the user. Replaces the branch's history |

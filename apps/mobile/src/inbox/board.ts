@@ -1,0 +1,59 @@
+// What a maintainer sees of a project: its open pull requests by whose turn it is.
+import type { Board, BoardPull, ProjectRef, Stage } from "./types.ts";
+
+export const STAGE_TITLE: Record<Stage, string> = {
+  merge: "Ready to merge",
+  review: "Waiting for a review",
+  author: "Waiting on the author",
+  draft: "Drafts",
+};
+
+const STAGES = Object.keys(STAGE_TITLE) as Stage[];
+
+export type PullFilter = "quick" | "first" | "people";
+
+/** A change this small can be reviewed in a few minutes. */
+const QUICK_LINES = 60;
+
+export const FILTERS: Record<PullFilter, { label: string; keep: (pr: BoardPull) => boolean }> = {
+  quick: { label: "Quick to review", keep: (pr) => pr.additions + pr.deletions <= QUICK_LINES },
+  first: { label: "First-time authors", keep: (pr) => pr.firstTime },
+  people: { label: "Without bots", keep: (pr) => !pr.isBot },
+};
+
+/** The filters that would change the list without emptying it. */
+export const usefulFilters = (pulls: readonly BoardPull[]): PullFilter[] =>
+  (Object.keys(FILTERS) as PullFilter[]).filter((f) => {
+    const kept = pulls.filter(FILTERS[f].keep).length;
+    return kept > 0 && kept < pulls.length;
+  });
+
+/** Whoever has waited longest comes first where the maintainers are the ones to act. */
+export function groupPulls(pulls: readonly BoardPull[], filter: PullFilter | null = null): { stage: Stage; title: string; data: BoardPull[] }[] {
+  const kept = filter ? pulls.filter(FILTERS[filter].keep) : pulls;
+  return STAGES.map((stage) => {
+    const oldestFirst = stage === "merge" || stage === "review" ? 1 : -1;
+    const data = kept.filter((pr) => pr.stage === stage).sort((a, b) => (Date.parse(a.since) - Date.parse(b.since)) * oldestFirst);
+    return { stage, title: STAGE_TITLE[stage], data };
+  }).filter((group) => group.data.length > 0);
+}
+
+/** Adds the next page. A pull request that changed in between can be on both. */
+export function addPage(board: Board, page: Board): Board {
+  const pulls = new Map([...board.pulls, ...page.pulls].map((pr) => [pr.number, pr]));
+  return { ...board, pulls: [...pulls.values()], next: page.next };
+}
+
+export function sizeOf({ additions, deletions, files }: Pick<BoardPull, "additions" | "deletions" | "files">): string {
+  return `+${additions} −${deletions} in ${files} ${files === 1 ? "file" : "files"}`;
+}
+
+/** Reads "owner/name" or a GitHub address. Null when it is neither. */
+export function parseProject(text: string): ProjectRef | null {
+  const match = /^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/)?([a-z\d][a-z\d-]{0,38})\/([\w.-]{1,100})(?:[/?#].*)?$/i.exec(text.trim());
+  if (!match) return null;
+  const repo = match[2].replace(/\.git$/, "");
+  return /^\.*$/.test(repo) ? null : { owner: match[1], repo };
+}
+
+export const countOf = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;

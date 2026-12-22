@@ -14,7 +14,7 @@ const tabIcon = (name: IconName) =>
     return <Icon name={name} size={22} color={color as string} />;
   };
 
-const ICONS = { author: tabIcon("git-pull-request"), reviewer: tabIcon("eye"), settings: tabIcon("gear") };
+const ICONS = { author: tabIcon("git-pull-request"), reviewer: tabIcon("eye"), projects: tabIcon("repo"), settings: tabIcon("gear") };
 
 // Both lists live here, so the tabs can count them, and signing out forgets them.
 export default function TabsLayout() {
@@ -46,6 +46,7 @@ export default function TabsLayout() {
       >
         <Tabs.Screen name="index" options={listTab("author", "My PRs")} />
         <Tabs.Screen name="review" options={listTab("reviewer", "To review")} />
+        <Tabs.Screen name="projects" options={{ title: "Projects", tabBarIcon: ICONS.projects }} />
         <Tabs.Screen name="settings" options={{ title: "Settings", tabBarIcon: ICONS.settings }} />
       </Tabs>
     </InboxContext>

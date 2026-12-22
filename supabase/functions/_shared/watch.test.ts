@@ -11,7 +11,7 @@ const NOW = Date.parse("2026-12-23T12:00:00Z");
 const calm: PrFacts = { headSha: "a", needsReply: false, approved: false, conflict: false, mergeablePending: false, checks: ["passed"] };
 const row = (n: number, facts: Partial<PrFacts> | null = {}, more: Partial<PrRow> = {}): PrRow => ({
   id: `id${n}`, owner: "up", repo: "app", number: n, title: `Title ${n}`, url: "u", role: "author", author: null,
-  updatedAt: "2026-12-23T11:00:00Z", facts: facts && { ...calm, ...facts }, factsUpdatedAt: null, checkedAt: null, ...more,
+  updatedAt: "2026-12-23T11:00:00Z", facts: facts && { ...calm, ...facts }, factsUpdatedAt: null, checkedAt: null, visitedAt: null, ...more,
 });
 const kinds = (before: PrRow[], after: PrRow[], known = true) => prNotices(before, after, known, NOW).map((n) => n.data.kind);
 

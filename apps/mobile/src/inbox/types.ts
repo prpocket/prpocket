@@ -168,6 +168,66 @@ export interface PrDetail extends PrSummary {
   oneCommit?: OneCommit;
 }
 
+export interface ProjectRef {
+  owner: string;
+  repo: string;
+}
+
+/** A project the user added. The counts are missing when GitHub could not say. */
+export interface ProjectView extends ProjectRef {
+  openPulls?: number;
+  openIssues?: number;
+}
+
+/** Who a pull request waits for. */
+export type Stage = "merge" | "review" | "author" | "draft";
+
+export interface Label {
+  name: string;
+  color: string;
+}
+
+export interface BoardPull {
+  number: number;
+  title: string;
+  url: string;
+  author: string;
+  isBot: boolean;
+  firstTime: boolean;
+  stage: Stage;
+  why: string;
+  /** Since when it waits. */
+  since: string;
+  updatedAt: string;
+  additions: number;
+  deletions: number;
+  files: number;
+  comments: number;
+  labels: Label[];
+}
+
+export interface BoardIssue {
+  number: number;
+  title: string;
+  url: string;
+  author: string;
+  createdAt: string;
+  comments: number;
+  assigned: boolean;
+  labels: Label[];
+}
+
+/** What is open in a project. */
+export interface Board extends ProjectRef {
+  url: string;
+  totalPulls: number;
+  totalIssues: number;
+  pulls: BoardPull[];
+  /** The newest ones, on the first page only. */
+  issues: BoardIssue[];
+  next?: string;
+}
+
 export interface PrPage {
   items: PrSummary[];
   nextCursor?: string;
@@ -204,6 +264,12 @@ export interface PrSource {
   /** Posts a review on GitHub as the user. Refused when the PR moved past `headSha`. */
   submitReview(prId: string, event: ReviewEvent, body: string, headSha: string): Promise<{ url: string }>;
   getCheckup(prId: string): Promise<{ items: CheckupItem[] }>;
+  listProjects(): Promise<{ items: ProjectView[]; suggestions: ProjectRef[] }>;
+  addProject(project: ProjectRef): Promise<ProjectView>;
+  removeProject(project: ProjectRef): Promise<void>;
+  getBoard(project: ProjectRef, after?: string): Promise<Board>;
+  /** Makes one of an added project's pull requests readable, and answers the id to read it by. */
+  openPull(project: ProjectRef, number: number): Promise<{ id: string }>;
   me(): Promise<Me>;
   /** Removes everything PRPocket stores about the user, and their account. */
   deleteAccount(): Promise<void>;

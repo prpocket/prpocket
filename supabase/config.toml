@@ -11,6 +11,8 @@ verify_jwt = false
 verify_jwt = false
 [functions.prs]
 verify_jwt = false
+[functions.projects]
+verify_jwt = false
 [functions.runs]
 verify_jwt = false
 # Called by the database's timer, which proves itself with its own key.

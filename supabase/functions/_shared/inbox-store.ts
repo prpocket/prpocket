@@ -21,6 +21,7 @@ const toRow = (r: Record<string, any>): PrRow => ({
   facts: r.facts,
   factsUpdatedAt: r.facts_updated_at,
   checkedAt: r.checked_at,
+  visitedAt: r.visited_at,
 });
 
 const SYNCED = { author: "synced_at", reviewer: "reviews_synced_at" } as const;
@@ -54,7 +55,7 @@ export function inboxStore(db: ReturnType<typeof admin>): InboxStore {
       return (must(await rows().select().eq("user_id", userId)) ?? []).map(toRow);
     },
     async pageRows(userId, role, after, limit) {
-      let query = rows().select().eq("user_id", userId).eq("role", role);
+      let query = rows().select().eq("user_id", userId).eq("role", role).is("visited_at", null);
       if (after) {
         // Both values were checked by the caller.
         const at = `"${after.updatedAt}"`;
@@ -73,7 +74,7 @@ export function inboxStore(db: ReturnType<typeof admin>): InboxStore {
         await rows().upsert(
           pulls.map((p) => ({
             user_id: userId, owner: p.owner, repo: p.repo, number: p.number,
-            title: p.title, url: p.url, updated_at: p.updatedAt, role, author: p.author ?? null,
+            title: p.title, url: p.url, updated_at: p.updatedAt, role, author: p.author ?? null, visited_at: null,
           })),
           { onConflict: "user_id,owner,repo,number" },
         ),

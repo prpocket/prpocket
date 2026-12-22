@@ -1,0 +1,267 @@
+import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useRef, useState } from "react";
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from "react-native";
+
+import { useAuth } from "../../../auth/AuthProvider";
+import { Button } from "../../../Button";
+import { addPage, countOf, FILTERS, groupPulls, type PullFilter, sizeOf, usefulFilters } from "../../../inbox/board";
+import { BoardRow } from "../../../inbox/BoardRow";
+import { ApiError } from "../../../inbox/http";
+import { timeAgo } from "../../../inbox/logic";
+import { prSource } from "../../../inbox/source";
+import type { Board, BoardIssue, BoardPull } from "../../../inbox/types";
+import { useTheme } from "../../../theme";
+import { Icon, openLink, SectionTitle, text, TextButton } from "../../../ui";
+
+type Row = { kind: "pull"; pull: BoardPull } | { kind: "issue"; issue: BoardIssue };
+
+/** Everything open in one project, by whose turn it is. */
+export default function ProjectScreen() {
+  const theme = useTheme();
+  const { signOut } = useAuth();
+  const { owner, repo } = useLocalSearchParams<{ owner: string; repo: string }>();
+  const [board, setBoard] = useState<Board | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [busy, setBusy] = useState<"refresh" | "more" | "remove" | null>(null);
+  const [opening, setOpening] = useState<number | null>(null);
+  const [tab, setTab] = useState<"pulls" | "issues">("pulls");
+  const [chosen, setChosen] = useState<PullFilter | null>(null);
+  // Only the newest load may change the board, so an old next page never lands on a fresh one.
+  const turn = useRef(0);
+  const paged = useRef(false);
+
+  const messageOf = useCallback(
+    (e: unknown) => {
+      if (e instanceof ApiError && e.code === "unauthenticated") void signOut();
+      return e instanceof Error ? e.message : "Something went wrong.";
+    },
+    [signOut],
+  );
+  const load = useCallback(async () => {
+    const mine = ++turn.current;
+    try {
+      const next = await prSource.getBoard({ owner, repo });
+      if (mine !== turn.current) return;
+      setBoard(next);
+      setNow(Date.now());
+      setError(null);
+    } catch (e) {
+      if (mine === turn.current) setError(messageOf(e));
+    }
+  }, [owner, repo, messageOf]);
+  // Also on the way back from a pull request, which may have changed there. Not once more pages are open: that would lose the user's place.
+  useFocusEffect(
+    useCallback(() => {
+      if (!paged.current) void load();
+    }, [load]),
+  );
+
+  const refresh = async () => {
+    paged.current = false;
+    setBusy("refresh");
+    await load();
+    setBusy(null);
+  };
+  const more = async () => {
+    if (!board?.next) return;
+    const mine = turn.current;
+    setBusy("more");
+    try {
+      const page = await prSource.getBoard({ owner, repo }, board.next);
+      if (mine === turn.current) {
+        paged.current = true;
+        setBoard(addPage(board, page));
+      }
+      setError(null);
+    } catch (e) {
+      setError(messageOf(e));
+    }
+    setBusy(null);
+  };
+  const openPull = async (number: number) => {
+    setOpening(number);
+    try {
+      const { id } = await prSource.openPull({ owner, repo }, number);
+      router.push({ pathname: "/pr/[id]", params: { id } });
+    } catch (e) {
+      Alert.alert("Could not open it", messageOf(e));
+    }
+    setOpening(null);
+  };
+  const remove = async () => {
+    setBusy("remove");
+    try {
+      await prSource.removeProject({ owner, repo });
+      router.back();
+    } catch (e) {
+      Alert.alert("Could not remove it", messageOf(e));
+      setBusy(null);
+    }
+  };
+  const confirmRemove = () =>
+    Alert.alert(`Remove ${repo} from your projects?`, "Nothing on GitHub changes. You can add it again.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Remove", style: "destructive", onPress: () => void remove() },
+    ]);
+
+  const filters = usefulFilters(board?.pulls ?? []);
+  const filter = chosen && filters.includes(chosen) ? chosen : null;
+  const sections: { title: string; data: Row[] }[] =
+    tab === "pulls"
+      ? groupPulls(board?.pulls ?? [], filter).map(({ title, data }) => ({ title, data: data.map((pull) => ({ kind: "pull", pull })) }))
+      : [
+          { title: "No answer yet", data: (board?.issues ?? []).filter((i) => i.comments === 0) },
+          { title: "Being discussed", data: (board?.issues ?? []).filter((i) => i.comments > 0) },
+        ]
+          .filter(({ data }) => data.length > 0)
+          .map(({ title, data }) => ({ title, data: data.map((issue) => ({ kind: "issue", issue })) }));
+
+  const tabButton = (key: typeof tab, label: string) => (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected: tab === key }}
+      onPress={() => setTab(key)}
+      style={[styles.tab, tab === key && { backgroundColor: theme.card }]}
+    >
+      <Text style={[text.small, { fontWeight: "600", color: tab === key ? theme.text : theme.muted }]}>{label}</Text>
+    </Pressable>
+  );
+
+  return (
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <Stack.Screen
+        options={{
+          title: repo,
+          headerRight: () => (
+            <Pressable accessibilityRole="link" accessibilityLabel="Open the project on GitHub" hitSlop={12} onPress={() => openLink(`https://github.com/${owner}/${repo}`)} style={styles.headerIcon}>
+              <Icon name="mark-github" size={22} color={theme.accent} />
+            </Pressable>
+          ),
+        }}
+      />
+      {!board ? (
+        <View style={styles.center}>
+          {error ? (
+            <>
+              <Text accessibilityRole="alert" style={[text.body, styles.middle, { color: theme.danger }]}>
+                {error}
+              </Text>
+              <Button label="Try again" onPress={() => void load()} />
+              <TextButton icon="trash" color={theme.danger} label="Remove from my projects" onPress={confirmRemove} />
+            </>
+          ) : (
+            <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading the project" />
+          )}
+        </View>
+      ) : (
+        <SectionList
+          sections={sections}
+          stickySectionHeadersEnabled={false}
+          contentContainerStyle={styles.list}
+          refreshControl={<RefreshControl refreshing={busy === "refresh"} onRefresh={() => void refresh()} tintColor={theme.accent} />}
+          keyExtractor={(row) => (row.kind === "pull" ? `p${row.pull.number}` : `i${row.issue.number}`)}
+          renderSectionHeader={({ section }) => <SectionTitle count={section.data.length}>{section.title}</SectionTitle>}
+          renderItem={({ item }) =>
+            item.kind === "pull" ? (
+              <BoardRow
+                {...item.pull}
+                when={timeAgo(item.pull.since, now)}
+                hint="Opens the pull request"
+                busy={opening === item.pull.number}
+                facts={[
+                  { icon: "info", text: item.pull.why },
+                  { icon: "file-diff", text: sizeOf(item.pull) },
+                  ...(item.pull.firstTime ? [{ icon: "star" as const, text: "First contribution", strong: true }] : []),
+                ]}
+                onPress={() => opening === null && void openPull(item.pull.number)}
+              />
+            ) : (
+              <BoardRow
+                {...item.issue}
+                when={timeAgo(item.issue.createdAt, now)}
+                hint="Opens the issue on GitHub"
+                facts={[
+                  { icon: "comment", text: countOf(item.issue.comments, "comment") },
+                  { icon: "person", text: item.issue.assigned ? "Assigned" : "Nobody assigned" },
+                ]}
+                onPress={() => openLink(item.issue.url)}
+              />
+            )
+          }
+          ListHeaderComponent={
+            <View style={styles.header}>
+              <View accessibilityRole="tablist" style={[styles.tabs, { backgroundColor: theme.raised }]}>
+                {tabButton("pulls", `Pull requests ${board.totalPulls}`)}
+                {tabButton("issues", `Issues ${board.totalIssues}`)}
+              </View>
+              {tab === "pulls" && filters.length > 0 && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+                  {filters.map((each) => {
+                    const on = each === filter;
+                    return (
+                      <Pressable key={each} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setChosen(on ? null : each)} style={styles.target}>
+                        <View style={[styles.chip, { borderColor: on ? theme.accent : theme.border, backgroundColor: on ? theme.accentSoft : theme.card }]}>
+                          <Text style={[styles.chipText, { color: on ? theme.accent : theme.muted }]}>{FILTERS[each].label}</Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )}
+              {error && (
+                <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
+                  {error}
+                </Text>
+              )}
+            </View>
+          }
+          ListEmptyComponent={
+            <Text style={[text.body, styles.middle, styles.none, { color: theme.muted }]}>{tab === "pulls" ? "No open pull requests." : "No open issues."}</Text>
+          }
+          ListFooterComponent={
+            <View style={styles.footer}>
+              {tab === "pulls" && board.next && (
+                <>
+                  <Text style={[text.small, styles.middle, { color: theme.muted }]}>
+                    Showing the {board.pulls.length} most recently updated of {board.totalPulls}.
+                  </Text>
+                  <Button kind="quiet" label="Load more" busy={busy === "more"} disabled={busy !== null} onPress={() => void more()} />
+                </>
+              )}
+              {tab === "issues" && board.totalIssues > board.issues.length && (
+                <>
+                  <Text style={[text.small, styles.middle, { color: theme.muted }]}>
+                    Showing the {board.issues.length} newest of {board.totalIssues}.
+                  </Text>
+                  <Button kind="quiet" icon="mark-github" label="All issues on GitHub" onPress={() => openLink(`https://github.com/${owner}/${repo}/issues`)} />
+                </>
+              )}
+              <View style={styles.remove}>
+                <TextButton icon="trash" color={theme.danger} label={busy === "remove" ? "Removing…" : "Remove from my projects"} disabled={busy !== null} onPress={confirmRemove} />
+              </View>
+            </View>
+          }
+        />
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  headerIcon: { paddingHorizontal: 8 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 18, padding: 24 },
+  middle: { textAlign: "center" },
+  none: { paddingVertical: 40 },
+  list: { flexGrow: 1, padding: 14, gap: 10, paddingBottom: 28 },
+  header: { gap: 8 },
+  tabs: { flexDirection: "row", borderRadius: 14, padding: 4 },
+  tab: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: "center", justifyContent: "center" },
+  chips: { gap: 6 },
+  target: { minHeight: 44, justifyContent: "center" },
+  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 5 },
+  chipText: { fontSize: 13, fontWeight: "600" },
+  footer: { gap: 10, paddingTop: 10 },
+  remove: { alignItems: "center", paddingTop: 14 },
+});

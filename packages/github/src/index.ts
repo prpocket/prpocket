@@ -6,6 +6,7 @@ import type {
 } from "../../agents/src/index.ts";
 import type { ForkInspector } from "../../agents/src/setup.ts";
 import type { JobStep } from "../../agents/src/stages.ts";
+import { type Board, BOARD_QUERY, countsQuery, type ProjectCounts, toBoard, toCounts } from "./board.ts";
 import { type Conversation, CONVERSATIONS_QUERY, toConversation } from "./conversations.ts";
 import { errorsIn, logBeforeError } from "./failures.ts";
 import { type BranchCommit, type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
@@ -640,6 +641,34 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     return { conversations, complete: false };
   }
 
+  /** What is open in a project. Null when there is no such project, or the user can't see it. */
+  async getBoard(owner: string, repo: string, after: string | null = null): Promise<Board | null> {
+    const { json, headers } = await this.send("POST", "/graphql", { query: BOARD_QUERY, variables: { owner, repo, after, first: after === null } }, true);
+    const { data, errors } = (json ?? {}) as { data?: { repository?: Record<string, unknown> | null } | null; errors?: GraphQLError[] };
+    if (data?.repository) return toBoard(data.repository);
+    if (errors?.some((e) => e.type === "NOT_FOUND")) return null;
+    throw graphQLFailure(errors, headers);
+  }
+
+  /** Open pull requests and issues of several projects. Those GitHub can't show are left out. */
+  async countOpen(projects: readonly { owner: string; repo: string }[]): Promise<ProjectCounts[]> {
+    if (projects.length === 0) return [];
+    const variables = Object.fromEntries(projects.flatMap((p, i) => [[`o${i}`, p.owner], [`r${i}`, p.repo]]));
+    const { json, headers } = await this.send("POST", "/graphql", { query: countsQuery(projects.length), variables }, true);
+    const { data, errors } = (json ?? {}) as { data?: Record<string, Record<string, unknown> | null> | null; errors?: GraphQLError[] };
+    if (!data) throw graphQLFailure(errors, headers);
+    return Object.values(data).filter((r) => r !== null).map(toCounts);
+  }
+
+  /** Someone's own public projects, most recently pushed first. Forks and archived ones are left out. */
+  async listOwnProjects(login: string): Promise<{ owner: string; repo: string }[]> {
+    const data = await this.request("GET", `/users/${seg(login)}/repos?type=owner&sort=pushed&per_page=50`);
+    if (!Array.isArray(data)) throw new GitHubError("unexpected response: not a list", 0);
+    return data
+      .filter((r: { fork?: unknown; archived?: unknown; private?: unknown }) => r.fork === false && r.archived === false && r.private === false)
+      .map((r) => ({ owner: str(obj(r, "owner"), "login"), repo: str(r, "name") }));
+  }
+
   /** Every file a pull request changes, as far as `maxPages` pages of 100 go. */
   async listFiles(pr: PrRef, maxPages = 3): Promise<Comparison> {
     const files: ChangedFile[] = [];
@@ -785,14 +814,9 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   /** A GraphQL read. GitHub reports most of its failures with status 200. */
   private async query(query: string, variables: Record<string, unknown>): Promise<unknown> {
     const { json, headers } = await this.send("POST", "/graphql", { query, variables }, true);
-    const { data, errors } = (json ?? {}) as { data?: unknown; errors?: { type?: unknown; message?: unknown }[] };
+    const { data, errors } = (json ?? {}) as { data?: unknown; errors?: GraphQLError[] };
     if (data && !errors?.length) return data;
-    const limited = errors?.some((e) => e.type === "RATE_LIMITED" || /rate limit/i.test(String(e.message)));
-    throw new GitHubError(
-      `GitHub GraphQL failed: ${limited ? "rate limit reached" : String(errors?.[0]?.message ?? "no details").slice(0, 300)}`,
-      0,
-      limited ? { retryAfter: secondsToWait(headers) } : undefined,
-    );
+    throw graphQLFailure(errors, headers);
   }
 
   private async request(method: string, path: string, body?: unknown): Promise<unknown> {
@@ -850,6 +874,20 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     }
     return { json, text, headers: response.headers };
   }
+}
+
+interface GraphQLError {
+  type?: unknown;
+  message?: unknown;
+}
+
+function graphQLFailure(errors: GraphQLError[] | undefined, headers: Headers): GitHubError {
+  const limited = errors?.some((e) => e.type === "RATE_LIMITED" || /rate limit/i.test(String(e.message)));
+  return new GitHubError(
+    `GitHub GraphQL failed: ${limited ? "rate limit reached" : String(errors?.[0]?.message ?? "no details").slice(0, 300)}`,
+    0,
+    limited ? { retryAfter: secondsToWait(headers) } : undefined,
+  );
 }
 
 /** Pages can overlap when a PR changes while they are read. The last one found wins. */
