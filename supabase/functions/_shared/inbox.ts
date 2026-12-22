@@ -9,7 +9,7 @@ import {
   type PullComment,
   type PullDetail,
 } from "../../../packages/github/src/index.ts";
-import { badgesFor, isApproved, needsReply, type Badge, type PrFacts } from "./badges.ts";
+import { badgesFor, botReview, isApproved, needsReply, type Badge, type PrFacts } from "./badges.ts";
 import { ApiError } from "./errors.ts";
 
 export interface PrRow {
@@ -116,8 +116,9 @@ const summary = (row: PrRow, now: number): PrSummary => ({
   updatedAt: new Date(row.updatedAt).toISOString(),
 });
 
+// Facts from before bot reviews were tracked are read again.
 const changed = (row: PrRow): boolean =>
-  !row.facts || !row.factsUpdatedAt || Date.parse(row.factsUpdatedAt) !== Date.parse(row.updatedAt);
+  !row.facts || row.facts.botReview === undefined || !row.factsUpdatedAt || Date.parse(row.factsUpdatedAt) !== Date.parse(row.updatedAt);
 
 /** Checks and conflicts can change without touching the PR's `updatedAt`. */
 function unsettled(row: PrRow, now: number): boolean {
@@ -147,6 +148,7 @@ async function readAll(github: InboxGitHub, row: PrRow, pull: PullDetail, login:
     headSha: pull.headSha,
     needsReply: needsReply(login, comments, commits),
     approved: isApproved(login, reviews),
+    botReview: botReview(login, comments, reviews, commits),
     ...conflictFacts(pull, row.facts),
     checks: checks.map((c) => c.state),
   };
