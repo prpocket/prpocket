@@ -133,3 +133,23 @@ test("an unexpected response shape fails clearly", async () => {
   await assert.rejects(() => client.getDefaultBranch("me", "app"), /default_branch is missing/);
   await assert.rejects(() => client.getBranchSha(head), /object is missing/);
 });
+
+test("fork files are decoded as UTF-8, and a missing one is null", async () => {
+  const content = Buffer.from("name: fix — ok\n").toString("base64").replace(/(.{8})/g, "$1\n");
+  const { calls, client } = fake((c) => (c.url.endsWith("/nope") ? { status: 404 } : { json: { content } }));
+  assert.equal(await client.getFile("me", "app", ".github/workflows/x.yml"), "name: fix — ok\n");
+  assert.equal(calls[0].url, "https://api.github.com/repos/me/app/contents/.github/workflows/x.yml");
+  assert.equal(await client.getFile("me", "app", "nope"), null);
+});
+
+test("workflow state and secret names are read; no permission means null", async () => {
+  const ok = fake((c) =>
+    c.url.includes("/secrets") ? { json: { secrets: [{ name: "A" }] } } : { json: { state: "active" } },
+  );
+  assert.equal(await ok.client.getWorkflowState("me", "app", "x.yml"), "active");
+  assert.deepEqual(await ok.client.listSecretNames("me", "app"), ["A"]);
+  const denied = fake(() => ({ status: 403, json: { message: "Resource not accessible" } }));
+  assert.equal(await denied.client.listSecretNames("me", "app"), null);
+  const limited = fake(() => ({ status: 403, json: {}, headers: { "x-ratelimit-remaining": "0" } }));
+  await assert.rejects(() => limited.client.listSecretNames("me", "app"), /rate limit/);
+});

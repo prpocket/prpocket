@@ -4,6 +4,7 @@ import type {
   PrRef,
   WorkflowRun,
 } from "../../agents/src/index.ts";
+import type { ForkInspector } from "../../agents/src/setup.ts";
 
 export class GitHubError extends Error {
   readonly status: number;
@@ -27,7 +28,7 @@ const refPath = (branch: string): string => branch.split("/").map(seg).join("/")
 const repoPath = (owner: string, repo: string): string => `/repos/${seg(owner)}/${seg(repo)}`;
 
 /** The GitHub calls PRPocket's adapters need, over plain REST. */
-export class GitHubRest implements GitHubClient {
+export class GitHubRest implements GitHubClient, ForkInspector {
   private readonly token: string;
   private readonly doFetch: typeof fetch;
   private readonly baseUrl: string;
@@ -98,6 +99,38 @@ export class GitHubRest implements GitHubClient {
       conclusion: typeof match.conclusion === "string" ? match.conclusion : null,
       url: typeof match.html_url === "string" ? match.html_url : "",
     };
+  }
+
+  async getFile(owner: string, repo: string, path: string): Promise<string | null> {
+    const data = await this.orNull(`${repoPath(owner, repo)}/contents/${refPath(path)}`, [404]);
+    if (data === null) return null;
+    const bytes = Uint8Array.from(atob(str(data, "content").replace(/\s/g, "")), (c) => c.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  }
+
+  async getWorkflowState(owner: string, repo: string, workflow: string): Promise<string | null> {
+    const data = await this.orNull(`${repoPath(owner, repo)}/actions/workflows/${seg(workflow)}`, [404]);
+    return data === null ? null : str(data, "state");
+  }
+
+  async listSecretNames(owner: string, repo: string): Promise<string[] | null> {
+    const data = await this.orNull(`${repoPath(owner, repo)}/actions/secrets?per_page=100`, [403, 404]);
+    if (data === null) return null;
+    const secrets = (data as { secrets?: unknown }).secrets;
+    if (!Array.isArray(secrets)) throw new GitHubError("unexpected response: no secrets list", 0);
+    return secrets.map((s) => str(s, "name"));
+  }
+
+  /** A GET that answers null for the given statuses. Rate limits still throw. */
+  private async orNull(path: string, statuses: number[]): Promise<unknown> {
+    try {
+      return await this.request("GET", path);
+    } catch (error) {
+      if (error instanceof GitHubError && statuses.includes(error.status) && !/rate limit/i.test(error.message)) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   private async request(method: string, path: string, body?: unknown): Promise<unknown> {

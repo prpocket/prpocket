@@ -15,7 +15,7 @@ Decisions made with the user:
 ## Recommended stack
 - **App:** React Native + Expo (TypeScript). One codebase for both stores, EAS Build for iOS without owning a Mac, expo-notifications for push.
 - **Backend:** Supabase (Postgres, auth, edge functions, row-level security). Webhook receiver for GitHub, job queue, push sender.
-- **GitHub:** a **GitHub App** (not personal tokens) with webhooks. Least-privilege permissions: PRs, issues, contents (read), checks (read), comments (write).
+- **GitHub:** a **GitHub App** (not personal tokens) with webhooks. Permissions: pull requests and issues (read and write, for comments), contents (read and write, to move the PR branch on confirm), actions (read and write, to start the workflow), checks (read), secrets (read, names only, for the setup check). Request nothing else.
 - **LLM for review features:** Anthropic API, **user brings their own key** (BYOK, stored encrypted server-side). Anthropic restricts subscription OAuth to its own apps, so don't depend on a user's Claude login. Verify the terms at code.claude.com/docs/en/legal-and-compliance before building.
 - **Agent dispatch:** an `AgentAdapter` interface (`dispatch(task)`, `status(run)`, optional `confirm(run)`). `ClaudeWorkflowAdapter` (default) starts `prpocket-fix.yml` in the contributor's fork, so the upstream project needs no setup. Claude commits to a staging branch, and the PR moves only when the user confirms. `ClaudeCommentAdapter` posts an `@claude ...` comment where the repo already has claude-code-action; the agent then pushes straight to the PR. The app checks the setup and helps when something is missing.
 
@@ -51,7 +51,7 @@ Still unproven: a project where the user is an outside contributor (their own pu
 
 **Phase 2, dispatch Claude + the differentiators (weeks 4-6):**
 - "Fix with Claude" on a comment, a CI failure, or a conflict. The app starts the workflow in the fork, shows the staged change, and moves the PR only when the user taps Confirm.
-- **Fork setup guide:** walk the contributor through adding the workflow file, installing the Claude app on that fork only, and saving a token.
+- **Fork setup guide:** walk the contributor through adding the workflow file, installing the Claude app on that fork only, and saving a token. `checkForkSetup` reports what is missing; it cannot see whether the Claude app is installed, so the guide must say so.
 - **Comment-to-checklist:** the LLM turns a review thread into actionable items. Items are ticked off when a later commit addresses them.
 - **Agent-work review:** when a staged commit arrives, the LLM compares its diff against each requested change. It reports addressed, partial, or missed before the user confirms.
 - **Etiquette guard:** fetch CONTRIBUTING.md, the PR template and recent merged-PR commit style. Flag violations in the PR or the agent's commit (title format, missing tests, wrong base branch).
