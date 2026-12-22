@@ -38,6 +38,8 @@ export interface RunView {
   replaces?: string;
   /** The commit Claude read, when it was someone else's PR. Nothing can be changed there. */
   readSha?: string;
+  /** Set when an issue is being solved: owner/repo#number. `prId` is then the issue's id. */
+  issue?: string;
   instruction: string;
   stagedSha?: string;
   reason?: string;
@@ -217,6 +219,48 @@ export interface BoardIssue {
   labels: Label[];
 }
 
+export interface IssueComment {
+  author: string;
+  isBot: boolean;
+  body: string;
+  at: string;
+  url: string;
+}
+
+/** An issue, and how far the user is with solving it. */
+export interface IssueView extends ProjectRef {
+  id: string;
+  number: number;
+  title: string;
+  url: string;
+  open: boolean;
+  body: string;
+  author: string;
+  createdAt: string;
+  labels: Label[];
+  assignees: string[];
+  /** Open pull requests that solve it. */
+  pulls: { number: number; url: string; author: string }[];
+  /** The newest ones, oldest first. */
+  comments: IssueComment[];
+  totalComments: number;
+  setup: SetupReport;
+  /** Where Claude works. Missing when the user has no fork yet. */
+  home?: ProjectRef;
+  branch?: string;
+  /** GitHub's page for opening the pull request, once something was pushed. */
+  openUrl?: string;
+  latestRun?: RunView;
+  latestQuestion?: RunView;
+}
+
+/** An issue the user started on. */
+export interface StartedIssue extends ProjectRef {
+  id: string;
+  number: number;
+  title: string;
+}
+
 /** What is open in a project. */
 export interface Board extends ProjectRef {
   url: string;
@@ -240,6 +284,8 @@ export interface StartOptions {
   mode?: RunMode;
   /** Id of the run this one replies to. */
   follows?: string;
+  /** The id is an issue's, not a pull request's. */
+  onIssue?: boolean;
 }
 
 export interface PrSource {
@@ -250,7 +296,7 @@ export interface PrSource {
   /** `requestKey` is reused on a retry, so Claude is never started twice. */
   startRun(prId: string, instruction: string, requestKey: string, options?: StartOptions): Promise<RunView>;
   /** Opens a PR in the user's fork that adds the workflow Claude runs in. */
-  openSetup(prId: string): Promise<{ url: string; check: string | null }>;
+  openSetup(prId: string, onIssue?: boolean): Promise<{ url: string; check: string | null }>;
   /** Merges the original project's latest code into the PR's branch. False when it was already there. */
   updateBranch(prId: string): Promise<{ updated: boolean }>;
   getRun(id: string): Promise<RunView>;
@@ -264,12 +310,17 @@ export interface PrSource {
   /** Posts a review on GitHub as the user. Refused when the PR moved past `headSha`. */
   submitReview(prId: string, event: ReviewEvent, body: string, headSha: string): Promise<{ url: string }>;
   getCheckup(prId: string): Promise<{ items: CheckupItem[] }>;
-  listProjects(): Promise<{ items: ProjectView[]; suggestions: ProjectRef[] }>;
+  /** `issues` is missing from an older backend. */
+  listProjects(): Promise<{ items: ProjectView[]; suggestions: ProjectRef[]; issues?: StartedIssue[] }>;
   addProject(project: ProjectRef): Promise<ProjectView>;
   removeProject(project: ProjectRef): Promise<void>;
   getBoard(project: ProjectRef, after?: string): Promise<Board>;
   /** Makes one of an added project's pull requests readable, and answers the id to read it by. */
   openPull(project: ProjectRef, number: number): Promise<{ id: string }>;
+  openIssue(project: ProjectRef, number: number): Promise<{ id: string }>;
+  getIssue(id: string): Promise<IssueView>;
+  /** Takes it off the user's list. Its branch is deleted only when nothing was pushed to it. */
+  forgetIssue(id: string): Promise<void>;
   me(): Promise<Me>;
   /** Removes everything PRPocket stores about the user, and their account. */
   deleteAccount(): Promise<void>;

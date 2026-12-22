@@ -1,0 +1,210 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { WORKFLOW_VERSION } from "../../../packages/agents/src/workflow.ts";
+import { GitHubError } from "../../../packages/github/src/index.ts";
+import { ApiError } from "./errors.ts";
+import { branchNameFor, forgetIssue, getIssue, type IssueBranch, type IssueDeps, type IssueRow, issueRoute, openIssue } from "./issues.ts";
+import { ACTIVE, confirmRun, getDiff, getRun, startIssueRun, startRun, type RunDeps, type RunRow, type RunStore } from "./runs.ts";
+
+const ISSUE = "44444444-4444-4444-8444-444444444444";
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const me = { id: "u", login: "me" };
+const code = (c: string) => (e: unknown) => e instanceof ApiError && e.code === c;
+const NAME = "issue-12-dark-mode";
+
+function world() {
+  const rows: RunRow[] = [];
+  const issue: IssueRow = { id: ISSUE, owner: "up", repo: "app", number: 12, title: "Dark mode", url: "u", branch: null };
+  const state = {
+    // "up:" is the project, "me:" the fork.
+    branches: { "up:dev": "d1", "me:main": "m1" } as Record<string, string>,
+    fork: { owner: "me", repo: "app" } as null | { owner: string; repo: string },
+    outdated: false,
+    createFails: null as Error | null,
+    startFails: null as Error | null,
+    inputs: [] as Record<string, string>[],
+    finished: false,
+    template: false,
+    isPrivate: false,
+    removed: false,
+    next: 1,
+  };
+  const at = (h: { owner: string; branch: string }) => `${h.owner}:${h.branch}`;
+  const store: RunStore = {
+    async create(_u, run) {
+      if (rows.some((r) => r.requestKey === run.requestKey)) return "duplicate";
+      if (rows.some((r) => r.prId === run.prId && r.mode === run.mode && ACTIVE.includes(r.state))) return "active";
+      rows.push({ ...run, handle: null, state: "queued", stagedSha: null, reason: null, note: null, logUrl: null });
+      return "created";
+    },
+    byRequestKey: async (_u, key) => rows.find((r) => r.requestKey === key) ?? null,
+    get: async (_u, run) => rows.find((r) => r.id === run) ?? null,
+    update: async (_u, run, patch) => void Object.assign(rows.find((r) => r.id === run)!, patch),
+    async move(_u, run, from, to) {
+      const row = rows.find((r) => r.id === run && r.state === from);
+      if (row) row.state = to;
+      return row !== undefined;
+    },
+    latestFor: async (_u, prId, mode) => rows.filter((r) => r.prId === prId && r.mode === mode).at(-1) ?? null,
+    activeFor: async () => [],
+  };
+  const github = {
+    getLogin: async () => "me",
+    findFork: async () => state.fork,
+    getDefaultBranch: async (owner: string) => (owner === "up" ? "dev" : "main"),
+    getBranchSha: async (h: { owner: string; branch: string }) => state.branches[at(h)] ?? null,
+    createBranch: async (h: { owner: string; branch: string }, sha: string) => {
+      if (state.createFails) throw state.createFails;
+      assert.equal(h.owner, "me", "never in the original project");
+      state.branches[at(h)] = sha;
+    },
+    fastForwardBranch: async (h: { owner: string; branch: string }, sha: string) => void (state.branches[at(h)] = sha),
+    deleteBranch: async (h: { owner: string; branch: string }, sha: string) => state.branches[at(h)] === sha && delete state.branches[at(h)],
+    getFile: async () => `${state.outdated ? "" : `# ${WORKFLOW_VERSION}\n`}git switch -c "prpocket/fix-\${{ inputs.request_id }}"\n          persist-credentials: false\n`,
+    getWorkflowState: async () => "active",
+    listSecretNames: async () => ["CLAUDE_CODE_OAUTH_TOKEN"],
+    startWorkflow: async ({ owner, inputs }: { owner: string; inputs: Record<string, string> }) => {
+      assert.equal(owner, "me");
+      if (state.startFails) throw state.startFails;
+      state.inputs.push(inputs);
+    },
+    findWorkflowRun: async () => (state.finished ? { id: 1, status: "completed", conclusion: "success", url: "log" } : null),
+    getRunNote: async () => "SUMMARY: Done",
+    treeOf: async () => null,
+    commitAsUser: async (_h: unknown, base: string, staged: string) => `own:${base}:${staged}`,
+    commitsSince: async () => [{ sha: "c1", tree: "t", parents: ["d1"], message: "m" }],
+    compare: async () => ({ truncated: false, files: [{ path: "a.js", additions: 1, deletions: 0, status: "modified", patch: "+x" }] }),
+    findGuides: async () => ({ guide: null, template: state.template ? { owner: "up", repo: "app", path: "t", url: "u" } : null }),
+    getIssue: async () => ({ ...issue, isPrivate: state.isPrivate, open: true, body: "b", author: "ann", createdAt: "2026-12-01T00:00:00Z", labels: [], assignees: [], pulls: [], comments: [], totalComments: 0, defaultBranch: "dev" }),
+  };
+  const issues = {
+    get: async (user: string, row: string) => (user === "u" && row === ISSUE ? { ...issue } : null),
+    setBranch: async (_u: string, _i: string, branch: IssueBranch) => void (issue.branch = branch),
+    started: async () => [],
+    visit: async () => ISSUE,
+    remove: async () => void (state.removed = true),
+  };
+  const deps: RunDeps = { store, pr: async () => null, anyPr: async () => null, github: async () => github as never, now: () => Date.parse("2026-12-22T10:00:00Z"), newId: () => id(state.next++) };
+  const issueDeps: IssueDeps = { store: issues, runs: store, github: async () => github as never };
+  let keys = 100;
+  const start = (more: object = {}) => startIssueRun(deps, issues, "u", ISSUE, { instruction: "Solve it", requestKey: id(keys++), ...more });
+  const finish = async (run: string, sha = "c1") => {
+    state.branches[`me:prpocket/fix-${run}`] = sha;
+    state.finished = true;
+    const view = await getRun(deps, "u", run);
+    state.finished = false;
+    return view;
+  };
+  return { state, issue, rows, deps, issueDeps, start, finish };
+}
+
+test("an issue is solved on a new branch from the project's latest code, and pushed only when confirmed", async () => {
+  const { state, issue, deps, issueDeps, start, finish } = world();
+  const run = await start();
+  assert.deepEqual([run.issue, run.prId, run.mode], ["up/app#12", ISSUE, "change"]);
+  assert.equal(state.branches[`me:${NAME}`], "d1");
+  assert.deepEqual(issue.branch, { owner: "me", repo: "app", branch: NAME, baseSha: "d1" });
+  assert.deepEqual([state.inputs[0].branch, state.inputs[0].instruction], [NAME, "Solve it"]);
+
+  assert.equal((await finish(run.id)).state, "staged");
+  assert.equal((await getIssue(issueDeps, me, ISSUE)).openUrl, undefined, "nothing was pushed yet");
+  assert.equal((await getDiff(deps, "u", run.id)).files.length, 1);
+  assert.equal((await confirmRun(deps, "u", run.id, { stagedSha: "c1" })).state, "confirmed");
+  assert.equal(state.branches[`me:${NAME}`], "own:d1:c1");
+  const { openUrl, branch } = await getIssue(issueDeps, me, ISSUE);
+  assert.equal(branch, NAME);
+  assert.equal(openUrl, `https://github.com/up/app/compare/dev...me:${NAME}?expand=1&title=Dark+mode&body=Fixes+%2312`);
+  state.template = true;
+  assert.ok(!(await getIssue(issueDeps, me, ISSUE)).openUrl!.includes("body="), "the project's own template is kept");
+});
+
+test("an unused branch follows the project, a used one is left where it is", async () => {
+  const { state, issue, start, finish, deps } = world();
+  state.startFails = new GitHubError("busy", 500);
+  await assert.rejects(start(), code("github_error"));
+  state.startFails = null;
+  state.branches["up:dev"] = "d2";
+  const run = await start();
+  assert.deepEqual([state.branches[`me:${NAME}`], issue.branch!.baseSha], ["d2", "d2"]);
+  await finish(run.id);
+  await confirmRun(deps, "u", run.id, { stagedSha: "c1" });
+  state.branches["up:dev"] = "d3";
+  await start();
+  assert.equal(state.branches[`me:${NAME}`], "own:d2:c1");
+});
+
+test("a question or a refused start never moves a branch that a finished change waits on", async () => {
+  const { state, deps, start, finish } = world();
+  const run = await start();
+  await finish(run.id);
+  state.branches["up:dev"] = "d2";
+  await start({ mode: "ask" });
+  await assert.rejects(start(), code("run_active"));
+  assert.equal(state.branches[`me:${NAME}`], "d1");
+  assert.equal((await confirmRun(deps, "u", run.id, { stagedSha: "c1" })).state, "confirmed");
+});
+
+test("a follow-up continues from the finished change", async () => {
+  const { state, start, finish } = world();
+  const first = await start();
+  await finish(first.id);
+  state.branches["up:dev"] = "d2";
+  const second = await start({ instruction: "Also add a test", follows: first.id });
+  assert.equal(second.replaces, first.id);
+  assert.equal(state.inputs[1].start, `prpocket/fix-${first.id}`);
+  assert.equal(state.branches[`me:${NAME}`], "d1");
+});
+
+test("the user's own branches are left alone, and what is missing is explained", async () => {
+  const { state, issue, start } = world();
+  state.branches[`me:${NAME}`] = "mine";
+  await start();
+  assert.deepEqual([state.branches[`me:${NAME}`], issue.branch!.branch], ["mine", `${NAME}-2`]);
+
+  const stale = world();
+  stale.state.createFails = new GitHubError("Object does not exist", 422);
+  await assert.rejects(stale.start(), (e: unknown) => code("setup_incomplete")(e) && /Sync fork/.test((e as Error).message));
+  assert.equal(stale.issue.branch, null);
+
+  const none = world();
+  none.state.fork = null;
+  await assert.rejects(none.start(), code("setup_incomplete"));
+  assert.deepEqual(none.rows, []);
+});
+
+test("issues belong to their user, private ones are not opened, and runs on a PR never take an issue's id", async () => {
+  const { state, deps, issueDeps, start } = world();
+  await assert.rejects(getIssue(issueDeps, { id: "other", login: "x" }, ISSUE), code("not_found"));
+  await assert.rejects(getIssue(issueDeps, me, "nonsense"), code("not_found"));
+  await assert.rejects(startRun(deps, "u", ISSUE, { instruction: "x", requestKey: id(7) }), code("not_found"));
+  state.isPrivate = true;
+  await assert.rejects(openIssue(issueDeps, me, { owner: "up", repo: "app" }, 12), code("not_found"));
+  state.isPrivate = false;
+  assert.deepEqual(await openIssue(issueDeps, me, { owner: "up", repo: "app" }, 12), { id: ISSUE });
+  await start();
+  await assert.rejects(forgetIssue(issueDeps, me, ISSUE), code("run_active"));
+});
+
+test("forgetting an issue deletes its branch only while nothing was pushed to it", async () => {
+  const { state, rows, issue, issueDeps, start } = world();
+  await start();
+  rows[0].state = "discarded";
+  await forgetIssue(issueDeps, me, ISSUE);
+  assert.deepEqual([state.branches[`me:${NAME}`], state.removed], [undefined, true]);
+  state.branches[`me:${NAME}`] = "work";
+  assert.equal(issue.branch!.baseSha, "d1");
+  await forgetIssue(issueDeps, me, ISSUE);
+  assert.equal(state.branches[`me:${NAME}`], "work");
+});
+
+test("branch names and routes", () => {
+  assert.equal(branchNameFor(7, "  Café: don't crash!  "), "issue-7-cafe-don-t-crash");
+  assert.equal(branchNameFor(7, "देखें"), "issue-7");
+  assert.ok(branchNameFor(7, "x".repeat(200)).length <= 48);
+  const base = "https://x.test/functions/v1/issues";
+  assert.deepEqual(issueRoute("GET", `${base}/a`), { name: "detail", id: "a" });
+  assert.deepEqual(issueRoute("DELETE", `${base}/a`), { name: "forget", id: "a" });
+  assert.deepEqual(issueRoute("POST", `${base}/a/runs`), { name: "startRun", id: "a" });
+  assert.deepEqual(issueRoute("POST", `${base}/a/setup`), { name: "setup", id: "a" });
+  for (const [method, path] of [["GET", ""], ["POST", "/a"], ["GET", "/a/runs"], ["POST", "/a/runs/b"]]) assert.throws(() => issueRoute(method, base + path), code("not_found"));
+});

@@ -55,7 +55,7 @@ export function runNotice(run: RunView, pr: PrRow | null): Notice | null {
     : run.state === "answered" ? "Claude answered your question"
     : run.state === "failed" ? (run.mode === "ask" ? "Claude could not answer" : "Claude made no change")
     : null;
-  return title && { title, body: pr ? nameOf(pr) : "Open the run to read more.", data: { kind: "run", prId: run.prId, runId: run.id } };
+  return title && { title, body: pr ? nameOf(pr) : run.issue ?? "Open the run to read more.", data: { kind: "run", prId: run.prId, runId: run.id } };
 }
 
 export const SIGNED_OUT: Notice = { title: "Sign in to GitHub again", body: "PRPocket can't look at your pull requests until you do.", data: { kind: "signed_out" } };

@@ -1,5 +1,5 @@
 // The real data source, following docs/API.md sections 4 and 5.
-import type { Board, CheckupItem, Me, PrDetail, PrFiles, PrPage, ProjectRef, ProjectView, PrSource, RunDiff, RunView } from "./types.ts";
+import type { Board, CheckupItem, IssueView, Me, PrDetail, PrFiles, PrPage, ProjectRef, ProjectView, PrSource, RunDiff, RunView, StartedIssue } from "./types.ts";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -68,7 +68,7 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
 
   return {
     async listProjects() {
-      const found = (await call("/projects", "GET")) as { items: ProjectView[]; suggestions: ProjectRef[] } | null;
+      const found = (await call("/projects", "GET")) as { items: ProjectView[]; suggestions: ProjectRef[]; issues?: StartedIssue[] } | null;
       if (!Array.isArray(found?.items) || !Array.isArray(found.suggestions)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return found;
     },
@@ -90,10 +90,23 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
       if (typeof opened?.id !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return opened;
     },
-    startRun: (prId, instruction, requestKey, options = {}) =>
-      run(`/prs/${encodeURIComponent(prId)}/runs`, "POST", { instruction, requestKey, ...options }),
-    async openSetup(prId) {
-      const setup = (await call(`/prs/${encodeURIComponent(prId)}/setup`, "POST")) as { url: string; check: string | null } | null;
+    async openIssue(project, number) {
+      const opened = (await call(projectPath(project, `/issues/${number}`), "POST")) as { id: string } | null;
+      if (typeof opened?.id !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return opened;
+    },
+    async getIssue(id) {
+      const issue = (await call(`/issues/${encodeURIComponent(id)}`, "GET")) as IssueView | null;
+      if (!Array.isArray(issue?.comments) || typeof issue.setup?.ready !== "boolean") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return issue;
+    },
+    async forgetIssue(id) {
+      await call(`/issues/${encodeURIComponent(id)}`, "DELETE");
+    },
+    startRun: (prId, instruction, requestKey, { onIssue, ...options } = {}) =>
+      run(`/${onIssue ? "issues" : "prs"}/${encodeURIComponent(prId)}/runs`, "POST", { instruction, requestKey, ...options }),
+    async openSetup(prId, onIssue) {
+      const setup = (await call(`/${onIssue ? "issues" : "prs"}/${encodeURIComponent(prId)}/setup`, "POST")) as { url: string; check: string | null } | null;
       if (typeof setup?.url !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return setup;
     },

@@ -7,7 +7,7 @@ import { Button } from "../../Button";
 import { countOf, parseProject } from "../../inbox/board";
 import { ApiError } from "../../inbox/http";
 import { prSource } from "../../inbox/source";
-import type { ProjectRef, ProjectView } from "../../inbox/types";
+import type { ProjectRef } from "../../inbox/types";
 import { useTheme } from "../../theme";
 import { Avatar, Card, Icon, SectionTitle, text } from "../../ui";
 
@@ -17,7 +17,7 @@ const nameOf = (p: ProjectRef) => `${p.owner}/${p.repo}`;
 export default function ProjectsScreen() {
   const theme = useTheme();
   const { signOut } = useAuth();
-  const [found, setFound] = useState<{ items: ProjectView[]; suggestions: ProjectRef[] } | null>(null);
+  const [found, setFound] = useState<Awaited<ReturnType<typeof prSource.listProjects>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [name, setName] = useState("");
@@ -115,6 +115,31 @@ export default function ProjectsScreen() {
           <Icon name="chevron-right" color={theme.muted} />
         </Pressable>
       ))}
+
+      {found?.issues && found.issues.length > 0 && (
+        <>
+          <SectionTitle>Issues you started on</SectionTitle>
+          {found.issues.map((issue) => (
+            <Pressable
+              key={issue.id}
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: "/issue/[id]", params: { id: issue.id } })}
+              style={({ pressed }) => [styles.project, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: theme.border }]}
+            >
+              <Icon name="issue-opened" size={20} color={theme.accent} />
+              <View style={styles.grow}>
+                <Text numberOfLines={2} style={[text.strong, { color: theme.text }]}>
+                  {issue.title}
+                </Text>
+                <Text numberOfLines={1} style={[text.small, { color: theme.muted }]}>
+                  {issue.repo} #{issue.number}
+                </Text>
+              </View>
+              <Icon name="chevron-right" color={theme.muted} />
+            </Pressable>
+          ))}
+        </>
+      )}
 
       {found && (
         <>

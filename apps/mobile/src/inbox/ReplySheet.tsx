@@ -36,7 +36,7 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
     setBusy(true);
     setError(null);
     try {
-      onStarted(await prSource.startRun(prId, instruction, request.current.key, { mode, follows: run.id }));
+      onStarted(await prSource.startRun(prId, instruction, request.current.key, { mode, follows: run.id, ...(run.issue ? { onIssue: true } : {}) }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
       setBusy(false);
@@ -73,7 +73,7 @@ function hint(run: RunView, mode: RunMode): string {
   const before = "Claude knows what you asked before and what it said.";
   if (mode === "ask") return `${before} It only reads now. Anyone who can see your fork can read the answer in the run's log.`;
   if (run.state === "staged") return `${before} It continues from this change. If that fails or you discard it, this change comes back.`;
-  return `${before} You review the change before it reaches the PR.`;
+  return `${before} You review the change before it reaches ${run.issue ? "your branch" : "the PR"}.`;
 }
 
 const styles = StyleSheet.create({

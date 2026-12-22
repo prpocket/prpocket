@@ -9,6 +9,7 @@ import { type ChangedFile, decidedFiles } from "../../../packages/github/src/sta
 import { ApiError } from "./errors.ts";
 import { readingHome } from "./home.ts";
 import type { PrRow } from "./inbox.ts";
+import { type BranchGitHub, type IssueStore, prepareBranch, storedIssue } from "./issues.ts";
 import { combine, offerForPush, type OneCommitGitHub } from "./one-commit.ts";
 
 export type RunState = "queued" | "running" | "unknown" | "staged" | "confirmed" | "failed" | "discarded" | "answered" | "replaced";
@@ -65,6 +66,8 @@ export interface RunView {
   replaces?: string;
   /** Set when Claude read someone else's PR: the commit it looked at. Nothing can be changed there. */
   readSha?: string;
+  /** Set when an issue is being solved: owner/repo#number. `prId` is then the issue's id. */
+  issue?: string;
   logUrl?: string;
   /** Live progress, only while GitHub is being asked. */
   stages?: Stage[];
@@ -86,12 +89,13 @@ export const viewOf = (run: RunRow): RunView => ({
   ...(run.note && run.mode === "ask" ? { answer: run.note } : {}),
   ...(run.follows && buildsOn(run) ? { replaces: run.follows } : {}),
   ...(run.handle?.pull ? { readSha: run.handle.beforeSha } : {}),
+  ...(run.handle?.issue ? { issue: run.handle.issue } : {}),
   ...(run.logUrl ? { logUrl: run.logUrl } : {}),
   createdAt: new Date(run.createdAt).toISOString(),
 });
 
 export type RunGitHub = GitHubClient & ForkInspector & OneCommitGitHub &
-  Pick<GitHubRest, "compare" | "getFailures" | "commitsSince" | "treeOf" | "deleteBranch" | "findFork">;
+  Pick<GitHubRest, "compare" | "getFailures" | "commitsSince" | "treeOf" | "deleteBranch" | "findFork"> & BranchGitHub;
 
 export interface RunDeps {
   store: RunStore;
@@ -113,13 +117,16 @@ const MAX_PATCHES = 200_000;
 
 const noRun = () => new ApiError("not_found", "no such run");
 
-export async function startRun(
-  deps: RunDeps,
-  userId: string,
-  prId: string,
-  body: { instruction?: unknown; requestKey?: unknown; includeFailures?: unknown; mode?: unknown; follows?: unknown },
-): Promise<RunView> {
-  let instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
+export interface RunRequest {
+  instruction?: unknown;
+  requestKey?: unknown;
+  includeFailures?: unknown;
+  mode?: unknown;
+  follows?: unknown;
+}
+
+function checkedRequest(body: RunRequest) {
+  const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
   const requestKey = typeof body.requestKey === "string" ? body.requestKey : "";
   if (!instruction) throw new ApiError("invalid_request", "Tell Claude what to do.");
   if (instruction.length > MAX_INSTRUCTION) throw new ApiError("invalid_request", `Keep it under ${MAX_INSTRUCTION} characters.`);
@@ -127,8 +134,22 @@ export async function startRun(
   if (body.mode !== undefined && body.mode !== "change" && body.mode !== "ask") throw new ApiError("invalid_request", "mode must be change or ask");
   const mode: RunMode = body.mode ?? "change";
   if (body.follows !== undefined && typeof body.follows !== "string") throw new ApiError("invalid_request", "follows must be a run id");
+  return { instruction, requestKey, mode, follows: body.follows };
+}
 
-  const repeat = await deps.store.byRequestKey(userId, requestKey);
+async function checkSetup(github: RunGitHub, home: { owner: string; repo: string }) {
+  const setup = await checkForkSetup(github, home.owner, home.repo);
+  if (!setup.ready) {
+    const missing = setup.checks.filter((c) => c.status === "missing").map((c) => c.message);
+    throw new ApiError("setup_incomplete", missing.join(" "));
+  }
+  return setup;
+}
+
+export async function startRun(deps: RunDeps, userId: string, prId: string, body: RunRequest): Promise<RunView> {
+  const request = checkedRequest(body);
+  const { mode } = request;
+  const repeat = await deps.store.byRequestKey(userId, request.requestKey);
   if (repeat) return viewOf(repeat);
   const found = UUID.test(prId) && mode === "ask" ? await deps.anyPr(userId, prId) : null;
   const reading = found?.role === "reviewer";
@@ -141,22 +162,69 @@ export async function startRun(
   if (!pull.head && !reading) throw new ApiError("setup_incomplete", "The repository this PR came from no longer exists.");
   const home = reading ? await readingHome(github, row, await github.getLogin()) : pull.head;
   if (!home) throw new ApiError("setup_incomplete", `Claude reads in your own fork. Fork ${row.owner}/${row.repo} on GitHub first.`);
-  const setup = await checkForkSetup(github, home.owner, home.repo);
-  if (!setup.ready) {
-    const missing = setup.checks.filter((c) => c.status === "missing").map((c) => c.message);
-    throw new ApiError("setup_incomplete", missing.join(" "));
-  }
-
-  const earlier = body.follows === undefined ? null : await owned(deps, userId, body.follows);
-  if (earlier && earlier.prId !== prId) throw noRun();
-  const base = earlier && (await unpushed(deps, userId, earlier));
-  const start = base && pull.head ? await startFrom(github, base, pull.head) : undefined;
-  if (setup.outdated && (mode === "ask" || start)) {
+  const setup = await checkSetup(github, home);
+  const from = await continued(deps, github, userId, prId, request.follows, pull.head);
+  if (setup.outdated && (mode === "ask" || from.start)) {
     throw new ApiError("setup_incomplete", "Questions and follow-ups need the newer Claude workflow. On the pull request, tap \"A better Claude workflow is available\", merge it, then try again.");
   }
 
   // Claude can't open the original project's logs, so the errors go along with the task.
-  if (body.includeFailures === true) instruction += await failuresOf(github, row, pull.headSha);
+  const instruction = request.instruction + (body.includeFailures === true ? await failuresOf(github, row, pull.headSha) : "");
+  return begin(deps, userId, prId, { ...request, instruction }, from, `${home.owner}/${home.repo}`, (adapter, task) =>
+    reading
+      ? adapter.read({ pr: row, home: { owner: home.owner, repo: home.repo }, sha: pull.headSha, instruction: task })
+      : adapter.dispatch({ pr: row, head: pull.head!, mode, start: from.start, instruction: task }),
+  );
+}
+
+/** The same for an issue: on a branch made for it in the user's own copy of the project. */
+export async function startIssueRun(deps: RunDeps, issues: Pick<IssueStore, "get" | "setBranch">, userId: string, issueId: string, body: RunRequest): Promise<RunView> {
+  const request = checkedRequest(body);
+  const { mode } = request;
+  const repeat = await deps.store.byRequestKey(userId, request.requestKey);
+  if (repeat) return viewOf(repeat);
+  const issue = await storedIssue(issues, userId, issueId);
+  const github = await deps.github();
+  const home = await readingHome(github, issue, await github.getLogin());
+  if (!home) throw new ApiError("setup_incomplete", `Claude works in your own fork. Fork ${issue.owner}/${issue.repo} on GitHub first.`);
+  const setup = await checkSetup(github, home);
+  const from = await continued(deps, github, userId, issueId, request.follows, issue.branch);
+  if (setup.outdated && (mode === "ask" || from.start)) {
+    throw new ApiError("setup_incomplete", "Questions and follow-ups need the newer Claude workflow. On the issue, tap \"Update the Claude workflow\", merge it, then try again.");
+  }
+  return begin(deps, userId, issueId, request, from, `${home.owner}/${home.repo}`, async (adapter, task) => {
+    // Only now is it certain that no other change is waiting on this branch.
+    const head = from.start && issue.branch ? { owner: issue.branch.owner, repo: issue.branch.repo, branch: issue.branch.branch } : await prepareBranch(github, issues, userId, issue, home, mode === "change");
+    const handle = await adapter.dispatch({ pr: issue, head, mode, start: from.start, instruction: task });
+    return { ...handle, issue: `${issue.owner}/${issue.repo}#${issue.number}` };
+  });
+}
+
+interface Continued {
+  /** The run the user replies to. */
+  earlier: RunRow | null;
+  /** The change that was not pushed yet, if that is where it leads. */
+  base: RunRow | null;
+  start?: AgentTask["start"];
+}
+
+async function continued(deps: RunDeps, github: RunGitHub, userId: string, prId: string, follows: string | undefined, head: HeadRef | null): Promise<Continued> {
+  const earlier = follows === undefined ? null : await owned(deps, userId, follows);
+  if (earlier && earlier.prId !== prId) throw noRun();
+  const base = earlier && (await unpushed(deps, userId, earlier));
+  return { earlier, base, start: base && head ? await startFrom(github, base, head) : undefined };
+}
+
+/** Records the run, then starts it. Either both happen, or the user is told why not. */
+async function begin(
+  deps: RunDeps,
+  userId: string,
+  prId: string,
+  { instruction, requestKey, mode }: ReturnType<typeof checkedRequest>,
+  { earlier, base }: Continued,
+  where: string,
+  dispatch: (adapter: ClaudeWorkflowAdapter, task: string) => Promise<RunHandle>,
+): Promise<RunView> {
 
   const run: NewRun = {
     id: deps.newId(), prId, requestKey, instruction, mode,
@@ -177,18 +245,15 @@ export async function startRun(
     throw error;
   }
   if (outcome !== "created") await giveBack();
-  if (outcome === "active") throw new ApiError("run_active", mode === "ask" ? "Claude is still answering your last question." : "Claude already has a run on this PR.");
+  if (outcome === "active") throw new ApiError("run_active", mode === "ask" ? "Claude is still answering your last question." : "Claude already has a run here.");
   if (outcome === "duplicate") return viewOf((await deps.store.byRequestKey(userId, requestKey))!);
 
   let handle: RunHandle;
   try {
-    const adapter = new ClaudeWorkflowAdapter(github, () => run.id);
-    const task = earlier ? instruction + contextOf(earlier) : instruction;
-    handle = reading
-      ? await adapter.read({ pr: row, home: { owner: home.owner, repo: home.repo }, sha: pull.headSha, instruction: task })
-      : await adapter.dispatch({ pr: row, head: pull.head!, mode, start, instruction: task });
+    const adapter = new ClaudeWorkflowAdapter(await deps.github(), () => run.id);
+    handle = await dispatch(adapter, earlier ? instruction + contextOf(earlier) : instruction);
   } catch (error) {
-    const message = startFailure(error, `${home.owner}/${home.repo}`);
+    const message = startFailure(error, where);
     await deps.store.update(userId, run.id, { state: "failed", reason: message.message });
     await giveBack();
     throw message;
@@ -244,6 +309,7 @@ async function failuresOf(github: RunGitHub, pr: { owner: string; repo: string }
 }
 
 function startFailure(error: unknown, repo: string): ApiError {
+  if (error instanceof ApiError) return error;
   if (error instanceof GitHubError) {
     if (error.rateLimited) return new ApiError("rate_limited", "GitHub's rate limit was reached", error.retryAfter);
     if (error.status === 403 || error.status === 404) {

@@ -1,0 +1,249 @@
+import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useState } from "react";
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+
+import { useAuth } from "../../auth/AuthProvider";
+import { Button } from "../../Button";
+import { DockBar } from "../../inbox/DockBar";
+import { ApiError } from "../../inbox/http";
+import { takenBy } from "../../inbox/issue";
+import { IssueSheet } from "../../inbox/IssueSheet";
+import { isActive, plainText, runLabel, timeAgo } from "../../inbox/logic";
+import { LongText } from "../../inbox/LongText";
+import { prSource } from "../../inbox/source";
+import type { IssueView, RunView } from "../../inbox/types";
+import { useLogin } from "../../inbox/useLogin";
+import { useTheme } from "../../theme";
+import { Avatar, Card, Icon, openLink, SectionTitle, text, TextButton } from "../../ui";
+
+/** One issue: read it, let Claude solve it in the user's fork, then open the pull request. */
+export default function IssueScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const theme = useTheme();
+  const { signOut } = useAuth();
+  const login = useLogin();
+  const [issue, setIssue] = useState<IssueView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [refreshing, setRefreshing] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [removing, setRemoving] = useState(false);
+
+  const messageOf = useCallback(
+    (e: unknown) => {
+      if (e instanceof ApiError && e.code === "unauthenticated") void signOut();
+      return e instanceof Error ? e.message : "Something went wrong.";
+    },
+    [signOut],
+  );
+  const load = useCallback(
+    () =>
+      prSource.getIssue(id).then(
+        (next) => {
+          setIssue(next);
+          setNow(Date.now());
+          setError(null);
+        },
+        (e) => setError(messageOf(e)),
+      ),
+    [id, messageOf],
+  );
+  // Also on the way back from Claude's run or from the setup.
+  useFocusEffect(useCallback(() => void load(), [load]));
+
+  const openRun = (run: RunView) => router.push({ pathname: "/run/[id]", params: { id: run.id, branch: issue?.branch } });
+  const forget = async () => {
+    setRemoving(true);
+    try {
+      await prSource.forgetIssue(id);
+      router.back();
+    } catch (e) {
+      Alert.alert("Could not stop", messageOf(e));
+      setRemoving(false);
+    }
+  };
+  const confirmForget = () =>
+    Alert.alert("Stop working on this issue?", issue?.openUrl ? "It leaves your list. The branch with your work stays on GitHub." : "It leaves your list, and its empty branch in your fork is deleted.", [
+      { text: "Keep", style: "cancel" },
+      { text: "Stop", style: "destructive", onPress: () => void forget() },
+    ]);
+
+  if (!issue) {
+    return (
+      <View style={[styles.center, { backgroundColor: theme.background }]}>
+        {error ? (
+          <>
+            <Text accessibilityRole="alert" style={[text.body, styles.middle, { color: theme.danger }]}>
+              {error}
+            </Text>
+            <Button label="Try again" onPress={() => void load()} />
+          </>
+        ) : (
+          <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading the issue" />
+        )}
+      </View>
+    );
+  }
+
+  const { home, setup, latestRun, latestQuestion } = issue;
+  const active = latestRun && isActive(latestRun.state) ? latestRun : null;
+  const taken = takenBy(issue, login);
+  const ready = home !== undefined && setup.ready && !setup.outdated;
+  const older = issue.totalComments - issue.comments.length;
+
+  return (
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <Stack.Screen
+        options={{
+          title: `Issue #${issue.number}`,
+          headerRight: () => (
+            <Pressable accessibilityRole="link" accessibilityLabel="Open on GitHub" hitSlop={12} onPress={() => openLink(issue.url)} style={styles.headerIcon}>
+              <Icon name="mark-github" size={22} color={theme.accent} />
+            </Pressable>
+          ),
+        }}
+      />
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              await load();
+              setRefreshing(false);
+            }}
+            tintColor={theme.accent}
+          />
+        }
+      >
+        {error && (
+          <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
+            {error}
+          </Text>
+        )}
+        <View style={styles.row}>
+          <Avatar login={issue.owner} />
+          <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
+            {issue.owner}/{issue.repo} · {timeAgo(issue.createdAt, now)}
+          </Text>
+        </View>
+        <Text accessibilityRole="header" style={[text.title, { color: theme.text }]}>
+          {issue.title}
+        </Text>
+        {issue.labels.length > 0 && <Text style={[text.small, { color: theme.muted }]}>{issue.labels.map((l) => l.name).join(" · ")}</Text>}
+
+        {taken && (
+          <View style={[styles.notice, { backgroundColor: theme.notice }]}>
+            <Icon name="alert" color={theme.onNotice} />
+            <View style={styles.grow}>
+              <Text style={[text.small, { color: theme.onNotice }]}>{taken}</Text>
+              {issue.pulls.length > 0 && <TextButton link label="See the pull request" icon="git-pull-request" color={theme.onNotice} onPress={() => openLink(issue.pulls[0].url)} />}
+            </View>
+          </View>
+        )}
+        {issue.openUrl && (
+          <Card>
+            <Text style={[text.strong, { color: theme.text }]}>Your change is pushed</Text>
+            <Text style={[text.small, { color: theme.muted }]}>
+              It is on {issue.branch} in your fork. Open the pull request on GitHub, fill in what the project asks for, and mention “Fixes #{issue.number}”. It then appears under My PRs.
+            </Text>
+            <Button icon="git-pull-request" label="Open the pull request" onPress={() => openLink(issue.openUrl!)} />
+          </Card>
+        )}
+        {[latestRun, latestQuestion].map(
+          (run) =>
+            run &&
+            run !== active && (
+              <Pressable key={run.id} accessibilityRole="button" onPress={() => openRun(run)} style={[styles.run, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                <Icon name="sparkle-fill" size={18} color={theme.accent} />
+                <View style={styles.grow}>
+                  <Text style={[text.strong, { color: theme.text }]}>{run.state === "confirmed" ? "Pushed to your branch" : runLabel(run)}</Text>
+                  <Text numberOfLines={2} style={[text.small, { color: theme.muted }]}>
+                    {plainText(run.answer ?? run.report?.summary ?? run.reason ?? run.instruction)}
+                  </Text>
+                </View>
+                <Icon name="chevron-right" color={theme.muted} />
+              </Pressable>
+            ),
+        )}
+        {!home && (
+          <Card>
+            <Text style={[text.small, { color: theme.text }]}>To solve this, you need your own copy of the project. Fork it, then pull down here to refresh.</Text>
+            <TextButton link icon="repo-forked" label={`Fork ${issue.owner}/${issue.repo}`} onPress={() => openLink(`https://github.com/${issue.owner}/${issue.repo}/fork`)} />
+          </Card>
+        )}
+
+        <Card>
+          <View style={styles.row}>
+            <Avatar login={issue.author} size={30} />
+            <Text style={[text.strong, styles.grow, { color: theme.text }]}>{issue.author}</Text>
+          </View>
+          <LongText value={plainText(issue.body) || "No description."} />
+        </Card>
+        {issue.comments.length > 0 && <SectionTitle count={issue.totalComments}>Comments</SectionTitle>}
+        {older > 0 && <TextButton link label={`See ${older} older on GitHub`} icon="link-external" onPress={() => openLink(issue.url)} />}
+        {issue.comments.map((c) => (
+          <Card key={c.url}>
+            <View style={styles.row}>
+              <Avatar login={c.author} size={30} />
+              <Text numberOfLines={1} style={[text.strong, styles.grow, { color: theme.text }]}>
+                {c.author}
+                {c.isBot && <Text style={{ color: theme.muted, fontWeight: "400" }}> bot</Text>}
+              </Text>
+              <Text style={[text.small, { color: theme.muted }]}>{timeAgo(c.at, now)}</Text>
+            </View>
+            <LongText value={plainText(c.body) || "(no readable text)"} />
+          </Card>
+        ))}
+        {issue.branch && !active && (
+          <View style={styles.stop}>
+            <TextButton icon="trash" color={theme.danger} label={removing ? "Stopping…" : "Stop working on this"} disabled={removing} onPress={confirmForget} />
+          </View>
+        )}
+      </ScrollView>
+      {active ? (
+        <DockBar
+          icon="check-circle-fill"
+          solid={active.state === "staged"}
+          working={active.state !== "staged"}
+          label={runLabel(active)}
+          hint={active.state === "staged" ? "Read it, then push it to your branch" : "You can leave this page"}
+          onPress={() => openRun(active)}
+        />
+      ) : ready ? (
+        <DockBar icon="sparkle-fill" label={issue.openUrl ? "Ask Claude for more" : "Solve with Claude"} hint="Or just ask about it" onPress={() => setAsking(true)} />
+      ) : home ? (
+        <DockBar
+          icon="tools"
+          label={setup.ready ? "Update the Claude workflow" : "Set up Claude"}
+          hint={`Once, in ${home.owner}/${home.repo}`}
+          onPress={() => router.push({ pathname: "/setup/[id]", params: { id, issue: "1" } })}
+        />
+      ) : null}
+      {asking && (
+        <IssueSheet
+          issue={issue}
+          onClose={() => setAsking(false)}
+          onStarted={(run) => {
+            setAsking(false);
+            openRun(run);
+          }}
+        />
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 18, padding: 24 },
+  middle: { textAlign: "center" },
+  content: { padding: 14, gap: 12, paddingBottom: 28 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  grow: { flex: 1 },
+  headerIcon: { paddingHorizontal: 8 },
+  notice: { flexDirection: "row", gap: 12, borderRadius: 14, padding: 14 },
+  run: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 14 },
+  stop: { alignItems: "center", paddingTop: 14 },
+});

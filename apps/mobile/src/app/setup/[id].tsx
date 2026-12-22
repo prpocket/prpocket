@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../../Button";
 import { prSource } from "../../inbox/source";
-import type { PrDetail } from "../../inbox/types";
+import type { ProjectRef, SetupReport } from "../../inbox/types";
 import { MONO, useTheme } from "../../theme";
 import { Card, Icon, openLink, text, TextButton } from "../../ui";
 
@@ -13,24 +13,25 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "Something wen
 
 /** Walks through what a fork needs before Claude can run in it. Secrets are typed on GitHub, never here. */
 export default function SetupScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, issue } = useLocalSearchParams<{ id: string; issue?: string }>();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const [pr, setPr] = useState<PrDetail | null>(null);
+  const [pr, setPr] = useState<{ setup: SetupReport; home: ProjectRef } | null>(null);
   const [added, setAdded] = useState<{ url: string; check: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"check" | "add" | null>(null);
 
   const load = useCallback(
     () =>
-      prSource.get(id).then(
-        (next) => {
-          setPr(next);
+      (issue ? prSource.getIssue(id) : prSource.get(id).then((pr) => ({ setup: pr.setup, home: pr.home ?? pr.head }))).then(
+        ({ setup, home }) => {
+          // Without a fork there is nothing to set up, and nothing links here.
+          if (home) setPr({ setup, home });
           setError(null);
         },
         (e) => setError(message(e)),
       ),
-    [id],
+    [id, issue],
   );
   useEffect(() => {
     void load();
@@ -49,7 +50,7 @@ export default function SetupScreen() {
     );
   }
 
-  const home = pr.home ?? pr.head;
+  const { home } = pr;
   const repo = `${home.owner}/${home.repo}`;
   const github = `https://github.com/${repo}`;
   const status = (name: string) => pr.setup.checks.find((c) => c.id === name)?.status;
@@ -66,7 +67,7 @@ export default function SetupScreen() {
           setBusy("add");
           setError(null);
           try {
-            setAdded(await prSource.openSetup(id));
+            setAdded(await prSource.openSetup(id, Boolean(issue)));
           } catch (e) {
             setError(message(e));
           } finally {

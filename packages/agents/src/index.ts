@@ -41,6 +41,8 @@ export interface RunHandle {
   mode?: RunMode;
   /** Someone else's PR that was only read, as owner/repo#number. `beforeSha` is the commit read. */
   pull?: string;
+  /** The issue being solved, as owner/repo#number, when there is no PR yet. */
+  issue?: string;
   url?: string;
 }
 

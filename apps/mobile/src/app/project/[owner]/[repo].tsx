@@ -79,11 +79,11 @@ export default function ProjectScreen() {
     }
     setBusy(null);
   };
-  const openPull = async (number: number) => {
+  const openRow = async (kind: Row["kind"], number: number) => {
     setOpening(number);
     try {
-      const { id } = await prSource.openPull({ owner, repo }, number);
-      router.push({ pathname: "/pr/[id]", params: { id } });
+      const { id } = await (kind === "pull" ? prSource.openPull : prSource.openIssue)({ owner, repo }, number);
+      router.push(kind === "pull" ? { pathname: "/pr/[id]", params: { id } } : { pathname: "/issue/[id]", params: { id } });
     } catch (e) {
       Alert.alert("Could not open it", messageOf(e));
     }
@@ -174,18 +174,19 @@ export default function ProjectScreen() {
                   { icon: "file-diff", text: sizeOf(item.pull) },
                   ...(item.pull.firstTime ? [{ icon: "star" as const, text: "First contribution", strong: true }] : []),
                 ]}
-                onPress={() => opening === null && void openPull(item.pull.number)}
+                onPress={() => opening === null && void openRow("pull", item.pull.number)}
               />
             ) : (
               <BoardRow
                 {...item.issue}
                 when={timeAgo(item.issue.createdAt, now)}
-                hint="Opens the issue on GitHub"
+                hint="Opens the issue"
+                busy={opening === item.issue.number}
                 facts={[
                   { icon: "comment", text: countOf(item.issue.comments, "comment") },
                   { icon: "person", text: item.issue.assigned ? "Assigned" : "Nobody assigned" },
                 ]}
-                onPress={() => openLink(item.issue.url)}
+                onPress={() => opening === null && void openRow("issue", item.issue.number)}
               />
             )
           }

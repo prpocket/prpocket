@@ -113,19 +113,21 @@ export async function openPull(deps: ProjectDeps, user: User, project: ProjectRe
   return { id: await deps.store.visit(user.id, role, found) };
 }
 
-export type ProjectRoute = { name: "list" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "add" | "remove" } & ProjectRef) | ({ name: "open"; number: number } & ProjectRef);
+export type ProjectRoute = { name: "list" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "add" | "remove" } & ProjectRef) | ({ name: "open" | "openIssue"; number: number } & ProjectRef);
 
-/** `/projects`, `/projects/:owner/:repo` and `/projects/:owner/:repo/pulls/:number`. */
+/** `/projects`, `/projects/:owner/:repo`, and `/pulls/:number` or `/issues/:number` after that. */
 export function projectRoute(method: string, url: string): ProjectRoute {
   const { pathname, searchParams } = new URL(url);
   const parts = pathname.split("/").filter(Boolean);
-  const [owner, repo, pulls, number, extra] = parts.slice(parts.indexOf("projects") + 1);
+  const [owner, repo, kind, number, extra] = parts.slice(parts.indexOf("projects") + 1);
   if (method === "GET" && !owner) return { name: "list" };
-  if (repo && !pulls) {
+  if (repo && !kind) {
     if (method === "GET") return { name: "board", owner, repo, after: searchParams.get("after") };
     if (method === "PUT") return { name: "add", owner, repo };
     if (method === "DELETE") return { name: "remove", owner, repo };
   }
-  if (method === "POST" && pulls === "pulls" && /^\d{1,9}$/.test(number ?? "") && !extra) return { name: "open", owner, repo, number: Number(number) };
+  if (method === "POST" && (kind === "pulls" || kind === "issues") && /^\d{1,9}$/.test(number ?? "") && !extra) {
+    return { name: kind === "pulls" ? "open" : "openIssue", owner, repo, number: Number(number) };
+  }
   throw new ApiError("not_found", "no such endpoint");
 }

@@ -1,0 +1,35 @@
+import { GitHubError } from "../../../packages/github/src/index.ts";
+import { AuthError } from "../_shared/auth.ts";
+import { requireUser, runDeps, userGitHub } from "../_shared/context.ts";
+import { toApiError } from "../_shared/inbox.ts";
+import { forgetIssue, getIssue, type IssueDeps, issueRoute, storedIssue } from "../_shared/issues.ts";
+import { issueStore } from "../_shared/issues-store.ts";
+import { startIssueRun } from "../_shared/runs.ts";
+import { openSetupPull } from "../_shared/setup-pull.ts";
+import { admin, json, serve } from "../_shared/server.ts";
+
+serve(async (request) => {
+  const db = admin();
+  const user = await requireUser(db, request);
+  const github = userGitHub(db, user.id);
+  const store = issueStore(db);
+  const runs = runDeps(db, github);
+  const deps: IssueDeps = { store, runs: runs.store, github };
+  const to = issueRoute(request.method, request.url);
+  try {
+    if (to.name === "detail") return json(await getIssue(deps, user, to.id));
+    if (to.name === "startRun") return json(await startIssueRun(runs, store, user.id, to.id, await request.json().catch(() => ({}))));
+    if (to.name === "setup") {
+      // Claude works in the user's own copy, as it does when they read someone else's pull request.
+      const issue = await storedIssue(store, user.id, to.id);
+      return json(await openSetupPull({ pr: async () => ({ ...issue, role: "reviewer" }), github }, user.id, to.id));
+    }
+    await forgetIssue(deps, user, to.id);
+    return new Response(null, { status: 204 });
+  } catch (error) {
+    if (error instanceof GitHubError && error.status === 401) {
+      throw new AuthError("unauthenticated", "sign in with GitHub again");
+    }
+    throw toApiError(error);
+  }
+});

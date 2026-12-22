@@ -90,9 +90,23 @@ interface Board {             // read live, most recently updated pull requests 
   next?: string;              // send as `after` for the next page
 }
 
+interface IssueView {         // read live
+  id: string; owner: string; repo: string; number: number; title: string; url: string;
+  open: boolean; body: string; author: string; createdAt: string;
+  labels: { name, color }[]; assignees: string[];
+  pulls: { number, url, author }[];  // open pull requests that solve it
+  comments: { author, isBot, body, at, url }[]; totalComments: number; // the newest ones, oldest first
+  setup: SetupReport;         // describes `home`
+  home?: { owner: string; repo: string }; // the user's fork, if there is one
+  branch?: string;            // in `home`, once Claude started
+  openUrl?: string;           // GitHub's page for opening the pull request, once something was pushed
+  latestRun?: RunView; latestQuestion?: RunView;
+}
+
 interface RunView {
   id: string;
   prId: string;
+  issue?: string;             // "owner/repo#12" when it is about an issue; prId is then the issue's id
   mode: "change" | "ask";     // "ask" answers a question and changes nothing
   // "answered" ends a question. "replaced" is a finished change that a follow-up is building on.
   state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded" | "answered" | "replaced";
@@ -141,6 +155,10 @@ A user can add up to 20 public projects and see everything open in each. Only th
 
 Opening a pull request from a project stores it like the others, so all of `/prs/:id` works, but it is on neither list. It is forgotten 30 days after it was last opened, unless GitHub puts it on a list first.
 
+### Issues
+
+Starting a run on an issue makes a branch in the user's fork at the project's latest commit, and the run then works like one on a pull request. `confirm` pushes to that branch. Nothing is opened on the project: the user does that at `openUrl`. Until something is pushed, each new change first moves the branch to the project's latest commit, unless a finished change is waiting.
+
 ## 4. Endpoints
 
 All are Supabase edge functions under `/functions/v1`, JSON in and out.
@@ -157,11 +175,16 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command Claude will run, or null |
 | `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while Claude has a run on the PR |
 | `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups) |
-| `GET /projects` | | `{ items: ProjectView[], suggestions: { owner, repo }[] }` |
+| `GET /projects` | | `{ items: ProjectView[], suggestions: { owner, repo }[], issues: { id, owner, repo, number, title, url }[] }`: `issues` are those Claude started on |
 | `PUT /projects/:owner/:repo` | | `ProjectView`. `not_found` when it is private or doesn't exist |
 | `DELETE /projects/:owner/:repo` | | `204` |
 | `GET /projects/:owner/:repo?after=` | | `Board` |
 | `POST /projects/:owner/:repo/pulls/:number` | | `{ id }`: makes the pull request available under `/prs/:id`. Only for added projects |
+| `POST /projects/:owner/:repo/issues/:number` | | `{ id }`: makes the issue available under `/issues/:id`. Only for added projects |
+| `GET /issues/:id` | | `IssueView` |
+| `POST /issues/:id/runs` | As for a pull request, without `includeFailures` | `RunView` |
+| `POST /issues/:id/setup` | | As for a pull request |
+| `DELETE /issues/:id` | | `204`: takes it off the list. Its branch is deleted only when nothing was pushed to it. `run_active` while a run is open |
 | `GET /runs/:id` | | `RunView` |
 | `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions, note? }[], merge?: { from, otherFiles }, truncated, compareUrl, oneCommit? }` |
 | `POST /prs/:id/squash` | `{ headSha }` | `{ headSha }`: combines the PR's commits into one, as the user. Replaces the branch's history |
@@ -178,7 +201,7 @@ There is no merge endpoint, by design.
 
 Rules:
 - `requestKey` is a UUID made by the phone. Repeating a request returns the same run, so a retry never starts Claude twice.
-- One active run per PR.
+- One active run per PR or issue.
 - `confirm` moves the branch only if the staging branch is still at the `stagedSha` the user reviewed, and the PR branch hasn't moved. It never forces, with one exception: `oneCommit: true`, chosen by the user on the confirm step, replaces the branch's history with a single commit holding exactly the reviewed files. That and `squash` are the only places history is rewritten. They name the commit they expect to replace, so newer work is never overwritten, and are refused when someone else's commits would lose their author. Otherwise the branch gets one new commit made by the user, with exactly the reviewed files, so Claude is not its author.
 - When Claude merged the project's base branch, `merge` is set and `files` has only the files where the result differs from putting both sides together. `otherFiles` counts the rest. If that can't be told for certain, every file is listed.
 - A diff with `truncated: true` or a file without `patch` must link to GitHub before Confirm is offered.

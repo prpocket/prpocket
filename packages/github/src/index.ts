@@ -8,6 +8,7 @@ import type { ForkInspector } from "../../agents/src/setup.ts";
 import type { JobStep } from "../../agents/src/stages.ts";
 import { type Board, BOARD_QUERY, countsQuery, type ProjectCounts, toBoard, toCounts } from "./board.ts";
 import { type Conversation, CONVERSATIONS_QUERY, toConversation } from "./conversations.ts";
+import { ISSUE_QUERY, type IssueDetail, toIssueDetail } from "./issues.ts";
 import { errorsIn, logBeforeError } from "./failures.ts";
 import { type BranchCommit, type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
 
@@ -647,6 +648,15 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     const { data, errors } = (json ?? {}) as { data?: { repository?: Record<string, unknown> | null } | null; errors?: GraphQLError[] };
     if (data?.repository) return toBoard(data.repository);
     if (errors?.some((e) => e.type === "NOT_FOUND")) return null;
+    throw graphQLFailure(errors, headers);
+  }
+
+  /** Null when there is no such issue, or the user can't see it. */
+  async getIssue(owner: string, repo: string, number: number): Promise<IssueDetail | null> {
+    const { json, headers } = await this.send("POST", "/graphql", { query: ISSUE_QUERY, variables: { owner, repo, number } }, true);
+    const { data, errors } = (json ?? {}) as { data?: { repository?: Record<string, unknown> | null } | null; errors?: GraphQLError[] };
+    const issue = data?.repository ? toIssueDetail(data.repository) : null;
+    if (issue || errors?.some((e) => e.type === "NOT_FOUND")) return issue;
     throw graphQLFailure(errors, headers);
   }
 

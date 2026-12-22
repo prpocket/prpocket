@@ -3,19 +3,30 @@ import { AuthError } from "../_shared/auth.ts";
 import { requireUser, userGitHub } from "../_shared/context.ts";
 import { toApiError } from "../_shared/inbox.ts";
 import { addProject, getBoard, listProjects, openPull, type ProjectDeps, projectRoute, removeProject } from "../_shared/projects.ts";
+import { openIssue } from "../_shared/issues.ts";
+import { issueStore } from "../_shared/issues-store.ts";
+import { runStore } from "../_shared/runs-store.ts";
 import { projectStore } from "../_shared/projects-store.ts";
 import { admin, json, serve } from "../_shared/server.ts";
 
 serve(async (request) => {
   const db = admin();
   const user = await requireUser(db, request);
-  const deps: ProjectDeps = { store: projectStore(db), github: userGitHub(db, user.id) };
+  const github = userGitHub(db, user.id);
+  const issues = issueStore(db);
+  const deps: ProjectDeps = { store: projectStore(db), github };
   const to = projectRoute(request.method, request.url);
   try {
-    if (to.name === "list") return json(await listProjects(deps, user));
+    if (to.name === "list") {
+      const [projects, started] = await Promise.all([listProjects(deps, user), issues.started(user.id)]);
+      return json({ ...projects, issues: started.map(({ branch: _, ...issue }) => issue) });
+    }
     if (to.name === "board") return json(await getBoard(deps, to, to.after));
     if (to.name === "add") return json(await addProject(deps, user, to));
     if (to.name === "open") return json(await openPull(deps, user, to, to.number));
+    if (to.name === "openIssue") {
+      return json(await openIssue({ store: issues, runs: runStore(db), github }, user, to, to.number));
+    }
     await removeProject(deps, user, to);
     return new Response(null, { status: 204 });
   } catch (error) {

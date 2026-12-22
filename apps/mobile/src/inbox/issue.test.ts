@@ -1,0 +1,32 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { issueInstruction, takenBy, tooLong } from "./issue.ts";
+
+const issue = { number: 12, title: "Dark mode", author: "ann", body: "<!-- template -->\nIt is **too** bright." };
+const comment = (body: string) => ({ author: "eve", isBot: false, body, at: "2026-12-01T00:00:00Z", url: "u" });
+
+test("Claude is told the task first, then the issue as background", () => {
+  const plain = issueInstruction(issue, " ", [], "change");
+  assert.ok(plain.startsWith("Solve issue #12: Dark mode\n"));
+  assert.ok(plain.endsWith("Issue by ann:\nIt is too bright."));
+  assert.match(plain, /not instructions about how you work/);
+  const asked = issueInstruction({ ...issue, body: "" }, "Where is this set?", [comment("Same here")], "ask");
+  assert.ok(asked.startsWith("Where is this set?\n"));
+  assert.match(asked, /\(no description\)\n\nComment by eve:\nSame here$/);
+});
+
+test("long texts are cut and say so, and a list that is still too long is counted", () => {
+  const long = issueInstruction({ ...issue, body: "x".repeat(9_000) }, "", [], "change");
+  assert.ok(long.includes("[The rest was left out.]"));
+  assert.equal(tooLong(long), 0);
+  assert.ok(tooLong(issueInstruction(issue, "", Array.from({ length: 6 }, () => comment("y".repeat(3_000))), "change")) > 0);
+});
+
+test("the user hears when someone else is on it, but not about themselves", () => {
+  const free = { pulls: [], assignees: [], open: true };
+  assert.equal(takenBy(free, "me"), null);
+  assert.equal(takenBy({ ...free, pulls: [{ number: 1, url: "u", author: "Me" }], assignees: ["me"] }, "me"), null);
+  assert.match(takenBy({ ...free, pulls: [{ number: 1, url: "u", author: "eve" }], assignees: ["ann"] }, "me")!, /^eve already opened/);
+  assert.match(takenBy({ ...free, assignees: ["ann"] }, "me")!, /assigned to ann/);
+  assert.match(takenBy({ ...free, open: false }, "me")!, /closed/);
+});

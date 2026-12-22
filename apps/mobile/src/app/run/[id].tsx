@@ -77,10 +77,10 @@ export default function RunScreen() {
   };
   const push = (shown: RunDiff) => {
     const one = combine && shown.oneCommit !== undefined;
-    const target = branch ?? "the PR branch";
+    const target = branch ?? (run?.issue ? "its branch in your fork" : "the PR branch");
     Alert.alert(
-      one ? "Push as one commit?" : "Push to the pull request?",
-      `This goes to ${target} as you. Maintainers will see it.${one ? ` ${historyWarning(target)}` : ""}`,
+      one ? "Push as one commit?" : run?.issue ? "Push to your branch?" : "Push to the pull request?",
+      `This goes to ${target} as you. ${run?.issue ? "You open the pull request after that." : "Maintainers will see it."}${one ? ` ${historyWarning(target)}` : ""}`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -92,7 +92,7 @@ export default function RunScreen() {
     );
   };
   const discard = () =>
-    Alert.alert("Discard this run?", `${staged ? "Claude's change is deleted. " : ""}${run?.replaces ? "Its earlier change comes back. " : ""}Your pull request stays as it is.`, [
+    Alert.alert("Discard this run?", `${staged ? "Claude's change is deleted. " : ""}${run?.replaces ? "Its earlier change comes back. " : ""}${run?.issue ? "Nothing is pushed." : "Your pull request stays as it is."}`, [
       { text: "Keep", style: "cancel" },
       { text: "Discard", style: "destructive", onPress: () => void act(() => prSource.discardRun(id), () => router.back()) },
     ]);
@@ -131,7 +131,7 @@ export default function RunScreen() {
                 />
               )}
               <Text accessibilityLiveRegion="polite" style={[text.strong, styles.grow, { color: theme.text }]}>
-                {runLabel(run)}
+                {run.issue && run.state === "confirmed" ? "Pushed to your branch" : runLabel(run)}
               </Text>
               {working && <Text style={[text.small, styles.numbers, { color: theme.muted }]}>{elapsed}</Text>}
             </View>
@@ -215,7 +215,7 @@ export default function RunScreen() {
       {run && isActive(run.state) && (
         <View style={[styles.dock, { backgroundColor: theme.background, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 12) }]}>
           <Button kind="quiet" icon="trash" label="Discard" fill disabled={busy} onPress={discard} />
-          {staged && <Button icon="git-commit" label="Push to PR" fill busy={busy} disabled={!diff || mustRead} onPress={() => push(diff!)} />}
+          {staged && <Button icon="git-commit" label={run.issue ? "Push" : "Push to PR"} fill busy={busy} disabled={!diff || mustRead} onPress={() => push(diff!)} />}
         </View>
       )}
       {ask && canReply && (
@@ -238,7 +238,11 @@ export default function RunScreen() {
       )}
       {run?.state === "confirmed" && (
         <View style={[styles.dock, { backgroundColor: theme.background, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 12) }]}>
-          <Button label="Back to the pull request" fill onPress={() => router.back()} />
+          {run.issue && run.prId ? (
+            <Button icon="git-pull-request" label="Open the pull request" fill onPress={() => router.replace({ pathname: "/issue/[id]", params: { id: run.prId! } })} />
+          ) : (
+            <Button label="Back to the pull request" fill onPress={() => router.back()} />
+          )}
         </View>
       )}
     </View>
