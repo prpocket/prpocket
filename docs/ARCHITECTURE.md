@@ -1,0 +1,75 @@
+# Architecture
+
+A tour for someone about to change the code. The exact requests and answers are in [API.md](API.md).
+
+## The parts
+
+| Part | Job | Start reading at |
+|---|---|---|
+| App, `apps/mobile` | Screens. Talks only to the backend | `src/app/` (one file per screen), `src/inbox/types.ts` |
+| Backend, `supabase/functions` | Signs users in, reads GitHub, starts and follows runs, pushes on confirm | `prs/index.ts`, `runs/index.ts`, then `_shared/` |
+| Database, `supabase/migrations` | Accounts, encrypted tokens, the inbox, runs | The three `.sql` files |
+| GitHub client, `packages/github` | One class, `GitHubRest`, over GitHub's REST API | `src/index.ts` |
+| Agents, `packages/agents` | Starts Claude, reads a run's state, checks a fork's setup, writes the workflow | `src/index.ts`, `src/workflow.ts`, `src/setup.ts` |
+
+The backend imports the two packages by file path. The app shares no code with them; `apps/mobile/src/inbox/types.ts` repeats the shapes from API.md.
+
+## Two kinds of repository
+
+This explains most of the design. The **original project** doesn't have PRPocket installed, so we can only read what is public. **Your fork** does, so there we can start a workflow and push. Your pull request follows a branch in your fork, so a push there updates the pull request, and the original project needs no setup.
+
+## Signing in
+
+The phone never holds a GitHub token.
+
+1. The app makes a secret and opens `auth-start` in a browser with the secret's hash.
+2. The user approves on GitHub. `auth-callback` stores the GitHub tokens, encrypted, and sends the app a one-time code.
+3. The app sends the code and the secret to `auth-exchange`, and gets a normal Supabase session.
+
+See `_shared/auth.ts` (backend) and `src/auth/` (app).
+
+## The inbox
+
+A refresh searches GitHub for the user's open public pull requests and reads the ones that changed. It works out facts ("has a conflict", "a person is waiting"), stores those, and turns them into badges in `_shared/badges.ts`. Comments are not stored; opening a pull request reads it live.
+
+A refresh happens when the app asks, at most once a minute. Nothing runs in the background.
+
+## A Claude run
+
+```mermaid
+sequenceDiagram
+  participant You as You, in the app
+  participant API as Backend
+  participant Fork as Your fork
+  participant Claude as Claude in Actions
+
+  You->>API: Instruction
+  API->>API: Check the fork's setup, store the run
+  API->>Fork: Start prpocket-fix.yml
+  Fork->>Claude: Run on a new branch prpocket/fix-ID
+  Claude->>Fork: Push to that branch only
+  You->>API: How is it going? (every few seconds)
+  API->>Fork: Read the run and the branch
+  API-->>You: The change to read
+  You->>API: Confirm this exact commit
+  API->>Fork: Check nothing moved, commit as you, move your branch
+```
+
+Details that matter:
+
+- **A run counts as ready only when a new commit exists on the staging branch.** A workflow can succeed without pushing anything.
+- **The commit is made by the user, not by Claude.** The user reviewed it. It also means the original project's checks run as they do for any push by the user; pushes by a bot wait for approval.
+- **A confirm names the commit that was read.** If the staging branch or the pull request moved, it is refused.
+- **After a merge, only the files that needed a decision are shown** (`packages/github/src/staged.ts`). If that can't be told for certain, every file is.
+- **Commits are combined only when the user chooses it.** That is the one case where history is replaced, and it names the commit it expects to replace.
+- **Staging branches are not deleted afterwards.**
+
+`packages/agents` also has a second way to start Claude, by posting an `@claude` comment. The backend doesn't use it.
+
+## Making it testable
+
+Logic takes its storage, GitHub client and clock as arguments. The `*-store.ts` files and `server.ts` hold everything that needs Supabase or Deno, so the rest runs in plain Node with no network. The app follows the same idea: `logic.ts` has the decisions, and the screens draw them.
+
+## In API.md but not built yet
+
+Webhooks, push notifications (`PUT /me/push-token`) and storing an Anthropic key (`/me/anthropic-key`).

@@ -1,0 +1,61 @@
+# Privacy
+
+*Last updated: 23 December 2026. Written from the code and the database tables in this repository.*
+
+PRPocket has no ads, no analytics and no tracking, and sells nothing. It stores what it needs to show your pull requests and to follow Claude's work on them.
+
+This page covers the backend the PRPocket maintainers run. If someone else runs a copy, ask them.
+
+## What is stored on the backend
+
+| What | Why | How long |
+|---|---|---|
+| Your GitHub user number and username | To know who you are | Until you delete your account |
+| Your GitHub access and refresh tokens, encrypted | To read and act on GitHub for you | Replaced each time they are renewed, until you delete your account. GitHub makes an unused one worthless after about six months |
+| For each open pull request in your inbox: repository, number, title, link, last update, latest commit id, and yes/no facts such as "has a conflict" and the state of its checks | To show the list quickly | Removed when a refresh finds the pull request closed, or when you delete your account |
+| When your inbox was last refreshed | To limit how often we ask GitHub | Until you delete your account |
+| For each Claude run: the full instruction, the repository, branch and commit ids, its state, a link to the log, and the reason if it made no change | To follow the run and show it again | Until you delete your account, even after the pull request closes |
+| Short-lived sign-in codes | To finish signing in safely | They work for 2 to 10 minutes. Unused ones are removed at a later sign-in |
+| Your account and sessions in Supabase's sign-in system, with a made-up email address built from your GitHub user number. Supabase notes the IP address and may note the device type of a session | To keep you signed in | A session is removed when you sign out. The rest goes when you delete your account |
+
+**An instruction can hold other people's words.** If you attach a review comment or a failing check, its text becomes part of the instruction and is stored with the run.
+
+**Not stored:** your real email address, your GitHub password, your Claude token, and the comments, descriptions and code changes the app shows you. Those are read from GitHub each time you open them, and only the text you attach to an instruction is kept.
+
+The backend also writes short technical logs when something fails. They can name a repository, a branch or a GitHub username, never a token. Supabase keeps those logs, and its own records of requests and sign-ins, for a limited time that depends on its plan.
+
+## What is stored on your phone
+
+Your PRPocket session, in the iOS Keychain or Android Keystore. Signing out removes it. On an iPhone it can outlive the app, so sign out before you uninstall.
+
+The app loads profile pictures straight from github.com, so GitHub sees your phone's IP address.
+
+## Who else handles your data
+
+- **Supabase** hosts the backend and database. ([Privacy policy](https://supabase.com/privacy))
+- **GitHub** receives what you do through PRPocket: starting a run, pushing a change, posting a review. ([Privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement))
+- **Anthropic** receives your instruction and the project's code when Claude runs. This happens in GitHub Actions in **your own fork**, with **your own** Claude account. PRPocket's backend never contacts Anthropic. ([Privacy policy](https://www.anthropic.com/legal/privacy))
+
+**In a public fork, a run is public.** Anyone may read its log, which includes your instruction and Claude's closing message. Don't write anything private in an instruction.
+
+The maintainers who run the backend can technically reach the stored data. They use it only to run the service and fix problems.
+
+## Delete your data
+
+Delete your account in the app's **Settings**. That removes, at once, your account, tokens, inbox and runs from the database. It can't be undone. Supabase's logs, and backups if there are any, expire on their own schedule.
+
+If you can't use the app, open an issue asking for deletion. Write nothing private in it; your GitHub username is enough to find the account.
+
+Some things are on GitHub, in your name, so only you can remove them:
+
+- PRPocket's permission: [revoke it](https://github.com/settings/apps/authorizations) and [uninstall it](https://github.com/settings/installations).
+- In your fork: the file `.github/workflows/prpocket-fix.yml`, the branches starting with `prpocket/`, and the Claude secret. PRPocket does not clean up these branches.
+- Commits and reviews you already posted.
+
+## See or correct your data
+
+The inbox and run pages show most of what is stored. For a copy, or to ask a question, open an issue. For anything private, use the private form described in [SECURITY.md](../SECURITY.md).
+
+## Changes
+
+Changes to this page are made in the open, in this repository's history. A change to what is stored must update this page in the same pull request.

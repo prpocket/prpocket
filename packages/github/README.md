@@ -1,8 +1,18 @@
 # @prpocket/github
 
-`GitHubRest` implements the `GitHubClient` interface from `packages/agents` over plain REST. It has no dependencies and sends the token only to the GitHub API.
+The GitHub client PRPocket's backend uses. `GitHubRest` covers the calls we need over plain REST, with no dependencies. It sends the token only to GitHub's API and never puts it in an error message.
 
-- `npm test` runs the unit tests with a stand-in `fetch`.
-- `npm run live` runs `scripts/live-check.ts` against throwaway repos. It never calls Claude. Set `GITHUB_TOKEN` and the `LIVE_*` variables listed in the script.
+| File | What it does |
+|---|---|
+| `src/index.ts` | `GitHubRest`: pull requests, comments, checks, branches, workflows |
+| `src/failures.ts` | Shortens a failing check's output |
+| `src/staged.ts` | Turns Claude's commits into one, and finds the files a merge decided on |
 
-Not covered by the live check: `postComment` (it would post a public comment) and a successful `fastForwardBranch` (shown manually with the same API call).
+```bash
+npm test   # offline, with a stand-in for fetch
+```
+
+Two scripts talk to the real GitHub, for maintainers with test repositories:
+
+- `npm run login-check` signs in and only reads. See [docs/SETUP.md](../../docs/SETUP.md).
+- `npm run live` needs `GITHUB_TOKEN` and the `LIVE_*` variables listed in `scripts/live-check.ts`. It starts a workflow that stops before Claude runs. Use throwaway repositories.
