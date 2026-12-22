@@ -45,17 +45,36 @@ function steps(tools: Tools): string {
         with:
           ${tools.nvmrc ? "node-version-file: .nvmrc" : "node-version: lts/*"}
 
-      - name: Install dependencies
-        run: ${tools.kind === "npm" ? "" : "corepack enable && "}${INSTALL[tools.kind]}
+      # Claude can read and edit while this runs. The check script waits for it.
+      - name: Install dependencies in the background
+        run: |
+          nohup bash -c '(${tools.kind === "npm" ? "" : "corepack enable && "}${INSTALL[tools.kind]}) > /tmp/prpocket-install.log 2>&1; echo $? > /tmp/prpocket-install.done' > /dev/null 2>&1 &
+          cat > /tmp/prpocket-check.sh <<'SH'
+          while [ ! -f /tmp/prpocket-install.done ]; do sleep 1; done
+          if [ "$(cat /tmp/prpocket-install.done)" != 0 ]; then
+            echo "Installing dependencies failed:"
+            tail -n 40 /tmp/prpocket-install.log
+            exit 1
+          fi
+          ${tools.check ?? "true"}
+          SH
 
 `;
 }
 
+/** What Claude runs to check its work. */
+const checkCommand = (tools: Tools): string | null =>
+  tools.check && tools.install ? "bash /tmp/prpocket-check.sh" : tools.check;
+
+/** Raise when forks should be offered a new copy. */
+export const WORKFLOW_VERSION = "prpocket-workflow: 2";
+
 /** The workflow a fork needs, for .github/workflows/prpocket-fix.yml on its default branch. */
-export const fixWorkflow = (tools: Tools): string => `# PRPocket: lives at .github/workflows/prpocket-fix.yml on the DEFAULT branch of your fork.
+export const fixWorkflow = (tools: Tools): string => `# ${WORKFLOW_VERSION}
+# PRPocket: lives at .github/workflows/prpocket-fix.yml on the DEFAULT branch of your fork.
 #
 # Claude works on a staging branch (prpocket/fix-<id>). Your PR only moves when you confirm in the app.
-# If the project's setup or check command below is wrong, edit it here.
+# If the project's setup or check command (${tools.check ?? "none"}) is wrong, edit it here.
 #
 # It also needs, once per fork:
 #   1. Actions enabled.
@@ -91,6 +110,8 @@ jobs:
     timeout-minutes: 30
     env:
       HUSKY: 0 # The project's git hooks would run on Claude's commit
+      BASH_DEFAULT_TIMEOUT_MS: 900000 # Test suites can take longer than Claude's usual two minutes
+      BASH_MAX_TIMEOUT_MS: 900000
     permissions:
       contents: read # Claude pushes with the Claude app's token, not this one
       id-token: write
@@ -135,13 +156,14 @@ ${steps(tools)}      - uses: anthropics/claude-code-action@v1
             The original project's latest code is already fetched as \${{ steps.upstream.outputs.ref }}.
             Merge it only if the task asks for that. Don't rebase.
 
-            ${tools.check ? `Run ${tools.check}. If it passes, commit` : "Commit"}, then push with exactly: git push origin HEAD${tools.check ? "\n            If the check already failed before your change for another reason, say so and commit anyway." : ""}
+            ${checkCommand(tools) ? `When you have changed something, run exactly: ${checkCommand(tools)}
+            If it passes, commit` : "Commit"}, then push with exactly: git push origin HEAD${tools.check ? "\n            If the check already failed before your change for another reason, say so and commit anyway." : ""}
             Never force push and never push to another branch.
             If the task can't be done or is unclear, commit nothing and say why.
             End with one or two plain sentences on what you did. They are public, so include no secrets.
           claude_args: |
             --max-turns 20
-            --allowedTools "Edit,Write,${tools.check ? `Bash(${tools.check}),` : ""}Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git merge:*),Bash(git push origin HEAD)"
+            --allowedTools "Edit,Write,${checkCommand(tools) ? `Bash(${checkCommand(tools)}),` : ""}Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git merge:*),Bash(git push origin HEAD)"
 
       # The app shows this when there is no change to review. On a public fork, anyone can read it.
       - name: Pass on Claude's closing message

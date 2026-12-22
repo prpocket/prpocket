@@ -16,9 +16,11 @@ export function ClaudeBar({ pr, run, onAsk }: { pr: PrDetail; run: RunView | nul
   const staged = run?.state === "staged";
   const elapsed = useElapsed(run?.createdAt, active && !staged);
 
+  const stage = run?.stages?.find((s) => s.state === "running")?.label;
+
   const openRun = () => router.push({ pathname: "/run/[id]", params: { id: run!.id, branch: pr.head.branch } });
   const [label, hint, onPress] = active
-    ? [RUN_LABEL[run.state], staged ? "Read it, then push it to the PR" : `${elapsed} · you can leave this page`, openRun]
+    ? [RUN_LABEL[run.state], staged ? "Read it, then push it to the PR" : `${elapsed} · ${stage ?? "you can leave this page"}`, openRun]
     : pr.setup.ready
       ? ["Ask Claude", "Describe a change to this PR", onAsk]
       : ["Set up Claude", `Not ready in ${pr.head.owner}/${pr.head.repo} yet`, () => router.push({ pathname: "/setup/[id]", params: { id: pr.id } })];

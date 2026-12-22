@@ -5,6 +5,7 @@ import type {
   WorkflowRun,
 } from "../../agents/src/index.ts";
 import type { ForkInspector } from "../../agents/src/setup.ts";
+import type { JobStep } from "../../agents/src/stages.ts";
 
 export class GitHubError extends Error {
   readonly status: number;
@@ -203,6 +204,20 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   async openOwnPull(head: HeadRef, base: string, title: string, body: string): Promise<string> {
     const data = await this.request("POST", `${repoPath(head.owner, head.repo)}/pulls`, { title, body, base, head: head.branch });
     return str(data, "html_url");
+  }
+
+  async getRunSteps(owner: string, repo: string, runId: number): Promise<JobStep[]> {
+    const data = await this.orNull(`${repoPath(owner, repo)}/actions/runs/${runId}/jobs`, [403, 404]);
+    const [job] = data === null ? [] : list(data, "jobs");
+    const { steps } = (job ?? {}) as { steps?: unknown };
+    const time = (value: unknown) => (typeof value === "string" ? value : null);
+    return (Array.isArray(steps) ? steps : []).map((s) => ({
+      name: str(s, "name"),
+      status: str(s, "status"),
+      conclusion: time(s.conclusion),
+      startedAt: time(s.started_at),
+      completedAt: time(s.completed_at),
+    }));
   }
 
   /** The workflow leaves the agent's closing message as an annotation titled "PRPocket". */

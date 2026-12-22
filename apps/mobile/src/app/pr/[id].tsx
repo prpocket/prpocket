@@ -148,6 +148,13 @@ export default function PrScreen() {
           })}
         </View>
 
+        {detail.setup.ready && detail.setup.outdated && (
+          <TextButton
+            label="Faster runs are available. Update the workflow"
+            icon="zap"
+            onPress={() => router.push({ pathname: "/setup/[id]", params: { id: detail.id } })}
+          />
+        )}
         {tab === "Overview" && <Overview pr={detail} run={run} />}
         {tab === "Comments" &&
           (detail.threads.length === 0 ? (

@@ -1,4 +1,5 @@
 import { FIX_WORKFLOW, stagingBranchFor } from "./index.ts";
+import { WORKFLOW_VERSION } from "./workflow.ts";
 
 /** Read-only GitHub calls needed to check a fork. */
 export interface ForkInspector {
@@ -19,6 +20,8 @@ export interface SetupCheck {
 export interface SetupReport {
   /** True when nothing is known to be missing. "unknown" checks may still fail a run. */
   ready: boolean;
+  /** The workflow works, but a newer one is available. */
+  outdated?: boolean;
   checks: SetupCheck[];
 }
 
@@ -62,5 +65,6 @@ export async function checkForkSetup(github: ForkInspector, owner: string, repo:
   // A user's token cannot ask whether a third-party app is installed.
   add("claude-app", "unknown", "Make sure the Claude GitHub App has access to this fork: https://github.com/apps/claude");
 
-  return { ready: checks.every((c) => c.status !== "missing"), checks };
+  const outdated = file !== null && !file.includes(WORKFLOW_VERSION);
+  return { ready: checks.every((c) => c.status !== "missing"), outdated, checks };
 }

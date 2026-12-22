@@ -7,6 +7,7 @@ import { Button } from "../../Button";
 import { DiffFile } from "../../inbox/Diff";
 import { isActive, RUN_LABEL } from "../../inbox/logic";
 import { prSource } from "../../inbox/source";
+import { Stages } from "../../inbox/Stages";
 import type { RunDiff, RunView } from "../../inbox/types";
 import { useElapsed, useRun } from "../../inbox/useRun";
 import { useTheme } from "../../theme";
@@ -109,10 +110,14 @@ export default function RunScreen() {
               </Text>
               {working && <Text style={[text.small, styles.numbers, { color: theme.muted }]}>{elapsed}</Text>}
             </View>
+            {run.stages && (working || run.state === "failed") && <Stages stages={run.stages} />}
             {run.reason && (
               <Text selectable style={[text.body, { color: theme.text }]}>
                 {run.reason}
               </Text>
+            )}
+            {run.logUrl && run.reason?.includes("CLAUDE_CODE_OAUTH_TOKEN") && (
+              <TextButton link label="Replace the token" icon="key" onPress={() => openLink(`${run.logUrl!.split("/actions/")[0]}/settings/secrets/actions`)} />
             )}
             <Instruction value={run.instruction} />
             {run.logUrl && <TextButton link label="Run log on GitHub" icon="link-external" onPress={() => openLink(run.logUrl!)} />}

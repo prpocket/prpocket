@@ -70,6 +70,7 @@ interface RunView {
   stagedSha?: string;         // only when staged or confirmed
   reason?: string;            // only when failed
   logUrl?: string;
+  stages?: { label: string; state: "waiting" | "running" | "done" | "failed"; startedAt?: string; seconds?: number }[]; // live, from GET /runs/:id
   createdAt: string;
 }
 ```

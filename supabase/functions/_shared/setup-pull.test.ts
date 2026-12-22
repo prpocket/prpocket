@@ -29,7 +29,7 @@ test("opens a setup PR inside the fork, and only there", async () => {
   assert.deepEqual(calls.map((c) => c[0]), ["branch", "file", "pull"]);
   for (const call of calls) assert.deepEqual(call[1], { owner: "me", repo: "r", branch: SETUP_BRANCH });
   assert.equal(calls[0][2], "d1");
-  assert.match(String(calls[1][3]), /run: npm ci/);
+  assert.match(String(calls[1][3]), /\(npm ci\)/);
   assert.equal(calls[2][2], "dev");
 });
 
