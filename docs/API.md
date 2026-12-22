@@ -132,8 +132,8 @@ Data: `{ kind: "needs_reply" | "ci_failing" | "conflict" | "run_staged" | "run_f
 3. The same token: PR search returns the user's PRs on projects without the app.
 4. Whether Supabase's GitHub sign-in can supply and refresh these tokens, or the backend must run the flow itself.
 5. The size limit of diffs GitHub returns, to set `truncated`.
+6. Confirm when the staged commit changes files under `.github/workflows/` (for example after merging upstream). GitHub is likely to refuse this without the `workflows` permission, which we don't request yet.
 
 ## 9. Needed in existing code
 
-- `AgentAdapter.confirm` must take the reviewed `stagedSha` and refuse if the staging branch has changed. Today it confirms whatever is there.
 - `packages/github` needs PR search, PR detail, comments, checks and compare.

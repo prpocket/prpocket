@@ -41,8 +41,8 @@ export interface AgentAdapter {
   readonly name: string;
   dispatch(task: AgentTask): Promise<RunHandle>;
   status(run: RunHandle): Promise<RunStatus>;
-  /** Moves the PR branch to the agent's work. Only for adapters that stage. */
-  confirm?(run: RunHandle): Promise<{ commitSha: string }>;
+  /** Moves the PR branch to the commit the user reviewed. Only for adapters that stage. */
+  confirm?(run: RunHandle, reviewedSha: string): Promise<{ commitSha: string }>;
 }
 
 export interface WorkflowRun {
@@ -150,10 +150,16 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     return { state: "staged", commitSha, url };
   }
 
-  /** Moves the PR branch to the staged commit, as the user and without force. */
-  async confirm(run: RunHandle): Promise<{ commitSha: string }> {
+  /**
+   * Moves the PR branch to the staged commit, as the user and without force.
+   * `reviewedSha` is the commit the user was shown; nothing else is ever used.
+   */
+  async confirm(run: RunHandle, reviewedSha: string): Promise<{ commitSha: string }> {
     const commitSha = await this.stagedSha(run);
     if (!commitSha || commitSha === run.beforeSha) throw new Error("there is no staged commit to confirm");
+    if (commitSha !== reviewedSha) {
+      throw new Error("the staged work changed since you reviewed it; review it again");
+    }
     const current = await this.github.getBranchSha(run.head);
     if (current !== run.beforeSha) {
       throw new Error("the PR branch changed while the agent was working; refresh and run it again");

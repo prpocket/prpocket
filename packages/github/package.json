@@ -6,7 +6,8 @@
   "main": "src/index.ts",
   "scripts": {
     "test": "node --test --experimental-strip-types src/*.test.ts",
-    "live": "node --experimental-strip-types scripts/live-check.ts"
+    "live": "node --experimental-strip-types scripts/live-check.ts",
+    "login-check": "node --experimental-strip-types scripts/login-check.ts"
   },
   "license": "MIT"
 }

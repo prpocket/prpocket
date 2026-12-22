@@ -124,9 +124,9 @@ test("confirm moves the PR branch to the staged commit, as a fast-forward", asyn
   const { state, client } = fakeGitHub();
   const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
   const run = await adapter.dispatch(task);
-  await assert.rejects(() => adapter.confirm(run), /no staged commit/);
+  await assert.rejects(() => adapter.confirm(run, "bbb"), /no staged commit/);
   state.branches["prpocket/fix-id1"] = "bbb";
-  assert.deepEqual(await adapter.confirm(run), { commitSha: "bbb" });
+  assert.deepEqual(await adapter.confirm(run, "bbb"), { commitSha: "bbb" });
   assert.deepEqual(state.moves, [{ head: task.head, sha: "bbb" }]);
 });
 
@@ -136,7 +136,17 @@ test("confirm refuses when the PR branch moved while the agent worked", async ()
   const run = await adapter.dispatch(task);
   state.branches["prpocket/fix-id1"] = "bbb";
   state.branches["fix/total"] = "ccc";
-  await assert.rejects(() => adapter.confirm(run), /branch changed/);
+  await assert.rejects(() => adapter.confirm(run, "bbb"), /branch changed/);
+  assert.deepEqual(state.moves, []);
+});
+
+test("confirm refuses staged work the user has not reviewed", async () => {
+  const { state, client } = fakeGitHub();
+  const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
+  const run = await adapter.dispatch(task);
+  state.branches["prpocket/fix-id1"] = "ddd"; // moved after the user saw "bbb"
+  await assert.rejects(() => adapter.confirm(run, "bbb"), /since you reviewed/);
+  await assert.rejects(() => adapter.confirm(run, ""), /since you reviewed/);
   assert.deepEqual(state.moves, []);
 });
 
