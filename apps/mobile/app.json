@@ -28,6 +28,12 @@
       "expo-font",
       "expo-notifications"
     ],
-    "scheme": "prpocket"
+    "scheme": "prpocket",
+    "extra": {
+      "eas": {
+        "projectId": "be29f98c-1352-4d17-af14-53d7d541374f"
+      }
+    },
+    "owner": "yousufffff"
   }
 }
