@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attachChecks, attachComment, buildInstruction, canUpdateBranch, groupInbox, knownBadges, mergeNote, mergePage, parsePatch, plainText, sortChecks, sortInbox, timeAgo } from "./logic.ts";
+import { attachChecks, attachComment, buildInstruction, canUpdateBranch, groupInbox, historyWarning, isConflict, knownBadges, mergeNote, mergePage, parsePatch, plainText, sortChecks, sortInbox, timeAgo } from "./logic.ts";
 import type { Badge, PrSummary } from "./types.ts";
 
 const pr = (id: string, badges: Badge[], updatedAt = "2026-12-20T00:00:00Z"): PrSummary => ({
@@ -82,6 +82,12 @@ test("groups the inbox by who has to act", () => {
   const groups = groupInbox([pr("reply", ["needs_reply"]), pr("ok", ["approved"]), pr("old", ["stale"]), pr("both", ["conflict", "stale"]), ready]);
   assert.deepEqual(groups.map((g) => [g.title, ids(g.data)]), [["Needs you", ["reply", "both", "ready"]], ["Waiting on others", ["ok"]], ["Quiet", ["old"]]]);
   assert.deepEqual(groupInbox([]), []);
+});
+
+test("tells a conflict from other failures, and warns about replaced history", () => {
+  assert.equal(isConflict(new Error("The latest code conflicts with this PR. Ask Claude to resolve the merge conflict.")), true);
+  assert.equal(isConflict(new Error("GitHub could not be read; try again")), false);
+  assert.match(historyWarning("fix/x"), /replaces the history of fix\/x.*must reset/);
 });
 
 test("numbers the lines of a patch", () => {

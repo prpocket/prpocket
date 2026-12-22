@@ -96,6 +96,13 @@ export function attachChecks(checks: readonly PrCheck[]): Attachment | null {
 export const canUpdateBranch = (pr: PrDetail, run: RunView | null): boolean =>
   (pr.behindBy ?? 0) > 0 && pr.checks.some((c) => c.state === "failed") && !pr.badges.includes("conflict") && !(run && isActive(run.state));
 
+/** Said before anything that replaces a branch's history. */
+export const historyWarning = (branch: string): string =>
+  `This replaces the history of ${branch}. Anyone with a local copy, you included, must reset theirs to match before working on it again.`;
+
+/** What the server says when the latest code can't be merged in without decisions. */
+export const isConflict = (error: unknown): boolean => error instanceof Error && /conflicts with this PR/i.test(error.message);
+
 export const CONFLICT: Attachment = {
   id: "conflict",
   title: "Merge conflict",
