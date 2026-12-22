@@ -47,7 +47,7 @@ export function AskSheet({ pr, now, words, attached, onWords, onAttached, onClos
     setBusy(true);
     setError(null);
     try {
-      onStarted(await prSource.startRun(pr.id, instruction, request.current.key));
+      onStarted(await prSource.startRun(pr.id, instruction, request.current.key, has("checks")));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
       setBusy(false);
@@ -131,7 +131,7 @@ export function AskSheet({ pr, now, words, attached, onWords, onAttached, onClos
 
           {(quick.length > 0 || comments.length > 0) && <SectionTitle>Add what Claude should see</SectionTitle>}
           {quick.map((a) => (
-            <Choice key={a.id} title={a.title} detail={a.text} on={has(a.id)} onPress={() => toggle(a)} />
+            <Choice key={a.id} title={a.title} detail={a.id === "checks" ? `${a.text}. Claude also gets the error output.` : a.text} on={has(a.id)} onPress={() => toggle(a)} />
           ))}
           {comments.map((thread) => {
             const a = attachComment(thread);

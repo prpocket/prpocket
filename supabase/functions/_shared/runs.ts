@@ -57,7 +57,7 @@ export const viewOf = (run: RunRow): RunView => ({
   createdAt: new Date(run.createdAt).toISOString(),
 });
 
-export type RunGitHub = GitHubClient & ForkInspector & Pick<GitHubRest, "getPull" | "compare">;
+export type RunGitHub = GitHubClient & ForkInspector & Pick<GitHubRest, "getPull" | "compare" | "getFailures">;
 
 export interface RunDeps {
   store: RunStore;
@@ -81,9 +81,9 @@ export async function startRun(
   deps: RunDeps,
   userId: string,
   prId: string,
-  body: { instruction?: unknown; requestKey?: unknown },
+  body: { instruction?: unknown; requestKey?: unknown; includeFailures?: unknown },
 ): Promise<RunView> {
-  const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
+  let instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
   const requestKey = typeof body.requestKey === "string" ? body.requestKey : "";
   if (!instruction) throw new ApiError("invalid_request", "Tell Claude what to do.");
   if (instruction.length > MAX_INSTRUCTION) throw new ApiError("invalid_request", `Keep it under ${MAX_INSTRUCTION} characters.`);
@@ -104,6 +104,9 @@ export async function startRun(
     throw new ApiError("setup_incomplete", missing.join(" "));
   }
 
+  // Claude can't open the original project's logs, so the errors go along with the task.
+  if (body.includeFailures === true) instruction += await failuresOf(github, row, pull.headSha);
+
   const run = { id: deps.newId(), prId, requestKey, instruction, createdAt: new Date(deps.now()).toISOString() };
   const outcome = await deps.store.create(userId, run);
   if (outcome === "active") throw new ApiError("run_active", "Claude already has a run on this PR.");
@@ -119,6 +122,21 @@ export async function startRun(
   }
   await deps.store.update(userId, run.id, { handle });
   return viewOf((await deps.store.get(userId, run.id))!);
+}
+
+const MAX_FAILURES = 9_000;
+
+async function failuresOf(github: RunGitHub, pr: { owner: string; repo: string }, sha: string): Promise<string> {
+  let failures;
+  try {
+    failures = await github.getFailures(pr.owner, pr.repo, sha);
+  } catch (error) {
+    // The task is still worth starting without them.
+    console.error("could not read failing checks:", error instanceof Error ? error.message : error);
+    return "";
+  }
+  const text = failures.filter((f) => f.error).map((f) => `Output of the failing check "${f.name}":\n${f.error}`).join("\n\n");
+  return text && `\n\n${text.slice(0, MAX_FAILURES)}`;
 }
 
 function startFailure(error: unknown, repo: string): ApiError {

@@ -6,6 +6,7 @@ import type {
 } from "../../agents/src/index.ts";
 import type { ForkInspector } from "../../agents/src/setup.ts";
 import type { JobStep } from "../../agents/src/stages.ts";
+import { errorsIn, logBeforeError } from "./failures.ts";
 
 export class GitHubError extends Error {
   readonly status: number;
@@ -235,6 +236,38 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     return null;
   }
 
+  /** What the failed checks of a commit reported, by check name. Null when GitHub shares nothing. */
+  async getFailures(owner: string, repo: string, sha: string): Promise<{ name: string; error: string | null }[]> {
+    const base = repoPath(owner, repo);
+    const data = await this.request("GET", `${base}/commits/${seg(sha)}/check-runs?per_page=100`);
+    const failed = list(data, "check_runs").filter((run) => checkState(run) === "failed").slice(0, 3);
+    return Promise.all(
+      failed.map(async (run) => {
+        const id = num(run, "id");
+        const notes = await this.orNull(`${base}/check-runs/${id}/annotations?per_page=100`, [403, 404]);
+        const errors = errorsIn(
+          (Array.isArray(notes) ? notes : []).map((n) => ({
+            level: String(n.annotation_level ?? ""),
+            path: String(n.path ?? ""),
+            line: typeof n.start_line === "number" ? n.start_line : null,
+            message: String(n.message ?? ""),
+          })),
+        );
+        return { name: str(run, "name"), error: errors ?? (await this.jobLog(base, id)) };
+      }),
+    );
+  }
+
+  /** Only GitHub Actions checks have a log, and GitHub may refuse to share it. */
+  private async jobLog(base: string, id: number): Promise<string | null> {
+    try {
+      return logBeforeError((await this.send("GET", `${base}/actions/jobs/${id}/logs`)).text);
+    } catch (error) {
+      if (error instanceof GitHubError && !error.rateLimited) return null;
+      throw error;
+    }
+  }
+
   async getFile(owner: string, repo: string, path: string): Promise<string | null> {
     const data = await this.orNull(`${repoPath(owner, repo)}/contents/${refPath(path)}`, [404]);
     if (data === null) return null;
@@ -435,7 +468,7 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     return (await this.send(method, path, body)).json;
   }
 
-  private async send(method: string, path: string, body?: unknown): Promise<{ json: unknown; headers: Headers }> {
+  private async send(method: string, path: string, body?: unknown): Promise<{ json: unknown; text: string; headers: Headers }> {
     const response = await this.doFetch(this.baseUrl + path, {
       method,
       headers: {
@@ -476,7 +509,7 @@ export class GitHubRest implements GitHubClient, ForkInspector {
         limited ? { retryAfter: Math.max(1, retryAfter) } : undefined,
       );
     }
-    return { json, headers: response.headers };
+    return { json, text, headers: response.headers };
   }
 }
 

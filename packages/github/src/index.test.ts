@@ -162,3 +162,18 @@ test("the agent's closing message is read from the run's annotations", async () 
   assert.deepEqual(calls.map((c) => new URL(c.url).pathname), ["/repos/me/app/actions/runs/5/jobs", "/repos/me/app/check-runs/9/annotations"]);
   assert.equal(await fake(() => ({ status: 403, json: { message: "no" } })).client.getRunNote("me", "app", 5), null);
 });
+
+test("failures come from annotations, then from the log, and a refusal is not an error", async () => {
+  const { client } = fake((c) => {
+    if (c.url.includes("/commits/")) {
+      const run = (id: number, conclusion: string) => ({ id, name: `c${id}`, status: "completed", conclusion });
+      return { json: { check_runs: [run(1, "failure"), run(2, "success"), run(3, "failure"), run(4, "failure")] } };
+    }
+    if (c.url.includes("/check-runs/1/")) return { json: [{ annotation_level: "failure", path: "a.ts", start_line: 2, message: "bad type" }] };
+    if (c.url.includes("/annotations")) return { json: [] };
+    return c.url.includes("/jobs/3/") ? { json: "expected 2" } : { status: 403, json: { message: "no" } };
+  });
+  assert.deepEqual(await client.getFailures("up", "app", "abc"), [
+    { name: "c1", error: "a.ts:2\nbad type" }, { name: "c3", error: '"expected 2"' }, { name: "c4", error: null },
+  ]);
+});

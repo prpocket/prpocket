@@ -150,7 +150,7 @@ export default function PrScreen() {
 
         {detail.setup.ready && detail.setup.outdated && (
           <TextButton
-            label="Faster runs are available. Update the workflow"
+            label="A better Claude workflow is available. Update"
             icon="zap"
             onPress={() => router.push({ pathname: "/setup/[id]", params: { id: detail.id } })}
           />
@@ -210,7 +210,7 @@ function Overview({ pr, run }: { pr: PrDetail; run: RunView | null }) {
               <Icon name="chevron-right" color={theme.muted} />
             </View>
             <Text numberOfLines={3} style={[text.small, { color: theme.muted }]}>
-              {finished.reason ?? finished.instruction}
+              {plainText(finished.reason ?? finished.instruction)}
             </Text>
           </Card>
         </Pressable>
