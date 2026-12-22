@@ -179,9 +179,9 @@ export async function prepareBranch(
   return head;
 }
 
-export type IssueRoute = { name: "detail" | "forget" | "startRun" | "setup"; id: string };
+export type IssueRoute = { name: "detail" | "forget" | "startRun" | "setup" | "answer" | "close"; id: string };
 
-/** `/issues/:id`, `/issues/:id/runs` and `/issues/:id/setup`. */
+/** `/issues/:id`, and `/runs`, `/setup`, `/comments` or `/close` after that. */
 export function issueRoute(method: string, url: string): IssueRoute {
   const parts = new URL(url).pathname.split("/").filter(Boolean);
   const [id, action, extra] = parts.slice(parts.indexOf("issues") + 1);
@@ -190,6 +190,8 @@ export function issueRoute(method: string, url: string): IssueRoute {
     if (method === "DELETE" && !action) return { name: "forget", id };
     if (method === "POST" && action === "runs") return { name: "startRun", id };
     if (method === "POST" && action === "setup") return { name: "setup", id };
+    if (method === "POST" && action === "comments") return { name: "answer", id };
+    if (method === "POST" && action === "close") return { name: "close", id };
   }
   throw new ApiError("not_found", "no such endpoint");
 }

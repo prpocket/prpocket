@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { useTheme } from "../theme";
 import { Avatar, Icon, type IconName, text } from "../ui";
+import { labelColor } from "./labels";
 import type { Label } from "./types";
 
 interface Props {
@@ -56,7 +57,7 @@ export function BoardRow({ number, title, author, facts, labels, when, hint, bus
         <View style={styles.facts}>
           {labels.map((label) => (
             <View key={label.name} style={[styles.label, { borderColor: theme.border }]}>
-              <View style={[styles.dot, { backgroundColor: /^[\da-f]{6}$/i.test(label.color) ? `#${label.color}` : theme.muted }]} />
+              <View style={[styles.dot, { backgroundColor: labelColor(label.color, theme.muted) }]} />
               <Text numberOfLines={1} style={[styles.labelText, { color: theme.muted }]}>
                 {label.name}
               </Text>

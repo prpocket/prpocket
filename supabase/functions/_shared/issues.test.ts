@@ -75,7 +75,7 @@ function world() {
     commitsSince: async () => [{ sha: "c1", tree: "t", parents: ["d1"], message: "m" }],
     compare: async () => ({ truncated: false, files: [{ path: "a.js", additions: 1, deletions: 0, status: "modified", patch: "+x" }] }),
     findGuides: async () => ({ guide: null, template: state.template ? { owner: "up", repo: "app", path: "t", url: "u" } : null }),
-    getIssue: async () => ({ ...issue, isPrivate: state.isPrivate, open: true, body: "b", author: "ann", createdAt: "2026-12-01T00:00:00Z", labels: [], assignees: [], pulls: [], comments: [], totalComments: 0, defaultBranch: "dev" }),
+    getIssue: async () => ({ ...issue, isPrivate: state.isPrivate, open: true, canTriage: false, canClose: false, body: "b", author: "ann", createdAt: "2026-12-01T00:00:00Z", labels: [], assignees: [], pulls: [], comments: [], totalComments: 0, defaultBranch: "dev" }),
   };
   const issues = {
     get: async (user: string, row: string) => (user === "u" && row === ISSUE ? { ...issue } : null),

@@ -12,6 +12,7 @@ import { ConversationCard } from "../../inbox/ConversationCard";
 import { Dock, DockBar } from "../../inbox/DockBar";
 import { ApiError } from "../../inbox/http";
 import { type Attachment, canUpdateBranch, CHECK_LABEL, isActive, plainText, REVIEW_LABEL, RUN_LABEL, runLabel, sortChecks, timeAgo } from "../../inbox/logic";
+import { LabelsSheet } from "../../inbox/LabelsSheet";
 import { ExplainCard } from "../../inbox/ExplainCard";
 import { LongText } from "../../inbox/LongText";
 import { type NextAction, nextStep } from "../../inbox/next";
@@ -40,6 +41,7 @@ export default function PrScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<Tab>("Overview");
   const [asking, setAsking] = useState(false);
+  const [labeling, setLabeling] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [words, setWords] = useState("");
   const [attached, setAttached] = useState<Attachment[]>([]);
@@ -237,6 +239,7 @@ export default function PrScreen() {
             onAsk={() => setAsking(true)}
           />
         )}
+        {tab === "Overview" && !mine && <TextButton icon="tag" label="Change labels" onPress={() => setLabeling(true)} />}
         {tab === "Overview" && <Overview pr={detail} run={mine ? run : null} question={question} checkup={checkup} onAsk={canAsk ? ask : undefined} />}
         {tab === "Comments" && (
           <Comments
@@ -266,6 +269,7 @@ export default function PrScreen() {
       ) : (
         <ClaudeBar pr={detail} run={run} onAsk={() => setAsking(true)} />
       )}
+      {labeling && <LabelsSheet item={detail} onClose={() => setLabeling(false)} onSaved={() => setLabeling(false)} />}
       {asking && (
         <AskSheet
           pr={detail}

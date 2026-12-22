@@ -14,6 +14,8 @@ const answer = (more: object = {}) => ({ data: { repository: { name: "r", isPriv
 test("an issue comes with its discussion and with the open pull requests that solve it", async () => {
   const found = (await client(answer()).getIssue("o", "r", 12))!;
   assert.deepEqual([found.author, found.open, found.assignees, found.defaultBranch, found.totalComments], ["ghost", true, ["ann"], "dev", 40]);
+  assert.deepEqual([found.canTriage, found.canClose], [false, false]);
+  assert.equal((await client(answer({ viewerDidAuthor: true })).getIssue("o", "r", 12))!.canClose, true);
   assert.deepEqual(found.pulls, [{ number: 13, url: "u13", author: "eve" }]);
   assert.deepEqual(found.comments.map((c) => [c.author, c.isBot, c.body]), [["stale", true, "Still there?"]]);
   assert.equal((await client(answer({ state: "CLOSED" })).getIssue("o", "r", 12))!.open, false);

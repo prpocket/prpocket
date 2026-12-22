@@ -1,4 +1,6 @@
 // One issue with its discussion, and whether someone is already working on it.
+import { canTriage } from "./labels.ts";
+
 export interface IssueDetail {
   owner: string;
   repo: string;
@@ -7,6 +9,9 @@ export interface IssueDetail {
   title: string;
   url: string;
   open: boolean;
+  /** Whether the user is on the project's team. */
+  canTriage: boolean;
+  canClose: boolean;
   /** GitHub Markdown. */
   body: string;
   author: string;
@@ -23,9 +28,9 @@ export interface IssueDetail {
 
 export const ISSUE_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
-    name isPrivate owner { login } defaultBranchRef { name }
+    name isPrivate viewerPermission owner { login } defaultBranchRef { name }
     issue(number: $number) {
-      number title url state body createdAt
+      number title url state body createdAt viewerDidAuthor
       author { login }
       labels(first: 10) { nodes { name color } }
       assignees(first: 10) { nodes { login } }
@@ -51,6 +56,8 @@ export function toIssueDetail(repository: Raw): IssueDetail | null {
     title: String(issue.title),
     url: String(issue.url),
     open: issue.state === "OPEN",
+    canTriage: canTriage(repository.viewerPermission),
+    canClose: canTriage(repository.viewerPermission) || issue.viewerDidAuthor === true,
     body: String(issue.body ?? ""),
     author: login(issue.author),
     createdAt: String(issue.createdAt),

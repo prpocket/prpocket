@@ -55,6 +55,7 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 - Saved replies for the things you write in every review. They stay on your phone.
 - For someone else's pull request: Claude explains what it does, where to look first and what could go wrong. It only reads, and the review stays yours.
 - **Solve an issue**: open one from a project, and Claude works on it in your fork, on the project's latest code. You read the change, push it, and open the pull request yourself. The app warns you when someone else is already on it.
+- For maintainers: answer an issue, close it, and set labels on issues and pull requests.
 
 **Planned, not started:** comparing two AI agents on one task, and app store builds. See [the plan](docs/PLAN.md).
 

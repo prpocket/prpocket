@@ -6,6 +6,7 @@ import { forgetIssue, getIssue, type IssueDeps, issueRoute, storedIssue } from "
 import { issueStore } from "../_shared/issues-store.ts";
 import { startIssueRun } from "../_shared/runs.ts";
 import { openSetupPull } from "../_shared/setup-pull.ts";
+import { answerIssue, closeIssue } from "../_shared/triage.ts";
 import { admin, json, serve } from "../_shared/server.ts";
 
 serve(async (request) => {
@@ -23,6 +24,11 @@ serve(async (request) => {
       // Claude works in the user's own copy, as it does when they read someone else's pull request.
       const issue = await storedIssue(store, user.id, to.id);
       return json(await openSetupPull({ pr: async () => ({ ...issue, role: "reviewer" }), github }, user.id, to.id));
+    }
+    if (to.name === "answer") return json(await answerIssue({ issues: store, github }, user, to.id, (await request.json().catch(() => null)) ?? {}));
+    if (to.name === "close") {
+      await closeIssue({ issues: store, github }, user, to.id, (await request.json().catch(() => null)) ?? {});
+      return new Response(null, { status: 204 });
     }
     await forgetIssue(deps, user, to.id);
     return new Response(null, { status: 204 });

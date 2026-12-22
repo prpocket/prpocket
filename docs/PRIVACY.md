@@ -40,7 +40,7 @@ While notifications are on, the backend reads your pull requests from GitHub eve
 ## Who else handles your data
 
 - **Supabase** hosts the backend and database. ([Privacy policy](https://supabase.com/privacy))
-- **GitHub** receives what you do through PRPocket: starting a run, pushing a change, posting a review. ([Privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement))
+- **GitHub** receives what you do through PRPocket: starting a run, pushing a change, posting a review or an answer, changing labels. ([Privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement))
 - **Expo**, and then **Apple** or **Google**, deliver notifications if you turn them on. They receive your phone's address, the pull request's repository, number and title (for an issue, its repository and number), and what happened, such as "A check failed". Never a comment or Claude's words. ([Expo's privacy policy](https://expo.dev/privacy))
 - **Anthropic** receives your instruction, the earlier request and result when you reply to Claude, and the project's code when Claude runs. If you ask about someone else's pull request, that includes its description, commits and code. For an issue, it includes the issue's text and the comments you pick. This happens in GitHub Actions in **your own fork**, with **your own** Claude account. PRPocket's backend never contacts Anthropic. ([Privacy policy](https://www.anthropic.com/legal/privacy))
 

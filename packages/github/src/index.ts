@@ -8,6 +8,7 @@ import type { ForkInspector } from "../../agents/src/setup.ts";
 import type { JobStep } from "../../agents/src/stages.ts";
 import { type Board, BOARD_QUERY, countsQuery, type ProjectCounts, toBoard, toCounts } from "./board.ts";
 import { type Conversation, CONVERSATIONS_QUERY, toConversation } from "./conversations.ts";
+import { type LabelChoice, LABELS_QUERY, toLabelChoice } from "./labels.ts";
 import { ISSUE_QUERY, type IssueDetail, toIssueDetail } from "./issues.ts";
 import { errorsIn, logBeforeError } from "./failures.ts";
 import { type BranchCommit, type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
@@ -649,6 +650,37 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     if (data?.repository) return toBoard(data.repository);
     if (errors?.some((e) => e.type === "NOT_FOUND")) return null;
     throw graphQLFailure(errors, headers);
+  }
+
+  /** Null when nothing has this number, or the user can't see it. */
+  async getLabels(owner: string, repo: string, number: number): Promise<LabelChoice | null> {
+    const pages: LabelChoice[] = [];
+    let after: string | null = null;
+    do {
+      const { json, headers } = await this.send("POST", "/graphql", { query: LABELS_QUERY, variables: { owner, repo, number, after } }, true);
+      const { data, errors } = (json ?? {}) as { data?: { repository?: Record<string, unknown> | null } | null; errors?: GraphQLError[] };
+      const read = data?.repository ? toLabelChoice(data.repository) : null;
+      if (!read) {
+        if (errors?.some((e) => e.type === "NOT_FOUND")) return null;
+        throw graphQLFailure(errors, headers);
+      }
+      pages.push(read.choice);
+      after = read.next;
+    } while (after && pages.length < 5);
+    return { ...pages[0], all: pages.flatMap((p) => p.all) };
+  }
+
+  /** GitHub makes a new label out of a name it doesn't know, so check the names first. */
+  async addLabels(item: PrRef, labels: string[]): Promise<void> {
+    await this.request("POST", `${repoPath(item.owner, item.repo)}/issues/${item.number}/labels`, { labels });
+  }
+
+  async removeLabel(item: PrRef, label: string): Promise<void> {
+    await this.request("DELETE", `${repoPath(item.owner, item.repo)}/issues/${item.number}/labels/${encodeURIComponent(label)}`);
+  }
+
+  async closeIssue(issue: PrRef, reason: "completed" | "not_planned"): Promise<void> {
+    await this.request("PATCH", `${repoPath(issue.owner, issue.repo)}/issues/${issue.number}`, { state: "closed", state_reason: reason });
   }
 
   /** Null when there is no such issue, or the user can't see it. */

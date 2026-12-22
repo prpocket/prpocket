@@ -93,6 +93,7 @@ interface Board {             // read live, most recently updated pull requests 
 interface IssueView {         // read live
   id: string; owner: string; repo: string; number: number; title: string; url: string;
   open: boolean; body: string; author: string; createdAt: string;
+  canTriage: boolean; canClose: boolean; // canTriage: the user is on the project's team
   labels: { name, color }[]; assignees: string[];
   pulls: { number, url, author }[];  // open pull requests that solve it
   comments: { author, isBot, body, at, url }[]; totalComments: number; // the newest ones, oldest first
@@ -181,7 +182,11 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `GET /projects/:owner/:repo?after=` | | `Board` |
 | `POST /projects/:owner/:repo/pulls/:number` | | `{ id }`: makes the pull request available under `/prs/:id`. Only for added projects |
 | `POST /projects/:owner/:repo/issues/:number` | | `{ id }`: makes the issue available under `/issues/:id`. Only for added projects |
+| `GET /projects/:owner/:repo/labels/:number` | | `{ canTriage, all: { name, color, description? }[], on: string[] }`: the project's labels, and the names of those this issue or pull request has |
+| `POST /projects/:owner/:repo/labels/:number` | `{ add?, remove? }`: names | `{ labels }`: what it has now. A name the project doesn't have is refused, never created |
 | `GET /issues/:id` | | `IssueView` |
+| `POST /issues/:id/comments` | `{ body }` | `{ url }`: posts an answer as the user |
+| `POST /issues/:id/close` | `{ reason: "completed" \| "not_planned" }` | `204` |
 | `POST /issues/:id/runs` | As for a pull request, without `includeFailures` | `RunView` |
 | `POST /issues/:id/setup` | | As for a pull request |
 | `DELETE /issues/:id` | | `204`: takes it off the list. Its branch is deleted only when nothing was pushed to it. `run_active` while a run is open |

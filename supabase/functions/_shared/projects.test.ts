@@ -101,7 +101,9 @@ test("routes", () => {
   assert.deepEqual(projectRoute("PUT", `${base}/up/app`), { name: "add", owner: "up", repo: "app" });
   assert.deepEqual(projectRoute("DELETE", `${base}/up/app`), { name: "remove", owner: "up", repo: "app" });
   assert.deepEqual(projectRoute("POST", `${base}/up/app/pulls/7`), { name: "open", owner: "up", repo: "app", number: 7 });
-  for (const [method, path] of [["POST", "/up/app"], ["GET", "/up"], ["POST", "/up/app/pulls/x"], ["POST", "/up/app/pulls/7/merge"], ["GET", "/up/app/pulls/7"]]) {
+  assert.deepEqual(projectRoute("GET", `${base}/up/app/labels/7`), { name: "labels", owner: "up", repo: "app", number: 7 });
+  assert.deepEqual(projectRoute("POST", `${base}/up/app/labels/7`), { name: "changeLabels", owner: "up", repo: "app", number: 7 });
+  for (const [method, path] of [["PUT", "/up/app/labels/7"], ["POST", "/up/app"], ["GET", "/up"], ["POST", "/up/app/pulls/x"], ["POST", "/up/app/pulls/7/merge"], ["GET", "/up/app/pulls/7"]]) {
     assert.throws(() => projectRoute(method, base + path), code("not_found"));
   }
 });

@@ -187,7 +187,18 @@ export type Stage = "merge" | "review" | "author" | "draft";
 export interface Label {
   name: string;
   color: string;
+  description?: string;
 }
+
+export interface LabelChoice {
+  /** Whether the user is on the project's team. */
+  canTriage: boolean;
+  all: Label[];
+  /** Names of those it has now. */
+  on: string[];
+}
+
+export type CloseReason = "completed" | "not_planned";
 
 export interface BoardPull {
   number: number;
@@ -234,6 +245,8 @@ export interface IssueView extends ProjectRef {
   title: string;
   url: string;
   open: boolean;
+  canTriage: boolean;
+  canClose: boolean;
   body: string;
   author: string;
   createdAt: string;
@@ -321,6 +334,12 @@ export interface PrSource {
   getIssue(id: string): Promise<IssueView>;
   /** Takes it off the user's list. Its branch is deleted only when nothing was pushed to it. */
   forgetIssue(id: string): Promise<void>;
+  /** Posts it on GitHub as the user. */
+  answerIssue(id: string, body: string): Promise<{ url: string }>;
+  closeIssue(id: string, reason: CloseReason): Promise<void>;
+  /** For issues and pull requests alike. */
+  getLabels(project: ProjectRef, number: number): Promise<LabelChoice>;
+  changeLabels(project: ProjectRef, number: number, change: { add: string[]; remove: string[] }): Promise<{ labels: Label[] }>;
   me(): Promise<Me>;
   /** Removes everything PRPocket stores about the user, and their account. */
   deleteAccount(): Promise<void>;

@@ -1,5 +1,5 @@
 // The real data source, following docs/API.md sections 4 and 5.
-import type { Board, CheckupItem, IssueView, Me, PrDetail, PrFiles, PrPage, ProjectRef, ProjectView, PrSource, RunDiff, RunView, StartedIssue } from "./types.ts";
+import type { Board, CheckupItem, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, ProjectRef, ProjectView, PrSource, RunDiff, RunView, StartedIssue } from "./types.ts";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -102,6 +102,23 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
     },
     async forgetIssue(id) {
       await call(`/issues/${encodeURIComponent(id)}`, "DELETE");
+    },
+    async answerIssue(id, body) {
+      const answer = (await call(`/issues/${encodeURIComponent(id)}/comments`, "POST", { body })) as { url: string } | null;
+      return { url: answer?.url ?? "" };
+    },
+    async closeIssue(id, reason) {
+      await call(`/issues/${encodeURIComponent(id)}/close`, "POST", { reason });
+    },
+    async getLabels(project, number) {
+      const choice = (await call(projectPath(project, `/labels/${number}`), "GET")) as LabelChoice | null;
+      if (!Array.isArray(choice?.all) || !Array.isArray(choice.on)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return choice;
+    },
+    async changeLabels(project, number, change) {
+      const changed = (await call(projectPath(project, `/labels/${number}`), "POST", change)) as { labels: Label[] } | null;
+      if (!Array.isArray(changed?.labels)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return changed;
     },
     startRun: (prId, instruction, requestKey, { onIssue, ...options } = {}) =>
       run(`/${onIssue ? "issues" : "prs"}/${encodeURIComponent(prId)}/runs`, "POST", { instruction, requestKey, ...options }),

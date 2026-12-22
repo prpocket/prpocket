@@ -7,6 +7,7 @@ import { openIssue } from "../_shared/issues.ts";
 import { issueStore } from "../_shared/issues-store.ts";
 import { runStore } from "../_shared/runs-store.ts";
 import { projectStore } from "../_shared/projects-store.ts";
+import { changeLabels, getLabels } from "../_shared/triage.ts";
 import { admin, json, serve } from "../_shared/server.ts";
 
 serve(async (request) => {
@@ -27,6 +28,8 @@ serve(async (request) => {
     if (to.name === "openIssue") {
       return json(await openIssue({ store: issues, runs: runStore(db), github }, user, to, to.number));
     }
+    if (to.name === "labels") return json(await getLabels({ issues, github }, to, to.number));
+    if (to.name === "changeLabels") return json(await changeLabels({ issues, github }, to, to.number, (await request.json().catch(() => null)) ?? {}));
     await removeProject(deps, user, to);
     return new Response(null, { status: 204 });
   } catch (error) {

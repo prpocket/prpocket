@@ -40,7 +40,7 @@ const isOwner = (s: string): boolean => /^[a-z\d][a-z\d-]{0,38}$/i.test(s);
 const isRepo = (s: string): boolean => /^[\w.-]{1,100}$/.test(s) && !/^\.+$/.test(s);
 const stops = (error: unknown): boolean => !(error instanceof GitHubError) || error.status === 401;
 
-function checked({ owner, repo }: ProjectRef): ProjectRef {
+export function checked({ owner, repo }: ProjectRef): ProjectRef {
   if (!isOwner(owner) || !isRepo(repo)) throw new ApiError("invalid_request", "Write a project as owner/name, for example facebook/react.");
   return { owner, repo };
 }
@@ -113,9 +113,9 @@ export async function openPull(deps: ProjectDeps, user: User, project: ProjectRe
   return { id: await deps.store.visit(user.id, role, found) };
 }
 
-export type ProjectRoute = { name: "list" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "add" | "remove" } & ProjectRef) | ({ name: "open" | "openIssue"; number: number } & ProjectRef);
+export type ProjectRoute = { name: "list" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "add" | "remove" } & ProjectRef) | ({ name: "open" | "openIssue" | "labels" | "changeLabels"; number: number } & ProjectRef);
 
-/** `/projects`, `/projects/:owner/:repo`, and `/pulls/:number` or `/issues/:number` after that. */
+/** `/projects`, `/projects/:owner/:repo`, and `/pulls/:number`, `/issues/:number` or `/labels/:number` after that. */
 export function projectRoute(method: string, url: string): ProjectRoute {
   const { pathname, searchParams } = new URL(url);
   const parts = pathname.split("/").filter(Boolean);
@@ -128,6 +128,9 @@ export function projectRoute(method: string, url: string): ProjectRoute {
   }
   if (method === "POST" && (kind === "pulls" || kind === "issues") && /^\d{1,9}$/.test(number ?? "") && !extra) {
     return { name: kind === "pulls" ? "open" : "openIssue", owner, repo, number: Number(number) };
+  }
+  if ((method === "GET" || method === "POST") && kind === "labels" && /^\d{1,9}$/.test(number ?? "") && !extra) {
+    return { name: method === "GET" ? "labels" : "changeLabels", owner, repo, number: Number(number) };
   }
   throw new ApiError("not_found", "no such endpoint");
 }

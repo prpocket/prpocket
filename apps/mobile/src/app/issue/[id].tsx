@@ -4,11 +4,13 @@ import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleS
 
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
+import { AnswerSheet } from "../../inbox/AnswerSheet";
 import { DockBar } from "../../inbox/DockBar";
 import { ApiError } from "../../inbox/http";
 import { takenBy } from "../../inbox/issue";
 import { IssueSheet } from "../../inbox/IssueSheet";
 import { isActive, plainText, runLabel, timeAgo } from "../../inbox/logic";
+import { LabelsSheet } from "../../inbox/LabelsSheet";
 import { LongText } from "../../inbox/LongText";
 import { prSource } from "../../inbox/source";
 import type { IssueView, RunView } from "../../inbox/types";
@@ -26,7 +28,8 @@ export default function IssueScreen() {
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
-  const [asking, setAsking] = useState(false);
+  const [sheet, setSheet] = useState<"claude" | "answer" | "labels" | null>(null);
+  const [draft, setDraft] = useState("");
   const [removing, setRemoving] = useState(false);
 
   const messageOf = useCallback(
@@ -132,6 +135,10 @@ export default function IssueScreen() {
           {issue.title}
         </Text>
         {issue.labels.length > 0 && <Text style={[text.small, { color: theme.muted }]}>{issue.labels.map((l) => l.name).join(" · ")}</Text>}
+        <View style={styles.row}>
+          <Button kind="quiet" fill icon="comment" label="Answer" onPress={() => setSheet("answer")} />
+          {issue.canTriage && <Button kind="quiet" fill icon="tag" label="Labels" onPress={() => setSheet("labels")} />}
+        </View>
 
         {taken && (
           <View style={[styles.notice, { backgroundColor: theme.notice }]}>
@@ -212,7 +219,7 @@ export default function IssueScreen() {
           onPress={() => openRun(active)}
         />
       ) : ready ? (
-        <DockBar icon="sparkle-fill" label={issue.openUrl ? "Ask Claude for more" : "Solve with Claude"} hint="Or just ask about it" onPress={() => setAsking(true)} />
+        <DockBar icon="sparkle-fill" label={issue.openUrl ? "Ask Claude for more" : "Solve with Claude"} hint="Or just ask about it" onPress={() => setSheet("claude")} />
       ) : home ? (
         <DockBar
           icon="tools"
@@ -221,12 +228,34 @@ export default function IssueScreen() {
           onPress={() => router.push({ pathname: "/setup/[id]", params: { id, issue: "1" } })}
         />
       ) : null}
-      {asking && (
+      {sheet === "answer" && (
+        <AnswerSheet
+          issue={issue}
+          body={draft}
+          onBody={setDraft}
+          onClose={() => setSheet(null)}
+          onDone={() => {
+            setSheet(null);
+            void load();
+          }}
+        />
+      )}
+      {sheet === "labels" && (
+        <LabelsSheet
+          item={issue}
+          onClose={() => setSheet(null)}
+          onSaved={(labels) => {
+            setSheet(null);
+            setIssue({ ...issue, labels });
+          }}
+        />
+      )}
+      {sheet === "claude" && (
         <IssueSheet
           issue={issue}
-          onClose={() => setAsking(false)}
+          onClose={() => setSheet(null)}
           onStarted={(run) => {
-            setAsking(false);
+            setSheet(null);
             openRun(run);
           }}
         />

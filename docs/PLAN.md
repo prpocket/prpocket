@@ -38,12 +38,13 @@ Agreed in [API.md](API.md), being built in parallel. Move a line to "Done" once 
 - For maintainers: Claude explains someone else's pull request before you review it, reading only. It worked on a small test pull request on GitHub on 23 December 2026, started without the app. Not yet tried from a phone or on a large pull request.
 - The Projects tab for maintainers: everything open in a project, by whose turn it is. Saved replies for reviews.
 - Solving an issue: Claude works on a new branch in your fork, and you open the pull request on GitHub. Not yet run on GitHub from start to end.
+- For maintainers: answering and closing issues, and labels. Not yet tried on GitHub.
 - Project documents, issue templates and automatic checks (CI).
 
 ## Next
 
 1. **Notifications for real changes.** The first one arrived on an iPhone in Expo Go on 23 December 2026. One for a finished run or a changed pull request has not been seen yet. Expo Go on Android can't show them.
-2. **For maintainers:** labels, and answering issues.
+2. **For maintainers:** ask maintainers what they miss most, then build that. Candidates: issues from Jira, for projects that don't use GitHub's, and assigning issues.
 3. **Comparing agents.** A second agent behind the `AgentAdapter` interface, the same task given to both, and the two changes side by side.
 4. **Store builds.** Test builds first (TestFlight and Google Play testing), then the stores. Needs a [privacy page](PRIVACY.md) at a public address, a contact address, a demo account for reviewers, screenshots, and testing on a real Android phone.
 
