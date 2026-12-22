@@ -11,6 +11,7 @@ import {
 } from "../../../packages/github/src/index.ts";
 import { badgesFor, botReview, isApproved, needsReply, reviewersFor, type Badge, type PrFacts, type Reviewer } from "./badges.ts";
 import { ApiError } from "./errors.ts";
+import { offerForPull, type OneCommit, type OneCommitReads } from "./one-commit.ts";
 import { viewOf, type RunStore, type RunView } from "./runs.ts";
 
 export interface PrRow {
@@ -52,7 +53,7 @@ export interface InboxStore {
   deleteRows(userId: string, ids: string[]): Promise<void>;
 }
 
-export type InboxGitHub = ForkInspector &
+export type InboxGitHub = ForkInspector & OneCommitReads &
   Pick<
     GitHubRest,
     | "searchOpenPulls"
@@ -106,6 +107,7 @@ export interface PrDetail extends PrSummary {
   threads: Omit<PullComment, "reviewState">[];
   checks: Check[];
   setup: SetupReport;
+  oneCommit?: OneCommit;
 }
 
 export const PAGE_SIZE = 30;
@@ -309,11 +311,13 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     await deps.store.deleteRows(user.id, [row.id]);
     throw gone;
   }
-  const [{ facts, comments, checks, reviews }, setup, run, behindBy] = await Promise.all([
-    readAll(github, row, pull, user.login),
+  const read = readAll(github, row, pull, user.login);
+  const [{ facts, comments, checks, reviews }, setup, run, behindBy, oneCommit] = await Promise.all([
+    read,
     setupFor(github, pull.head),
     deps.runs?.latestFor(user.id, row.id),
     pull.head && pull.baseBranch ? github.behindBy(row, pull.baseBranch, pull.head) : null,
+    offerForPull(github, row, pull, user.login, async () => (await read).checks),
   ]);
   const update = {
     title: pull.title,
@@ -341,6 +345,7 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
       .map(({ reviewState: _, ...c }) => ({ ...c, body: c.body.slice(0, MAX_BODY) })),
     checks,
     setup,
+    ...(oneCommit ? { oneCommit } : {}),
   };
 }
 

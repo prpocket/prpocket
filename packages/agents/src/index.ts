@@ -168,12 +168,8 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     return { state: "staged", commitSha, url };
   }
 
-  /**
-   * Moves the PR branch to the staged work, as the user and without force. The
-   * user reviewed it and answers for it, so the commit carries their name.
-   * `reviewedSha` is the commit the user was shown; nothing else is ever used.
-   */
-  async confirm(run: RunHandle, reviewedSha: string): Promise<{ commitSha: string }> {
+  /** Refuses unless the staged work is what the user was shown, and the PR branch is where the agent found it. */
+  async checkReviewed(run: RunHandle, reviewedSha: string): Promise<void> {
     const commitSha = await this.stagedSha(run);
     if (!commitSha || commitSha === run.beforeSha) throw new Error("there is no staged commit to confirm");
     if (commitSha !== reviewedSha) {
@@ -183,7 +179,16 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     if (current !== run.beforeSha) {
       throw new Error("the PR branch changed while the agent was working; refresh and run it again");
     }
-    const own = await this.github.commitAsUser(run.head, run.beforeSha, commitSha);
+  }
+
+  /**
+   * Moves the PR branch to the staged work, as the user and without force. The
+   * user reviewed it and answers for it, so the commit carries their name.
+   * `reviewedSha` is the commit the user was shown; nothing else is ever used.
+   */
+  async confirm(run: RunHandle, reviewedSha: string): Promise<{ commitSha: string }> {
+    await this.checkReviewed(run, reviewedSha);
+    const own = await this.github.commitAsUser(run.head, run.beforeSha, reviewedSha);
     await this.github.fastForwardBranch(run.head, own);
     return { commitSha: own };
   }

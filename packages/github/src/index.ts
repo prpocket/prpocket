@@ -7,7 +7,7 @@ import type {
 import type { ForkInspector } from "../../agents/src/setup.ts";
 import type { JobStep } from "../../agents/src/stages.ts";
 import { errorsIn, logBeforeError } from "./failures.ts";
-import { type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
+import { type BranchCommit, type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
 
 export class GitHubError extends Error {
   readonly status: number;
@@ -99,6 +99,11 @@ const seg = (s: string): string => encodeURIComponent(s);
 const refPath = (branch: string): string => branch.split("/").map(seg).join("/");
 const repoPath = (owner: string, repo: string): string => `/repos/${seg(owner)}/${seg(repo)}`;
 
+// REST can't name the commit it expects to replace, so this one call is GraphQL.
+const REPLACE_REF = `mutation($repo: ID!, $name: GitRefname!, $from: GitObjectID!, $to: GitObjectID!) {
+  updateRefs(input: { repositoryId: $repo, refUpdates: [{ name: $name, beforeOid: $from, afterOid: $to, force: true }] }) { clientMutationId }
+}`;
+
 /** The GitHub calls PRPocket's adapters need, over plain REST. */
 export class GitHubRest implements GitHubClient, ForkInspector {
   private readonly token: string;
@@ -183,6 +188,94 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   async mergeInto(head: HeadRef, sha: string, message: string): Promise<boolean> {
     const data = await this.request("POST", `${repoPath(head.owner, head.repo)}/merges`, { base: head.branch, head: sha, commit_message: message });
     return data !== null;
+  }
+
+  async getLogin(): Promise<string> {
+    return str(await this.request("GET", "/user"), "login");
+  }
+
+  /**
+   * Every commit that `tip` has and the project's `base` branch lacks, oldest first, and the
+   * newest commit they share. Null when GitHub can't say or doesn't list them all.
+   */
+  async branchCommits(pr: { owner: string; repo: string }, base: string, tip: string): Promise<{ mergeBase: string; commits: BranchCommit[] } | null> {
+    const data = await this.orNull(`${repoPath(pr.owner, pr.repo)}/compare/${seg(base)}...${seg(tip)}?per_page=100`, [404, 422]);
+    if (data === null) return null;
+    const commits = list(data, "commits").map((item): BranchCommit => {
+      const { author } = item as { author?: { login?: unknown } | null };
+      const commit = obj(item, "commit") as { message?: unknown; author?: { email?: unknown } | null };
+      return {
+        sha: str(item, "sha"),
+        tree: str(obj(commit, "tree"), "sha"),
+        parents: list(item, "parents").map((p) => str(p, "sha")),
+        message: typeof commit.message === "string" ? commit.message : "",
+        login: typeof author?.login === "string" ? author.login : null,
+        email: typeof commit.author?.email === "string" ? commit.author.email : "",
+      };
+    });
+    if (commits.length !== num(data, "total_commits") || commits.length !== num(data, "ahead_by")) return null;
+    return { mergeBase: str(obj(data, "merge_base_commit"), "sha"), commits };
+  }
+
+  /** What a commit's files amount to: two commits with the same tree hold the same files. */
+  async treeOf(owner: string, repo: string, sha: string): Promise<string | null> {
+    const data = await this.orNull(`${repoPath(owner, repo)}/git/commits/${seg(sha)}`, [404, 422]);
+    return data === null ? null : str(obj(data, "tree"), "sha");
+  }
+
+  /** Makes one commit by the signed-in user with exactly the files of `tree`. Moves no branch. */
+  async commitTree(head: HeadRef, commit: { tree: string; parent: string; message: string }): Promise<string> {
+    const { tree, parent, message } = commit;
+    const data = await this.request("POST", `${repoPath(head.owner, head.repo)}/git/commits`, { message, tree, parents: [parent] });
+    const parents = list(data, "parents").map((p) => str(p, "sha"));
+    if (str(obj(data, "tree"), "sha") !== tree || parents.length !== 1 || parents[0] !== parent) {
+      throw new GitHubError("the new commit is not the one that was asked for", 0);
+    }
+    return str(data, "sha");
+  }
+
+  /**
+   * Points a branch at a commit that doesn't build on it, replacing its history.
+   * GitHub refuses unless the branch is still at `from`, so newer work is never lost;
+   * then this throws a GitHubError with status 409. Never the default branch, and never tried twice.
+   */
+  async replaceBranch(head: HeadRef, from: string, to: string): Promise<void> {
+    // Without a real `from`, GitHub would replace whatever is there.
+    if (![from, to].every((sha) => /^(?!0+$)[0-9a-f]{40}$/.test(sha))) throw new Error("replacing a branch needs two full commit ids");
+    const repo = await this.request("GET", repoPath(head.owner, head.repo));
+    if (str(repo, "default_branch") === head.branch) throw new Error("refusing to replace the history of the default branch");
+    let failure: GitHubError;
+    try {
+      const answer = await this.request("POST", "/graphql", {
+        query: REPLACE_REF,
+        variables: { repo: str(repo, "node_id"), name: `refs/heads/${head.branch}`, from, to },
+      });
+      // GraphQL reports failures with status 200.
+      const { data, errors } = (answer ?? {}) as { data?: { updateRefs?: unknown } | null; errors?: { type?: unknown; message?: unknown }[] };
+      if (!errors?.length && data?.updateRefs) return;
+      const { type, message } = errors?.[0] ?? {};
+      failure = new GitHubError(
+        `GitHub updateRefs failed: ${typeof message === "string" ? message : "no details"}`,
+        type === "FORBIDDEN" ? 403 : 200,
+        type === "RATE_LIMITED" ? { retryAfter: 60 } : undefined,
+      );
+    } catch (error) {
+      if (!(error instanceof GitHubError)) throw error;
+      failure = error;
+    }
+    if (failure.rateLimited || failure.status === 401) throw failure;
+    // The answer may be lost after the change was made, and its wording may change. The branch itself tells.
+    const now = await this.getBranchSha(head);
+    if (now === to) return;
+    if (now !== from) throw new GitHubError("the branch moved before it could be replaced", 409);
+    throw failure;
+  }
+
+  /** Deletes a branch only if it is still at `sha`. */
+  async deleteBranch(head: HeadRef, sha: string): Promise<boolean> {
+    if ((await this.getBranchSha(head)) !== sha) return false;
+    await this.request("DELETE", `${repoPath(head.owner, head.repo)}/git/refs/heads/${refPath(head.branch)}`);
+    return true;
   }
 
   async postComment(pr: PrRef, body: string): Promise<{ id: string; url: string }> {

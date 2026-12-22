@@ -35,9 +35,33 @@ function setup() {
     inProject: true,
     compared: {} as Record<string, unknown[]>,
     failures: null as null | { name: string; error: string | null }[],
+    prBranch: "fix",
+    author: "me",
+    trees: {} as Record<string, string>,
+    deleteError: null as null | Error,
+    replaced: [] as unknown[],
   };
   const github = {
-    getPull: async () => ({ open: true, baseBranch: "dev", head: { owner: "me", repo: "r", branch: "fix" } }),
+    getPull: async () => ({ open: true, headSha: "a1", baseBranch: "dev", head: { owner: "me", repo: "r", branch: world.prBranch } }),
+    getLogin: async () => "me",
+    listChecks: async () => [],
+    branchCommits: async () => ({
+      mergeBase: "d1",
+      commits: [
+        { sha: "a1", tree: "ta", parents: ["d1"], message: "Mine", login: world.author, email: "me@example.test" },
+        { sha: "b2", tree: "tb", parents: ["a1"], message: "Claude's", login: "claude[bot]", email: "" },
+      ],
+    }),
+    commitTree: async (_head: unknown, c: { tree: string; parent: string }) => `one:${c.parent}:${c.tree}`,
+    replaceBranch: async ({ branch }: { branch: string }, from: string, to: string) => {
+      world.replaced.push([branch, from, to]);
+      branches[branch] = to;
+    },
+    treeOf: async (_owner: string, _repo: string, sha: string) => world.trees[sha] ?? null,
+    deleteBranch: async ({ branch }: { branch: string }, sha: string) => {
+      if (world.deleteError) throw world.deleteError;
+      if (branches[branch] === sha) delete branches[branch];
+    },
     getFile: async () => WORKFLOW,
     getWorkflowState: async () => "active",
     listSecretNames: async () => world.secrets,
@@ -92,6 +116,78 @@ test("start, follow, review and push", async () => {
   await assert.rejects(confirmRun(deps, "u", ID, { stagedSha: "other" }), { code: "staged_changed" });
   assert.equal((await confirmRun(deps, "u", ID, { stagedSha: "b2" })).state, "confirmed");
   assert.equal(world.branches.fix, "own:a1:b2", "the user's own commit, not Claude's");
+});
+
+const STAGING = `prpocket/fix-${ID}`;
+async function staged() {
+  const all = setup();
+  await startRun(all.deps, "u", PR, body);
+  all.stage();
+  await getRun(all.deps, "u", ID);
+  return all;
+}
+
+test("one commit replaces the history only when asked, and the run stays confirmed", async () => {
+  const { deps, world } = await staged();
+  assert.deepEqual((await getDiff(deps, "u", ID)).oneCommit, { wanted: false, commits: 2, message: "Mine" });
+  await assert.rejects(confirmRun(deps, "u", ID, { stagedSha: "other", oneCommit: true }), { code: "staged_changed" });
+  const done = await confirmRun(deps, "u", ID, { stagedSha: "b2", oneCommit: true });
+  assert.equal(done.state, "confirmed");
+  assert.deepEqual(world.replaced, [["fix", "a1", "one:d1:tb"]]);
+  assert.equal(world.branches[STAGING], undefined);
+  assert.equal((await getRun(deps, "u", ID)).state, "confirmed");
+
+  const plain = await staged();
+  await confirmRun(plain.deps, "u", ID, { stagedSha: "b2", oneCommit: "true" });
+  assert.deepEqual(plain.world.replaced, []);
+});
+
+test("one commit is refused, not pushed another way, when it isn't safe", async () => {
+  for (const [change, code] of [
+    [(w) => void (w.author = "ada"), "invalid_request"],
+    [(w) => void (w.branches.fix = "c3"), "branch_moved"],
+    [(w) => void (w.prBranch = "other"), "branch_moved"],
+  ] as [(w: ReturnType<typeof setup>["world"]) => void, string][]) {
+    const { deps, world } = await staged();
+    change(world);
+    const before = { ...world.branches };
+    await assert.rejects(confirmRun(deps, "u", ID, { stagedSha: "b2", oneCommit: true }), { code });
+    assert.deepEqual([world.branches, world.replaced], [before, []]);
+  }
+});
+
+test("a push whose answer was lost is recognised by its files", async () => {
+  const { deps, world } = await staged();
+  world.branches.fix = "z9";
+  world.trees = { z9: "someone else's", b2: "tb" };
+  assert.equal((await getRun(deps, "u", ID)).state, "staged");
+  world.trees.z9 = "tb";
+  assert.equal((await getRun(deps, "u", ID)).state, "confirmed");
+});
+
+test("the staging branch goes after a confirm or a discard, if it has not moved, and never fails either", async () => {
+  const pushed = await staged();
+  await confirmRun(pushed.deps, "u", ID, { stagedSha: "b2" });
+  assert.deepEqual(Object.keys(pushed.world.branches), ["fix"]);
+
+  const dropped = await staged();
+  await discardRun(dropped.deps, "u", ID);
+  assert.deepEqual(dropped.world.branches, { fix: "a1" });
+
+  const newer = await staged();
+  newer.world.branches[STAGING] = "newer";
+  await discardRun(newer.deps, "u", ID);
+  assert.equal(newer.world.branches[STAGING], "newer");
+
+  const failing = await staged();
+  failing.world.deleteError = new GitHubError("no", 403);
+  assert.equal((await confirmRun(failing.deps, "u", ID, { stagedSha: "b2" })).state, "confirmed");
+
+  const foreign = await staged();
+  foreign.rows[0].handle!.stagingBranch = "someones-branch";
+  foreign.world.branches["someones-branch"] = "b2";
+  await discardRun(foreign.deps, "u", ID);
+  assert.equal(foreign.world.branches["someones-branch"], "b2");
 });
 
 test("a merge shows only the files Claude decided on, and only if the project has that code", async () => {

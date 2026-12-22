@@ -48,6 +48,84 @@ test("staged work becomes one commit by the user, keeping merged-in parents", as
   await assert.rejects(() => client.commitAsUser(head, "elsewhere", "c3"), /doesn't build on/);
 });
 
+const A = "a".repeat(40);
+const B = "b".repeat(40);
+const pr = { owner: "me", repo: "app", branch: "fix/x" };
+const replacing = (graphql: { status?: number; json?: unknown }, now = A, main = "main") =>
+  fake((c) => c.method === "POST" ? graphql : { json: c.url.includes("/git/ref/") ? { object: { sha: now } } : { default_branch: main, node_id: "R1" } });
+const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
+
+test("replacing a branch names the commit it expects, and asks once", async () => {
+  const { calls, client } = replacing({ json: { data: { updateRefs: { clientMutationId: null } } } });
+  await client.replaceBranch(pr, A, B);
+  const [sent] = writes(calls);
+  assert.equal(writes(calls).length, 1);
+  assert.equal(sent.url, "https://api.github.com/graphql");
+  const { query, variables } = sent.body as { query: string; variables: unknown };
+  assert.match(query, /beforeOid: \$from, afterOid: \$to, force: true/);
+  assert.match(query, /\$from: GitObjectID!/);
+  assert.deepEqual(variables, { repo: "R1", name: "refs/heads/fix/x", from: A, to: B });
+});
+
+test("replacing is refused on the default branch, and without two full commit ids", async () => {
+  const main = replacing({ json: {} }, A, "fix/x");
+  await assert.rejects(() => main.client.replaceBranch(pr, A, B), /default branch/);
+  assert.equal(writes(main.calls).length, 0);
+  for (const [from, to] of [["", B], [undefined, B], ["abc", B], ["0".repeat(40), B], [A, "0".repeat(40)]]) {
+    const bad = replacing({ json: {} });
+    await assert.rejects(() => bad.client.replaceBranch(pr, from as string, to as string), /full commit ids/);
+    assert.equal(bad.calls.length, 0);
+  }
+});
+
+test("a failed replacement is never repeated, and the branch tells what happened", async () => {
+  const status = (n: number) => (e: unknown) => e instanceof GitHubError && e.status === n;
+  const no = (type: string) => ({ json: { data: { updateRefs: null }, errors: [{ type, message: "no" }] } });
+  const cases: [ReturnType<typeof replacing>, number][] = [
+    [replacing(no("UNPROCESSABLE"), "c".repeat(40)), 409],
+    [replacing(no("UNPROCESSABLE")), 200],
+    [replacing(no("FORBIDDEN")), 403],
+    [replacing({ status: 503 }), 503],
+    [replacing({ json: { data: null } }), 200],
+  ];
+  for (const [{ calls, client }, expected] of cases) {
+    await assert.rejects(() => client.replaceBranch(pr, A, B), status(expected));
+    assert.equal(writes(calls).length, 1);
+  }
+  await assert.rejects(() => replacing(no("RATE_LIMITED")).client.replaceBranch(pr, A, B), (e: unknown) => e instanceof GitHubError && e.rateLimited);
+  const lost = replacing({ status: 502 }, B);
+  await lost.client.replaceBranch(pr, A, B);
+  assert.equal(writes(lost.calls).length, 1, "it had worked; only the answer was lost");
+});
+
+test("a new commit with other files or parents than asked for is not used", async () => {
+  const make = (tree: string, parents: string[]) =>
+    fake(() => ({ json: { sha: "n", tree: { sha: tree }, parents: parents.map((sha) => ({ sha })) } })).client.commitTree(pr, { tree: "t", parent: "p", message: "m" });
+  assert.equal(await make("t", ["p"]), "n");
+  await assert.rejects(() => make("other", ["p"]), /not the one/);
+  await assert.rejects(() => make("t", ["q"]), /not the one/);
+  await assert.rejects(() => make("t", ["p", "q"]), /not the one/);
+});
+
+test("a branch's own commits are only given when GitHub lists them all", async () => {
+  const item = { sha: "c", parents: [{ sha: "b" }], author: null, commit: { message: "m", tree: { sha: "t" }, author: { email: "e" } } };
+  const read = (total: number) =>
+    fake(() => ({ json: { commits: [item], total_commits: total, ahead_by: total, merge_base_commit: { sha: "b" } } })).client.branchCommits(pr, "dev", "c");
+  assert.deepEqual(await read(1), { mergeBase: "b", commits: [{ sha: "c", tree: "t", parents: ["b"], message: "m", login: null, email: "e" }] });
+  assert.equal(await read(2), null);
+  assert.equal(await fake(() => ({ status: 404 })).client.branchCommits(pr, "dev", "c"), null);
+});
+
+test("a branch is deleted only while it is at the expected commit", async () => {
+  const at = (sha: string) => fake((c) => c.method === "GET" ? { json: { object: { sha } } } : { status: 204 });
+  const same = at(A);
+  assert.equal(await same.client.deleteBranch(head, A), true);
+  assert.equal(writes(same.calls)[0].url, "https://api.github.com/repos/me/app/git/refs/heads/prpocket/fix-1");
+  const moved = at(B);
+  assert.equal(await moved.client.deleteBranch(head, A), false);
+  assert.equal(writes(moved.calls).length, 0);
+});
+
 test("a read with no answer gets one more try", async () => {
   const silent = fake(() => { throw new GitHubError("GitHub did not answer", 0); });
   await assert.rejects(() => silent.client.getDefaultBranch("me", "app"), /did not answer/);
