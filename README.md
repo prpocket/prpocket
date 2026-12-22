@@ -1,17 +1,32 @@
-# PRPocket
+<p align="center"><img src="docs/images/icon.png" width="112" alt=""></p>
+<h1 align="center">PRPocket</h1>
+<p align="center"><b>Look after your GitHub pull requests from your phone, and let Claude fix what they need.</b></p>
+<p align="center">
+  <a href="https://github.com/prpocket/prpocket/actions/workflows/ci.yml"><img src="https://github.com/prpocket/prpocket/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-4b48c8" alt="MIT licence"></a>
+  <a href="docs/GOOD_FIRST_ISSUES.md"><img src="https://img.shields.io/badge/good_first_issues-welcome-4b48c8" alt="Good first issues"></a>
+</p>
 
-PRPocket is a phone app (iOS and Android) that shows you which GitHub pull requests need you, and why. You can ask Claude to fix one, read the change on your phone, and push it only when you agree.
+![Four screens: the inbox, a pull request with its next step, asking Claude for a change, and Claude's report on it](docs/images/screens.png)
 
-It is free forever, with no paid tier, and open source under the MIT licence.
+<p align="center"><sub>The pull requests shown are made up.</sub></p>
 
-<!-- Screenshots go here: inbox, pull request, reading Claude's change. Add the image files first, then link them. -->
+A reviewer asks for a small change while you're away from your desk. PRPocket tells you, Claude makes the change in your fork, you read it on your phone, and it reaches the pull request only when you agree.
 
-> **Status: early, and looking for contributors and first users.** It isn't in the app stores yet; you run it from this repository. Sign-in and the inbox have been used on a real iPhone. Android has not been tested on a device.
+It is free for everyone, with no paid tier, and open source under the MIT licence.
+
+> **Status: early, and looking for contributors and first users.** It isn't in the app stores yet; you run it from this repository. It is used on a real iPhone. Android has not been tested on a device.
 
 ## Who it's for
 
-- **Contributors** with pull requests open in several projects, who want to answer reviews and fix failing checks away from their desk.
-- **Maintainers** who want to see which pull requests are waiting for their review, and act on them.
+| If you contribute | If you maintain |
+|---|---|
+| See which of your pull requests need you, and why | See which pull requests are waiting for your review |
+| Get a suggested next step for each one | Read the changes and the state of the checks |
+| Ask Claude to answer a review, fix a check or resolve a conflict | Approve, request changes or comment |
+| Read the change, then push it as your own commit | Know when there are new commits since your review |
+
+Doing more for maintainers is a main goal. [Tell us what would help you](https://github.com/prpocket/prpocket/issues/new/choose).
 
 ## What it does
 
@@ -30,7 +45,7 @@ It is free forever, with no paid tier, and open source under the MIT licence.
 - Combining a pull request's commits into one, for projects that ask for that.
 - Settings, including deleting your account.
 
-**Landing now**
+**New, still being tested**
 
 - Notifications when Claude finishes, a maintainer writes, a review is requested, a check fails, or there is a conflict or an approval.
 - Claude's report on each change: what is done, what isn't, and whether the tests passed.
@@ -86,7 +101,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 You need [Node.js](https://nodejs.org) 22.18 or newer (we use 26), and a phone with [Expo Go](https://expo.dev/go) or an emulator.
 
 ```bash
-git clone <this repository's URL> prpocket
+git clone https://github.com/prpocket/prpocket.git
 cd prpocket/apps/mobile
 npm ci
 ```

@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "../auth/AuthProvider";
@@ -18,9 +18,7 @@ export default function SignInScreen() {
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]}>
       <View style={styles.main}>
-        <View style={[styles.logo, { backgroundColor: theme.accent }]}>
-          <Icon name="git-pull-request" size={34} color={theme.onAccent} />
-        </View>
+        <Image source={require("../../assets/icon.png")} style={styles.logo} accessibilityIgnoresInvertColors />
         <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>
           PRPocket
         </Text>
@@ -44,7 +42,7 @@ export default function SignInScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, padding: 24, gap: 16 },
   main: { flex: 1, justifyContent: "center", gap: 18 },
-  logo: { width: 72, height: 72, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  logo: { width: 72, height: 72, borderRadius: 18 },
   title: { fontSize: 36, fontWeight: "800", marginBottom: 8 },
   point: { flexDirection: "row", alignItems: "center", gap: 14 },
   grow: { flex: 1 },
