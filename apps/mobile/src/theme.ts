@@ -26,6 +26,8 @@ const light = {
     approved: { background: "#d9f5df", text: "#0b5a24" },
     ci_waiting: { background: "#fff1c2", text: "#624a00" },
     stale: { background: "#e6e9ee", text: "#424a57" },
+    review_requested: { background: "#dfecff", text: "#0a4594" },
+    new_commits: { background: "#efe6ff", text: "#4c2889" },
   } satisfies Record<Badge, { background: string; text: string }>,
 };
 
@@ -53,6 +55,8 @@ const dark: typeof light = {
     approved: { background: "#103a1f", text: "#a0ebad" },
     ci_waiting: { background: "#3d2f00", text: "#ffe58a" },
     stale: { background: "#272c36", text: "#c3cad6" },
+    review_requested: { background: "#12305a", text: "#afd3ff" },
+    new_commits: { background: "#31205a", text: "#dac7ff" },
   },
 };
 

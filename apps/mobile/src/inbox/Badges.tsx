@@ -13,6 +13,8 @@ const ICON: Record<Badge, IconName> = {
   approved: "check-circle",
   ci_waiting: "hourglass",
   stale: "clock",
+  review_requested: "eye",
+  new_commits: "git-commit",
 };
 
 export function Badges({ badges }: { badges: readonly Badge[] }) {

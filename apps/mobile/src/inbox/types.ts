@@ -1,5 +1,10 @@
 // Copied from docs/API.md section 3.
-export type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "approved" | "ci_waiting" | "stale";
+export type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "approved" | "ci_waiting" | "stale"
+  /** Only on pull requests someone else opened. */
+  | "review_requested" | "new_commits";
+
+/** `author`: the user opened it. `reviewer`: someone else did, and the user's review matters. */
+export type Role = "author" | "reviewer";
 
 export interface RunStage {
   label: string;
@@ -28,6 +33,10 @@ export interface PrSummary {
   title: string;
   url: string;
   badges: Badge[];
+  /** Missing from an older backend, which only knows the user's own. */
+  role?: Role;
+  /** Who opened it. Only sent for `reviewer`. */
+  author?: string;
   updatedAt: string;
   activeRun?: RunView;
 }
@@ -41,6 +50,12 @@ export interface PrThread {
   line?: number;
   url: string;
   at: string;
+  /** Inline comments only: comments with the same value are one conversation. */
+  conversation?: string;
+  /** Inline comments only. Missing when GitHub did not say. */
+  resolved?: boolean;
+  /** The code it was about has changed since. */
+  outdated?: boolean;
 }
 
 export interface PrCheck {
@@ -69,6 +84,45 @@ export interface RunDiff {
   merge?: { from: string; otherFiles: number };
   truncated: boolean;
   compareUrl: string;
+  /** Set when pushing would leave the PR with more than one commit and they can be combined. */
+  oneCommit?: OneCommit;
+}
+
+export interface OneCommit {
+  /** The project asks for one commit per pull request. */
+  wanted: boolean;
+  /** Commits the PR has, or would have, not counting merges. */
+  commits: number;
+  /** The message the combined commit gets. */
+  message: string;
+}
+
+/** Every change in a pull request, for reading before a review. */
+export interface PrFiles {
+  /** The commit these files are from. Sent back with the review. */
+  headSha: string;
+  files: { path: string; patch?: string; additions: number; deletions: number }[];
+  truncated: boolean;
+  url: string;
+}
+
+export type ReviewEvent = "approve" | "request_changes" | "comment";
+
+/** One thing a project usually expects of a pull request. */
+export interface CheckupItem {
+  id: string;
+  status: "ok" | "warn" | "unknown";
+  title: string;
+  /** One or two plain sentences: what was found, and what to do. */
+  detail: string;
+  url?: string;
+  /** What to ask Claude, when a change to the code would fix it. */
+  ask?: string;
+}
+
+export interface Me {
+  login: string;
+  installations: string[];
 }
 
 export interface PrDetail extends PrSummary {
@@ -84,6 +138,8 @@ export interface PrDetail extends PrSummary {
   threads: PrThread[];
   checks: PrCheck[];
   setup: SetupReport;
+  /** Set when the PR has more than one commit and they can be combined. */
+  oneCommit?: OneCommit;
 }
 
 export interface PrPage {
@@ -93,7 +149,7 @@ export interface PrPage {
 }
 
 export interface PrSource {
-  list(cursor?: string): Promise<PrPage>;
+  list(cursor?: string, role?: Role): Promise<PrPage>;
   get(id: string): Promise<PrDetail>;
   /** Asks the backend to fetch from GitHub again. */
   refresh(): Promise<void>;
@@ -105,7 +161,16 @@ export interface PrSource {
   updateBranch(prId: string): Promise<{ updated: boolean }>;
   getRun(id: string): Promise<RunView>;
   getDiff(id: string): Promise<RunDiff>;
-  /** Pushes the commit the user reviewed to the PR. */
-  confirmRun(id: string, stagedSha: string): Promise<RunView>;
+  /** Pushes the commit the user reviewed to the PR. `oneCommit` combines it with the PR's earlier commits, replacing the branch's history. */
+  confirmRun(id: string, stagedSha: string, oneCommit?: boolean): Promise<RunView>;
+  /** Combines the PR's commits into one, replacing the branch's history. Refused when it moved past `headSha`. */
+  squash(prId: string, headSha: string): Promise<{ headSha: string }>;
   discardRun(id: string): Promise<RunView>;
+  getFiles(prId: string): Promise<PrFiles>;
+  /** Posts a review on GitHub as the user. Refused when the PR moved past `headSha`. */
+  submitReview(prId: string, event: ReviewEvent, body: string, headSha: string): Promise<{ url: string }>;
+  getCheckup(prId: string): Promise<{ items: CheckupItem[] }>;
+  me(): Promise<Me>;
+  /** Removes everything PRPocket stores about the user, and their account. */
+  deleteAccount(): Promise<void>;
 }

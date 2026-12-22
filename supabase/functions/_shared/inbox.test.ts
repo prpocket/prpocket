@@ -245,8 +245,12 @@ test("another user's PR, a bad id and a closed PR are all not found", async () =
 
 test("routes and GitHub errors follow the API", () => {
   const base = "https://x.test";
-  assert.deepEqual(route("GET", `${base}/prs?cursor=abc`), { name: "list", cursor: "abc" });
-  assert.deepEqual(route("GET", `${base}/functions/v1/prs`), { name: "list", cursor: null });
+  assert.deepEqual(route("GET", `${base}/prs?cursor=abc`), { name: "list", cursor: "abc", role: "author" });
+  assert.deepEqual(route("GET", `${base}/functions/v1/prs`), { name: "list", cursor: null, role: "author" });
+  assert.deepEqual(route("GET", `${base}/prs?role=reviewer`), { name: "list", cursor: null, role: "reviewer" });
+  assert.deepEqual(route("GET", `${base}/prs/abc/files`), { name: "files", id: "abc" });
+  assert.deepEqual(route("POST", `${base}/prs/abc/review`), { name: "review", id: "abc" });
+  assert.deepEqual(route("GET", `${base}/prs/abc/checkup`), { name: "checkup", id: "abc" });
   assert.deepEqual(route("POST", `${base}/prs/refresh`), { name: "refresh" });
   assert.deepEqual(route("GET", `${base}/prs/abc`), { name: "detail", id: "abc" });
   assert.deepEqual(route("POST", `${base}/prs/abc/runs`), { name: "startRun", id: "abc" });

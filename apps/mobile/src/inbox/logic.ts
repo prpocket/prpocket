@@ -1,7 +1,7 @@
 import type { PrDetail, Badge, PrCheck, PrSummary, PrThread, Reviewer, RunView } from "./types.ts";
 
 /** Most urgent first. */
-const ORDER: Badge[] = ["needs_reply", "ci_failing", "conflict", "bot_review", "approved", "ci_waiting", "stale"];
+const ORDER: Badge[] = ["review_requested", "new_commits", "needs_reply", "ci_failing", "conflict", "bot_review", "approved", "ci_waiting", "stale"];
 
 export const BADGE_LABEL: Record<Badge, string> = {
   needs_reply: "Needs reply",
@@ -11,6 +11,8 @@ export const BADGE_LABEL: Record<Badge, string> = {
   approved: "Approved",
   ci_waiting: "CI waiting",
   stale: "Stale",
+  review_requested: "Review requested",
+  new_commits: "New commits",
 };
 
 export const RUN_LABEL: Record<RunView["state"], string> = {

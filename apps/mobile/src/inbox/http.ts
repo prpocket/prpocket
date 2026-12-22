@@ -1,5 +1,5 @@
 // The real data source, following docs/API.md sections 4 and 5.
-import type { PrDetail, PrPage, PrSource, RunDiff, RunView } from "./types.ts";
+import type { CheckupItem, Me, PrDetail, PrFiles, PrPage, PrSource, RunDiff, RunView } from "./types.ts";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -20,7 +20,7 @@ export interface HttpOptions {
 }
 
 export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: HttpOptions): PrSource {
-  async function call(path: string, method: "GET" | "POST", payload?: unknown): Promise<unknown> {
+  async function call(path: string, method: "GET" | "POST" | "DELETE", payload?: unknown): Promise<unknown> {
     const token = await getToken();
     if (!token) throw new ApiError("unauthenticated", 401, "Please sign in again.");
     let response: Response;
@@ -69,7 +69,12 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
       return answer;
     },
     getRun: (id) => run(runPath(id), "GET"),
-    confirmRun: (id, stagedSha) => run(runPath(id, "/confirm"), "POST", { stagedSha }),
+    confirmRun: (id, stagedSha, oneCommit = false) => run(runPath(id, "/confirm"), "POST", { stagedSha, ...(oneCommit ? { oneCommit } : {}) }),
+    async squash(prId, headSha) {
+      const answer = (await call(`/prs/${encodeURIComponent(prId)}/squash`, "POST", { headSha })) as { headSha: string } | null;
+      if (typeof answer?.headSha !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return answer;
+    },
     discardRun: (id) => run(runPath(id, "/discard"), "POST"),
     async getDiff(id) {
       const diff = (await call(runPath(id, "/diff"), "GET")) as RunDiff | null;
@@ -78,8 +83,32 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
       }
       return diff;
     },
-    async list(cursor) {
-      const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+    async getFiles(prId) {
+      const found = (await call(`/prs/${encodeURIComponent(prId)}/files`, "GET")) as PrFiles | null;
+      if (!Array.isArray(found?.files) || typeof found.headSha !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return found;
+    },
+    async submitReview(prId, event, body, headSha) {
+      const review = (await call(`/prs/${encodeURIComponent(prId)}/review`, "POST", { event, body, headSha })) as { url: string } | null;
+      if (typeof review?.url !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return review;
+    },
+    async getCheckup(prId) {
+      const checkup = (await call(`/prs/${encodeURIComponent(prId)}/checkup`, "GET")) as { items: CheckupItem[] } | null;
+      if (!Array.isArray(checkup?.items)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return checkup;
+    },
+    async me() {
+      const me = (await call("/me", "GET")) as Me | null;
+      if (typeof me?.login !== "string" || !Array.isArray(me.installations)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return me;
+    },
+    async deleteAccount() {
+      await call("/me", "DELETE");
+    },
+    async list(cursor, role) {
+      const params = [role === "reviewer" ? "role=reviewer" : "", cursor ? `cursor=${encodeURIComponent(cursor)}` : ""].filter(Boolean).join("&");
+      const query = params && `?${params}`;
       const page = (await call(`/prs${query}`, "GET")) as PrPage | null;
       if (!Array.isArray(page?.items)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return page;

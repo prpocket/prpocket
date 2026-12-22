@@ -40,13 +40,17 @@ Posting replies from inside the app would need a second sign-in (an OAuth app wi
 ## 3. Shapes
 
 ```ts
-type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "approved" | "ci_waiting" | "stale";
+type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "approved" | "ci_waiting" | "stale"
+  | "review_requested" | "new_commits";   // only for role "reviewer"
+type Role = "author" | "reviewer";        // the user opened it, or someone else did
 
 interface PrSummary {
   id: string;                 // backend id
   owner: string; repo: string; number: number;
   title: string; url: string;
   badges: Badge[];            // most urgent first
+  role: Role;
+  author?: string;            // only for "reviewer"
   updatedAt: string;          // ISO 8601
   activeRun?: RunView;
 }
@@ -54,14 +58,22 @@ interface PrSummary {
 interface PrDetail extends PrSummary {
   headSha: string;
   head: { owner: string; repo: string; branch: string };
-  threads: { id: string; author: string; isBot: boolean; body: string; path?: string; line?: number; url: string; at: string }[];
+  threads: { id: string; author: string; isBot: boolean; body: string; path?: string; line?: number; url: string; at: string;
+             conversation?: string; resolved?: boolean; outdated?: boolean }[]; // inline comments only; missing when GitHub did not say
   checks: { name: string; state: "passed" | "failed" | "running" | "waiting_approval"; url: string }[];
   setup: SetupReport;         // from packages/agents/src/setup.ts
+  oneCommit?: OneCommit;      // set when the PR has several commits that can be combined
   body: string;               // description, Markdown
   baseBranch: string;
   behindBy: number;           // commits on the base branch that the PR lacks
   reviewers: { login: string; isBot: boolean; state: "requested" | "approved" | "changes_requested" | "commented" | "dismissed" }[];
   latestRun?: RunView;
+}
+
+interface OneCommit {
+  wanted: boolean;            // the project asks for one commit per PR
+  commits: number;            // not counting merges
+  message: string;            // what the combined commit will say
 }
 
 interface RunView {
@@ -78,6 +90,10 @@ interface RunView {
 
 `RunView` is built from the adapter's `RunStatus`; `confirmed` is added by the backend. The `RunHandle` stays on the server.
 
+`role=reviewer` lists open PRs by other people where the user's review was requested, that the user already reviewed, or that are in the user's own repositories. The default is `author`. Claude runs, setup and updating the branch are refused on them (`invalid_request`), because the branch belongs to someone else; their `setup` is `{ ready: false, checks: [] }`.
+
+`review_requested`: the user was asked and has not reviewed since. `new_commits`: the PR has commits newer than the user's last review.
+
 `needs_reply` means the latest comment that isn't from the user or a bot has no later reply or commit from the user. `bot_review` means a bot's review still requests changes and the user has not commented or committed since.
 
 ## 4. Endpoints
@@ -87,15 +103,19 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | Method and path | Body | Answers |
 |---|---|---|
 | `GET /me` | | `{ login, installations: string[], hasAnthropicKey }` |
-| `GET /prs?cursor=` | | `{ items: PrSummary[], nextCursor?, syncedAt }` |
+| `GET /prs?cursor=&role=` | | `{ items: PrSummary[], nextCursor?, syncedAt }` |
 | `POST /prs/refresh` | | `{ syncedAt }` (at most once a minute) |
 | `GET /prs/:id` | | `PrDetail` |
+| `GET /prs/:id/files` | | `{ headSha, files: { path, patch?, additions, deletions }[], truncated, url }`: the whole change, to read before a review |
+| `POST /prs/:id/review` | `{ event: "approve" \| "request_changes" \| "comment", body, headSha }` | `{ url }`: posts a review as the user. `branch_moved` when the PR is no longer at `headSha` |
+| `GET /prs/:id/checkup` | | `{ items: { id, status: "ok" \| "warn" \| "unknown", title, detail, url?, ask? }[] }`: what the project expects of a PR, checked by rules, not AI |
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command Claude will run, or null |
 | `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while Claude has a run on the PR |
 | `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction |
 | `GET /runs/:id` | | `RunView` |
-| `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions, note? }[], merge?: { from, otherFiles }, truncated, compareUrl }` |
-| `POST /runs/:id/confirm` | `{ stagedSha }` | `RunView` |
+| `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions, note? }[], merge?: { from, otherFiles }, truncated, compareUrl, oneCommit? }` |
+| `POST /prs/:id/squash` | `{ headSha }` | `{ headSha }`: combines the PR's commits into one, as the user. Replaces the branch's history |
+| `POST /runs/:id/confirm` | `{ stagedSha, oneCommit? }` | `RunView` |
 | `POST /runs/:id/discard` | | `RunView` (gives up on a run; the PR is untouched) |
 | `PUT /me/anthropic-key` | `{ key }` | `204` |
 | `DELETE /me/anthropic-key` | | `204` |
@@ -107,7 +127,7 @@ There is no merge endpoint, by design.
 Rules:
 - `requestKey` is a UUID made by the phone. Repeating a request returns the same run, so a retry never starts Claude twice.
 - One active run per PR.
-- `confirm` moves the branch only if the staging branch is still at the `stagedSha` the user reviewed, and the PR branch hasn't moved. It never forces. The branch gets one new commit made by the user, with exactly the reviewed files, so Claude is not its author.
+- `confirm` moves the branch only if the staging branch is still at the `stagedSha` the user reviewed, and the PR branch hasn't moved. It never forces, with one exception: `oneCommit: true`, chosen by the user on the confirm step, replaces the branch's history with a single commit holding exactly the reviewed files. That and `squash` are the only places history is rewritten. They name the commit they expect to replace, so newer work is never overwritten, and are refused when someone else's commits would lose their author. Otherwise the branch gets one new commit made by the user, with exactly the reviewed files, so Claude is not its author.
 - When Claude merged the project's base branch, `merge` is set and `files` has only the files where the result differs from putting both sides together. `otherFiles` counts the rest. If that can't be told for certain, every file is listed.
 - A diff with `truncated: true` or a file without `patch` must link to GitHub before Confirm is offered.
 

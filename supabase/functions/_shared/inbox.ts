@@ -73,6 +73,9 @@ export interface InboxDeps {
   now: () => number;
 }
 
+/** `author`: the user opened the PR. `reviewer`: someone else did, and the user's review matters. */
+export type Role = "author" | "reviewer";
+
 export interface User {
   id: string;
   login: string;
@@ -341,7 +344,11 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
   };
 }
 
-export type Route = { name: "list"; cursor: string | null } | { name: "refresh" } | { name: "detail"; id: string }
+export type Route = { name: "list"; cursor: string | null; role: Role } | { name: "refresh" } | { name: "detail"; id: string }
+  | { name: "files"; id: string }
+  | { name: "review"; id: string }
+  | { name: "checkup"; id: string }
+  | { name: "squash"; id: string }
   | { name: "startRun"; id: string }
   | { name: "setup"; id: string }
   | { name: "updateBranch"; id: string };
@@ -353,11 +360,17 @@ export function route(method: string, url: string): Route {
   const start = parts.indexOf("prs");
   const rest = parts.slice(start + 1);
   if (start >= 0) {
-    if (method === "GET" && rest.length === 0) return { name: "list", cursor: searchParams.get("cursor") };
+    if (method === "GET" && rest.length === 0) {
+      return { name: "list", cursor: searchParams.get("cursor"), role: searchParams.get("role") === "reviewer" ? "reviewer" : "author" };
+    }
     if (method === "POST" && rest.length === 1 && rest[0] === "refresh") return { name: "refresh" };
     if (method === "POST" && rest.length === 2 && rest[1] === "setup") return { name: "setup", id: rest[0] };
     if (method === "POST" && rest.length === 2 && rest[1] === "update-branch") return { name: "updateBranch", id: rest[0] };
     if (method === "POST" && rest.length === 2 && rest[1] === "runs") return { name: "startRun", id: rest[0] };
+    if (method === "GET" && rest.length === 2 && rest[1] === "files") return { name: "files", id: rest[0] };
+    if (method === "POST" && rest.length === 2 && rest[1] === "review") return { name: "review", id: rest[0] };
+    if (method === "POST" && rest.length === 2 && rest[1] === "squash") return { name: "squash", id: rest[0] };
+    if (method === "GET" && rest.length === 2 && rest[1] === "checkup") return { name: "checkup", id: rest[0] };
     if (method === "GET" && rest.length === 1) return { name: "detail", id: rest[0] };
   }
   throw new ApiError("not_found", "no such endpoint");
