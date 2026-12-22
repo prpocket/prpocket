@@ -30,6 +30,8 @@ The backend also writes short technical logs when something fails. They can name
 
 Your PRPocket session, in the iOS Keychain or Android Keystore. Signing out removes it. On an iPhone it can outlive the app, so sign out before you uninstall.
 
+Your saved replies for reviews. They never leave the phone unless you post one, and they stay there when you sign out, for the next time you sign in with the same account. Delete them where you write a review, or by deleting your account.
+
 The app loads profile pictures straight from github.com, so GitHub sees your phone's IP address.
 
 While notifications are on, the backend reads your pull requests from GitHub every few minutes, also when the app is closed.

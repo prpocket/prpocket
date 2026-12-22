@@ -7,6 +7,7 @@ import { useTheme } from "../theme";
 import { Icon, type IconName, openLink, text, TextButton } from "../ui";
 import { ApiError } from "./http";
 import { approvalWarnings, confirmReview, needsText, REVIEW_ACTION } from "./review";
+import { SavedReplies } from "./SavedReplies";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
 import type { PrDetail, PrFiles, ReviewEvent } from "./types";
@@ -134,6 +135,7 @@ export function ReviewSheet({ pr, files, draft, onDraft, onClose, onReload, onPo
           style={[styles.input, { color: theme.text }]}
         />
       </View>
+      <SavedReplies body={draft.body} onBody={(value) => onDraft({ ...draft, body: value })} disabled={busy} />
       {missing && <Text style={[text.small, { color: theme.muted }]}>Write a few words first. GitHub needs text for this.</Text>}
       <Button
         label={event ? REVIEW_ACTION[event].label : "Choose one above"}

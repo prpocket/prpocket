@@ -52,6 +52,7 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 - Claude's report on each change: what is done, what isn't, and whether the tests passed.
 - Asking Claude a question without changing code, and replying to it to improve a change.
 - A Projects tab: every open pull request and the newest issues of the projects you look after, with what is ready to merge, who waits for a review and for how long.
+- Saved replies for the things you write in every review. They stay on your phone.
 - For someone else's pull request: Claude explains what it does, where to look first and what could go wrong. It only reads, and the review stays yours.
 
 **Planned, not started:** turning an issue into a pull request, comparing two AI agents on one task, and app store builds. See [the plan](docs/PLAN.md).
