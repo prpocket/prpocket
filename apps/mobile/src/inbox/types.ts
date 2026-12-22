@@ -1,5 +1,5 @@
 // Copied from docs/API.md section 3.
-export type Badge = "needs_reply" | "ci_failing" | "conflict" | "approved" | "ci_waiting" | "stale";
+export type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "approved" | "ci_waiting" | "stale";
 
 export interface RunView {
   id: string;
@@ -23,6 +23,36 @@ export interface PrSummary {
   activeRun?: RunView;
 }
 
+export interface PrThread {
+  id: string;
+  author: string;
+  isBot: boolean;
+  body: string;
+  path?: string;
+  line?: number;
+  url: string;
+  at: string;
+}
+
+export interface PrCheck {
+  name: string;
+  state: "passed" | "failed" | "running" | "waiting_approval";
+  url: string;
+}
+
+export interface SetupReport {
+  ready: boolean;
+  checks: { id: string; status: "ok" | "missing" | "unknown"; message: string }[];
+}
+
+export interface PrDetail extends PrSummary {
+  headSha: string;
+  head: { owner: string; repo: string; branch: string };
+  threads: PrThread[];
+  checks: PrCheck[];
+  setup: SetupReport;
+}
+
 export interface PrPage {
   items: PrSummary[];
   nextCursor?: string;
@@ -31,6 +61,7 @@ export interface PrPage {
 
 export interface PrSource {
   list(cursor?: string): Promise<PrPage>;
+  get(id: string): Promise<PrDetail>;
   /** Asks the backend to fetch from GitHub again. */
   refresh(): Promise<void>;
 }

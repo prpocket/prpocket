@@ -1,12 +1,13 @@
-import type { Badge, PrSummary, RunView } from "./types.ts";
+import type { Badge, PrCheck, PrSummary, RunView } from "./types.ts";
 
 /** Most urgent first. */
-const ORDER: Badge[] = ["needs_reply", "ci_failing", "conflict", "approved", "ci_waiting", "stale"];
+const ORDER: Badge[] = ["needs_reply", "ci_failing", "conflict", "bot_review", "approved", "ci_waiting", "stale"];
 
 export const BADGE_LABEL: Record<Badge, string> = {
   needs_reply: "Needs reply",
   ci_failing: "CI failing",
   conflict: "Merge conflict",
+  bot_review: "Bot review",
   approved: "Approved",
   ci_waiting: "CI waiting",
   stale: "Stale",
@@ -35,6 +36,38 @@ export function mergePage(items: readonly PrSummary[], page: readonly PrSummary[
   const byId = new Map(items.map((i) => [i.id, i]));
   for (const item of page) byId.set(item.id, item);
   return [...byId.values()];
+}
+
+export const CHECK_LABEL: Record<PrCheck["state"], string> = {
+  failed: "Failed",
+  waiting_approval: "Waiting for approval",
+  running: "Running",
+  passed: "Passed",
+};
+
+const CHECK_ORDER = Object.keys(CHECK_LABEL);
+
+/** Failed first. Does not change the input. */
+export const sortChecks = (checks: readonly PrCheck[]): PrCheck[] =>
+  [...checks].sort((a, b) => CHECK_ORDER.indexOf(a.state) - CHECK_ORDER.indexOf(b.state));
+
+/** GitHub Markdown as readable plain text: hidden comments, collapsed sections and HTML tags are dropped. */
+export function plainText(markdown: string): string {
+  let text = markdown.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?(-->|$)/g, "");
+  // Innermost first, because review bots nest collapsed sections.
+  let before;
+  do {
+    before = text;
+    text = text.replace(/<details[^>]*>(?:(?!<details)[\s\S])*?<\/details>/gi, "");
+  } while (text !== before);
+  return text
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/<\/?[a-z][^>]*>/gi, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\*\*/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 export function timeAgo(iso: string, now: number): string {

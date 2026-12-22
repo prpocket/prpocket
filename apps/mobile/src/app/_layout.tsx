@@ -45,6 +45,7 @@ function Screens() {
     <Stack>
       <Stack.Protected guard={session !== null}>
         <Stack.Screen name="index" options={{ title: "Inbox" }} />
+        <Stack.Screen name="pr/[id]" options={{ title: "Pull request" }} />
       </Stack.Protected>
       <Stack.Protected guard={session === null}>
         <Stack.Screen name="sign-in" options={{ title: "Sign in", headerShown: false }} />
