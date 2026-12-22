@@ -1,0 +1,139 @@
+# Backend and app API (v1 draft)
+
+The contract between `apps/mobile` and `supabase/`. Change it in its own PR before changing code on either side.
+
+## 1. Two kinds of repository
+
+This shapes everything below.
+
+| | Upstream project (e.g. one you contribute to) | Your fork |
+|---|---|---|
+| PRPocket app installed | No, and we don't ask for it | Yes |
+| How we learn of changes | Polling | Webhooks |
+| Reading | Public data only (to be tested, see §8) | Yes |
+| Writing (comments, pushes) | Not possible | Yes |
+
+So in v1:
+- Maintainer comments, checks and conflicts are found by **polling**.
+- The app **drafts** replies, and the user posts them on GitHub through a link.
+- Claude's work, and Confirm, happen entirely in the fork. Confirm updates the upstream PR because the PR follows the fork branch.
+- Private upstream projects are not supported.
+
+GitHub's notifications API accepts only classic personal tokens, so we don't use it.
+
+Posting replies from inside the app would need a second sign-in (an OAuth app with `public_repo`), which grants write access to all the user's public repos. It is not in v1.
+
+## 2. Sign-in and secrets
+
+- The user signs in with the GitHub App's web flow (with PKCE). The backend exchanges the code.
+- GitHub access and refresh tokens stay on the backend, encrypted. **The phone never holds a GitHub token.** Access tokens last 8 hours and are refreshed server-side.
+- The phone holds only a Supabase session, sent as `Authorization: Bearer <session>`.
+- The user's Anthropic key (for review features) is write-only through the API.
+- The Claude credential for fixes is saved by the user as a secret in their fork. PRPocket never sees it.
+- Every row belongs to a user, enforced with row-level security. A request for another user's id answers `not_found`.
+
+## 3. Shapes
+
+```ts
+type Badge = "needs_reply" | "ci_failing" | "conflict" | "approved" | "ci_waiting" | "stale";
+
+interface PrSummary {
+  id: string;                 // backend id
+  owner: string; repo: string; number: number;
+  title: string; url: string;
+  badges: Badge[];            // most urgent first
+  updatedAt: string;          // ISO 8601
+  activeRun?: RunView;
+}
+
+interface PrDetail extends PrSummary {
+  headSha: string;
+  head: { owner: string; repo: string; branch: string };
+  threads: { id: string; author: string; isBot: boolean; body: string; path?: string; line?: number; url: string; at: string }[];
+  checks: { name: string; state: "passed" | "failed" | "running" | "waiting_approval"; url: string }[];
+  setup: SetupReport;         // from packages/agents/src/setup.ts
+}
+
+interface RunView {
+  id: string;
+  state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown";
+  instruction: string;        // exactly what Claude was told
+  stagedSha?: string;         // only when staged or confirmed
+  reason?: string;            // only when failed
+  logUrl?: string;
+  createdAt: string;
+}
+```
+
+`RunView` is built from the adapter's `RunStatus`; `confirmed` is added by the backend. The `RunHandle` stays on the server.
+
+`needs_reply` means the latest comment that isn't from the user or a bot has no later reply or commit from the user.
+
+## 4. Endpoints
+
+All are Supabase edge functions under `/functions/v1`, JSON in and out.
+
+| Method and path | Body | Answers |
+|---|---|---|
+| `GET /me` | | `{ login, installations: string[], hasAnthropicKey }` |
+| `GET /prs?cursor=` | | `{ items: PrSummary[], nextCursor?, syncedAt }` |
+| `POST /prs/refresh` | | `{ syncedAt }` (at most once a minute) |
+| `GET /prs/:id` | | `PrDetail` |
+| `POST /prs/:id/runs` | `{ instruction, requestKey }` | `RunView` |
+| `GET /runs/:id` | | `RunView` |
+| `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions }[], truncated }` |
+| `POST /runs/:id/confirm` | `{ stagedSha }` | `RunView` |
+| `PUT /me/anthropic-key` | `{ key }` | `204` |
+| `DELETE /me/anthropic-key` | | `204` |
+| `PUT /me/push-token` | `{ expoToken }` | `204` |
+| `DELETE /me` | | `204`, removes all stored data and tokens |
+
+There is no merge endpoint, by design.
+
+Rules:
+- `requestKey` is a UUID made by the phone. Repeating a request returns the same run, so a retry never starts Claude twice.
+- One active run per PR.
+- `confirm` moves the branch only if the staging branch is still at the `stagedSha` the user reviewed, and the PR branch hasn't moved. It never forces.
+- A diff with `truncated: true` or a file without `patch` must link to GitHub before Confirm is offered.
+
+## 5. Errors
+
+`{ "error": { "code": string, "message": string } }`
+
+| Code | HTTP | The app should |
+|---|---|---|
+| `unauthenticated` | 401 | Sign in again |
+| `not_found` | 404 | Go back to the list |
+| `setup_incomplete` | 409 | Show the setup checklist |
+| `run_active` | 409 | Show the running job |
+| `branch_moved` | 409 | Refresh, and offer to run again |
+| `staged_changed` | 409 | Reload the diff |
+| `invalid_request` | 400 | Show the message |
+| `rate_limited` | 429 | Wait for `Retry-After` |
+| `github_error` | 502 | Offer to retry |
+
+Messages never contain tokens or keys.
+
+## 6. Keeping data fresh
+
+- **Polling (upstream):** find open PRs with search (`is:pr is:open author:<login>`), then fetch those whose `updatedAt` changed. Check runs can change without it, so refresh checks for PRs that are failing, waiting or running. Start at every 5 minutes for active users and tune against rate limits.
+- **Webhooks (fork):** `workflow_run`, `push`, `installation`, `installation_repositories`. Verify `X-Hub-Signature-256`, ignore a repeated `X-GitHub-Delivery`, and reply before doing slow work.
+- GitHub does not redeliver failed webhooks, so polling also covers runs that are still open.
+- The phone refreshes on open, on pull-down and on a push notification, and polls `GET /runs/:id` while a run is on screen.
+
+## 7. Push notifications
+
+Data: `{ kind: "needs_reply" | "ci_failing" | "conflict" | "run_staged" | "run_failed", prId, runId? }`. The text names the repo and PR number but quotes no comment text, since it can appear on a lock screen.
+
+## 8. To test before building on it
+
+1. With a real GitHub App user token: read a PR, comments and checks on a public repo where the app is not installed.
+2. The same token: list secret names and read workflow state on an installed fork.
+3. The same token: PR search returns the user's PRs on projects without the app.
+4. Whether Supabase's GitHub sign-in can supply and refresh these tokens, or the backend must run the flow itself.
+5. The size limit of diffs GitHub returns, to set `truncated`.
+
+## 9. Needed in existing code
+
+- `AgentAdapter.confirm` must take the reviewed `stagedSha` and refuse if the staging branch has changed. Today it confirms whatever is there.
+- `packages/github` needs PR search, PR detail, comments, checks and compare.

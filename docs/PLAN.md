@@ -46,7 +46,7 @@ Still unproven: a project where the user is an outside contributor (their own pu
 
 **Phase 1, PR inbox (weeks 2-3):**
 - List the user's open PRs across repos with a state badge: needs-reply, CI failing, merge conflict, approved, stale.
-- Webhook-driven refresh and push notifications for new maintainer comments, CI failures, and conflicts.
+- Refresh and push notifications for new maintainer comments, CI failures, and conflicts: **polling** for upstream projects (they don't install our app), webhooks for the user's fork. Replies are drafted in the app and posted on GitHub. See `docs/API.md`.
 - PR detail screen: threaded comments, diff view, CI checks.
 
 **Phase 2, dispatch Claude + the differentiators (weeks 4-6):**
