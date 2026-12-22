@@ -8,11 +8,68 @@ import type { ForkInspector } from "../../agents/src/setup.ts";
 
 export class GitHubError extends Error {
   readonly status: number;
-  constructor(message: string, status: number) {
+  /** True for both the hourly limit and GitHub's secondary limits. */
+  readonly rateLimited: boolean;
+  /** Seconds to wait, when rate limited. */
+  readonly retryAfter?: number;
+  constructor(message: string, status: number, limit?: { retryAfter: number }) {
     super(message);
     this.name = "GitHubError";
     this.status = status;
+    this.rateLimited = limit !== undefined;
+    this.retryAfter = limit?.retryAfter;
   }
+}
+
+/** An open pull request as search returns it. */
+export interface FoundPull {
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  updatedAt: string;
+}
+
+export interface PullDetail {
+  title: string;
+  url: string;
+  updatedAt: string;
+  open: boolean;
+  headSha: string;
+  branch: string;
+  /** Null when the repository the PR came from has been deleted. */
+  head: HeadRef | null;
+  /** Null while GitHub is still working it out. */
+  mergeable: boolean | null;
+}
+
+/** An issue comment, an inline review comment, or a review. */
+export interface PullComment {
+  id: string;
+  /** Empty for a deleted account. */
+  author: string;
+  isBot: boolean;
+  body: string;
+  path?: string;
+  line?: number;
+  url: string;
+  at: string;
+  /** Only for reviews: "APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED". */
+  reviewState?: string;
+}
+
+export interface PullCommit {
+  sha: string;
+  /** GitHub login, or null when the commit's email belongs to no account. */
+  author: string | null;
+  at: string;
+}
+
+export interface Check {
+  name: string;
+  state: "passed" | "failed" | "running" | "waiting_approval";
+  url: string;
 }
 
 export interface GitHubRestOptions {
@@ -121,12 +178,150 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     return secrets.map((s) => str(s, "name"));
   }
 
+  /**
+   * The user's open pull requests in public repositories, newest first.
+   * `complete` is false when GitHub did not give the whole list.
+   */
+  async searchOpenPulls(login: string, maxPages = 2): Promise<{ pulls: FoundPull[]; complete: boolean }> {
+    const q = encodeURIComponent(`is:pr is:open is:public author:${login}`);
+    const pulls: FoundPull[] = [];
+    for (let page = 1; page <= maxPages; page++) {
+      const { json } = await this.send("GET", `/search/issues?q=${q}&sort=updated&order=desc&per_page=100&page=${page}`);
+      const items = list(json, "items");
+      for (const item of items) {
+        const [owner, repo] = str(item, "repository_url").split("/").slice(-2);
+        pulls.push({
+          owner,
+          repo,
+          number: num(item, "number"),
+          title: str(item, "title"),
+          url: str(item, "html_url"),
+          updatedAt: str(item, "updated_at"),
+        });
+      }
+      const result = json as { total_count?: unknown; incomplete_results?: unknown };
+      if (result.incomplete_results === true) break;
+      if (items.length < 100 || pulls.length >= Number(result.total_count)) return { pulls, complete: true };
+    }
+    return { pulls, complete: false };
+  }
+
+  async getPull(pr: PrRef): Promise<PullDetail> {
+    const data = await this.request("GET", `${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}`);
+    const head = obj(data, "head") as { ref?: unknown; repo?: { name?: unknown; owner?: { login?: unknown } } | null };
+    const branch = str(head, "ref");
+    const { mergeable } = data as { mergeable?: unknown };
+    return {
+      title: str(data, "title"),
+      url: str(data, "html_url"),
+      updatedAt: str(data, "updated_at"),
+      open: str(data, "state") === "open",
+      headSha: str(head, "sha"),
+      branch,
+      head: head.repo ? { owner: str(obj(head.repo, "owner"), "login"), repo: str(head.repo, "name"), branch } : null,
+      mergeable: typeof mergeable === "boolean" ? mergeable : null,
+    };
+  }
+
+  /** Comments on the PR's conversation tab. */
+  async listIssueComments(pr: PrRef): Promise<PullComment[]> {
+    const items = await this.newest(`${repoPath(pr.owner, pr.repo)}/issues/${pr.number}/comments`);
+    return items.map((item) => comment("c", item, "created_at"));
+  }
+
+  /** Inline comments on the diff. */
+  async listReviewComments(pr: PrRef): Promise<PullComment[]> {
+    const items = await this.newest(`${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}/comments`);
+    return items.map((item) => {
+      const { path, line, original_line } = item as { path?: unknown; line?: unknown; original_line?: unknown };
+      const at = typeof line === "number" ? line : original_line;
+      return {
+        ...comment("rc", item, "created_at"),
+        ...(typeof path === "string" ? { path } : {}),
+        ...(typeof at === "number" ? { line: at } : {}),
+      };
+    });
+  }
+
+  async listReviews(pr: PrRef): Promise<PullComment[]> {
+    const items = await this.newest(`${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}/reviews`);
+    // A pending review is the user's unsent draft, and has no time yet.
+    return items
+      .filter((item) => (item as { state?: unknown }).state !== "PENDING")
+      .map((item) => ({ ...comment("r", item, "submitted_at"), reviewState: str(item, "state") }));
+  }
+
+  async listCommits(pr: PrRef): Promise<PullCommit[]> {
+    const items = await this.newest(`${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}/commits`);
+    return items.map((item) => {
+      const { author } = item as { author?: { login?: unknown } | null };
+      return {
+        sha: str(item, "sha"),
+        author: typeof author?.login === "string" ? author.login : null,
+        at: str(obj(obj(item, "commit"), "committer"), "date"),
+      };
+    });
+  }
+
+  /**
+   * Everything that reports on a commit: check runs, commit statuses, and
+   * workflows still waiting for a maintainer to approve them (those have no
+   * check runs yet).
+   */
+  async listChecks(owner: string, repo: string, sha: string): Promise<Check[]> {
+    const base = repoPath(owner, repo);
+    const checks: Check[] = [];
+    for (let page = 1; page <= 3; page++) {
+      const data = await this.request("GET", `${base}/commits/${seg(sha)}/check-runs?per_page=100&page=${page}`);
+      const runs = list(data, "check_runs");
+      for (const run of runs) {
+        checks.push({ name: str(run, "name"), state: checkState(run), url: link(run, "html_url") });
+      }
+      if (runs.length < 100) break;
+    }
+    const combined = await this.orNull(`${base}/commits/${seg(sha)}/status?per_page=100`, [403, 404]);
+    for (const status of combined === null ? [] : list(combined, "statuses")) {
+      const state = str(status, "state");
+      checks.push({
+        name: str(status, "context"),
+        state: state === "success" ? "passed" : state === "pending" ? "running" : "failed",
+        url: link(status, "target_url"),
+      });
+    }
+    const workflows = await this.orNull(`${base}/actions/runs?head_sha=${seg(sha)}&per_page=100`, [403, 404]);
+    for (const run of workflows === null ? [] : list(workflows, "workflow_runs")) {
+      const { status, conclusion } = run as { status?: unknown; conclusion?: unknown };
+      if (conclusion === "action_required" || status === "waiting") {
+        checks.push({ name: str(run, "name"), state: "waiting_approval", url: link(run, "html_url") });
+      }
+    }
+    return checks;
+  }
+
+  /**
+   * A list GitHub returns oldest first. When it is longer than `maxPages`, the
+   * first page and the newest pages are read, so recent activity is never lost.
+   */
+  private async newest(path: string, maxPages = 4): Promise<unknown[]> {
+    const read = async (page: number) => {
+      const { json, headers } = await this.send("GET", `${path}?per_page=100&page=${page}`);
+      if (!Array.isArray(json)) throw new GitHubError("unexpected response: not a list", 0);
+      return { items: json as unknown[], headers };
+    };
+    const first = await read(1);
+    // Only the page number is taken from the header, so the token stays on baseUrl.
+    const last = Number(/[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(first.headers.get("link") ?? "")?.[1] ?? 1);
+    const items = [...first.items];
+    for (let page = Math.max(2, last - maxPages + 2); page <= last; page++) items.push(...(await read(page)).items);
+    return items;
+  }
+
   /** A GET that answers null for the given statuses. Rate limits still throw. */
   private async orNull(path: string, statuses: number[]): Promise<unknown> {
     try {
       return await this.request("GET", path);
     } catch (error) {
-      if (error instanceof GitHubError && statuses.includes(error.status) && !/rate limit/i.test(error.message)) {
+      if (error instanceof GitHubError && statuses.includes(error.status) && !error.rateLimited) {
         return null;
       }
       throw error;
@@ -134,6 +329,10 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   }
 
   private async request(method: string, path: string, body?: unknown): Promise<unknown> {
+    return (await this.send(method, path, body)).json;
+  }
+
+  private async send(method: string, path: string, body?: unknown): Promise<{ json: unknown; headers: Headers }> {
     const response = await this.doFetch(this.baseUrl + path, {
       method,
       headers: {
@@ -156,15 +355,67 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     }
     if (!response.ok) {
       const detail = (json as { message?: unknown } | null)?.message;
-      const limited = response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0";
+      const exhausted = response.headers.get("x-ratelimit-remaining") === "0";
+      const wait = Number(response.headers.get("retry-after") ?? Number.NaN);
+      const limited =
+        response.status === 429 ||
+        (response.status === 403 && (exhausted || !Number.isNaN(wait) || /rate limit/i.test(String(detail))));
+      const reset = Number(response.headers.get("x-ratelimit-reset") ?? Number.NaN);
+      const retryAfter = !Number.isNaN(wait)
+        ? wait
+        : exhausted && !Number.isNaN(reset)
+          ? Math.ceil(reset - Date.now() / 1000)
+          : 60;
       // The message never includes the token or request headers.
       throw new GitHubError(
         `GitHub ${method} ${path} failed (${response.status}): ${limited ? "rate limit reached" : typeof detail === "string" ? detail : "no details"}`,
         response.status,
+        limited ? { retryAfter: Math.max(1, retryAfter) } : undefined,
       );
     }
-    return json;
+    return { json, headers: response.headers };
   }
+}
+
+function checkState(run: unknown): Check["state"] {
+  const { status, conclusion, app } = run as { status?: unknown; conclusion?: unknown; app?: { slug?: unknown } | null };
+  if (status === "waiting") return "waiting_approval";
+  if (status !== "completed") return "running";
+  if (conclusion === "success" || conclusion === "neutral" || conclusion === "skipped") return "passed";
+  // From Actions this means "approve me"; other apps (DCO, say) use it for "you must fix this".
+  if (conclusion === "action_required" && app?.slug === "github-actions") return "waiting_approval";
+  return "failed";
+}
+
+function comment(prefix: string, item: unknown, timeKey: string): PullComment {
+  const { id, user, body } = item as { id?: unknown; user?: { login?: unknown; type?: unknown } | null; body?: unknown };
+  const author = typeof user?.login === "string" ? user.login : "";
+  return {
+    id: `${prefix}${String(id)}`,
+    author,
+    isBot: user?.type === "Bot" || author.endsWith("[bot]"),
+    body: typeof body === "string" ? body : "",
+    url: str(item, "html_url"),
+    at: str(item, timeKey),
+  };
+}
+
+function list(data: unknown, key: string): unknown[] {
+  const value = (data as Record<string, unknown> | null)?.[key];
+  if (!Array.isArray(value)) throw new GitHubError(`unexpected response: ${key} is missing`, 0);
+  return value;
+}
+
+function num(data: unknown, key: string): number {
+  const value = (data as Record<string, unknown> | null)?.[key];
+  if (typeof value !== "number") throw new GitHubError(`unexpected response: ${key} is missing`, 0);
+  return value;
+}
+
+/** A link set by whoever reported the check, so only web addresses are passed on. */
+function link(data: unknown, key: string): string {
+  const value = (data as Record<string, unknown> | null)?.[key];
+  return typeof value === "string" && /^https?:\/\//i.test(value) ? value : "";
 }
 
 function obj(data: unknown, key: string): unknown {

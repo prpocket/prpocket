@@ -1,0 +1,152 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GitHubError, GitHubRest } from "./index.ts";
+
+type Reply = { status?: number; json?: unknown; headers?: Record<string, string> };
+
+function fake(reply: (url: URL) => Reply) {
+  const urls: string[] = [];
+  const fetcher = (async (url: string) => {
+    urls.push(url);
+    const r = reply(new URL(url));
+    return new Response(JSON.stringify(r.json ?? null), { status: r.status ?? 200, headers: r.headers });
+  }) as unknown as typeof fetch;
+  return { urls, client: new GitHubRest({ token: "secret-token", fetch: fetcher }) };
+}
+
+const pr = { owner: "up", repo: "app", number: 7 };
+const item = (n: number) => ({
+  repository_url: "https://api.github.com/repos/up/app",
+  number: n,
+  title: `t${n}`,
+  html_url: `https://github.com/up/app/pull/${n}`,
+  updated_at: "2026-12-01T00:00:00Z",
+});
+
+test("search asks for the user's open public PRs and reads every page", async () => {
+  const { urls, client } = fake((url) => {
+    const page = Number(url.searchParams.get("page"));
+    const items = page === 1 ? Array.from({ length: 100 }, (_, i) => item(i)) : [item(100)];
+    return { json: { total_count: 101, items } };
+  });
+  const found = await client.searchOpenPulls("octo");
+  assert.equal(found.pulls.length, 101);
+  assert.equal(found.complete, true);
+  assert.equal(new URL(urls[0]).searchParams.get("q"), "is:pr is:open is:public author:octo");
+  assert.deepEqual(found.pulls[100], {
+    owner: "up", repo: "app", number: 100, title: "t100",
+    url: "https://github.com/up/app/pull/100", updatedAt: "2026-12-01T00:00:00Z",
+  });
+});
+
+test("a cut-off or partial search says so", async () => {
+  const many = fake(() => ({ json: { total_count: 500, items: Array.from({ length: 100 }, (_, i) => item(i)) } }));
+  assert.equal((await many.client.searchOpenPulls("octo", 2)).complete, false);
+  assert.equal(many.urls.length, 2);
+  const partial = fake(() => ({ json: { total_count: 1, incomplete_results: true, items: [item(1)] } }));
+  assert.equal((await partial.client.searchOpenPulls("octo")).complete, false);
+});
+
+test("PR detail keeps unknown mergeability and a deleted fork apart", async () => {
+  const data = {
+    title: "t", html_url: "u", updated_at: "2026-12-01T00:00:00Z", state: "open", mergeable: null,
+    head: { sha: "abc", ref: "fix/x", repo: { name: "app", owner: { login: "octo" } } },
+  };
+  const live = await fake(() => ({ json: data })).client.getPull(pr);
+  assert.equal(live.mergeable, null);
+  assert.deepEqual(live.head, { owner: "octo", repo: "app", branch: "fix/x" });
+  const closed = { ...data, mergeable: false, state: "closed", head: { sha: "abc", ref: "fix/x", repo: null } };
+  const gone = await fake(() => ({ json: closed })).client.getPull(pr);
+  assert.equal(gone.head, null);
+  assert.equal(gone.branch, "fix/x");
+  assert.equal(gone.open, false);
+  assert.equal(gone.mergeable, false);
+});
+
+test("comments, inline comments and reviews are mapped, and bots are marked", async () => {
+  const base = { id: 1, html_url: "u", body: "hi", created_at: "2026-12-01T00:00:00Z", user: { login: "m", type: "User" } };
+  const { client } = fake((url) => {
+    if (url.pathname.endsWith("/issues/7/comments")) {
+      return { json: [{ ...base, user: { login: "ci[bot]", type: "Bot" } }, { ...base, id: 2, user: null }] };
+    }
+    if (url.pathname.endsWith("/pulls/7/comments")) return { json: [{ ...base, path: "a.ts", line: null, original_line: 4 }] };
+    return { json: [{ ...base, state: "APPROVED", body: null, submitted_at: "2026-12-02T00:00:00Z" }, { ...base, state: "PENDING" }] };
+  });
+  const issue = await client.listIssueComments(pr);
+  assert.deepEqual(issue.map((c) => [c.id, c.author, c.isBot]), [["c1", "ci[bot]", true], ["c2", "", false]]);
+  const [inline] = await client.listReviewComments(pr);
+  assert.equal(inline.path, "a.ts");
+  assert.equal(inline.line, 4);
+  const reviews = await client.listReviews(pr);
+  assert.equal(reviews.length, 1);
+  assert.deepEqual(
+    [reviews[0].id, reviews[0].reviewState, reviews[0].body, reviews[0].at],
+    ["r1", "APPROVED", "", "2026-12-02T00:00:00Z"],
+  );
+});
+
+test("a long list reads the first and the newest pages, only from the API host", async () => {
+  const { urls, client } = fake((url) => ({
+    json: [{ sha: `p${url.searchParams.get("page")}`, author: null, commit: { committer: { date: "2026-12-01T00:00:00Z" } } }],
+    headers: { link: '<https://evil.test/x?per_page=100&page=2>; rel="next", <https://evil.test/x?per_page=100&page=9>; rel="last"' },
+  }));
+  const commits = await client.listCommits(pr);
+  assert.deepEqual(commits.map((c) => c.sha), ["p1", "p7", "p8", "p9"]);
+  assert.ok(urls.every((u) => u.startsWith("https://api.github.com/repos/up/app/pulls/7/commits?")));
+});
+
+test("checks combine check runs, statuses and workflows awaiting approval", async () => {
+  const run = (name: string, status: string, conclusion: string | null, slug = "github-actions") =>
+    ({ name, status, conclusion, app: { slug }, html_url: "https://x.test/r" });
+  const { client } = fake((url) => {
+    if (url.pathname.endsWith("/check-runs")) {
+      return { json: { check_runs: [
+        run("ok", "completed", "success"), run("skip", "completed", "skipped"), run("bad", "completed", "failure"),
+        run("busy", "in_progress", null), run("dco", "completed", "action_required", "dco"), run("gate", "waiting", null),
+      ] } };
+    }
+    if (url.pathname.endsWith("/status")) {
+      return { json: { statuses: [
+        { context: "legacy", state: "error", target_url: "javascript:alert(1)" },
+        { context: "p", state: "pending", target_url: null },
+      ] } };
+    }
+    return { json: { workflow_runs: [
+      { name: "CI", status: "completed", conclusion: "action_required", html_url: "https://x.test/w" },
+      { name: "done", status: "completed", conclusion: "success", html_url: "https://x.test/d" },
+    ] } };
+  });
+  const checks = await client.listChecks("up", "app", "abc");
+  assert.deepEqual(checks.map((c) => `${c.name}:${c.state}`), [
+    "ok:passed", "skip:passed", "bad:failed", "busy:running", "dco:failed", "gate:waiting_approval",
+    "legacy:failed", "p:running", "CI:waiting_approval",
+  ]);
+  assert.equal(checks[6].url, "");
+});
+
+test("statuses or workflows that may not be read are left out, but rate limits are not", async () => {
+  const denied = fake((url) =>
+    url.pathname.endsWith("/check-runs") ? { json: { check_runs: [] } } : { status: 403, json: { message: "Resource not accessible" } },
+  );
+  assert.deepEqual(await denied.client.listChecks("up", "app", "abc"), []);
+  const limited = fake((url) =>
+    url.pathname.endsWith("/check-runs")
+      ? { json: { check_runs: [] } }
+      : { status: 403, json: { message: "You have exceeded a secondary rate limit" }, headers: { "retry-after": "30" } },
+  );
+  await assert.rejects(
+    () => limited.client.listChecks("up", "app", "abc"),
+    (e: unknown) => e instanceof GitHubError && e.rateLimited && e.retryAfter === 30,
+  );
+});
+
+test("the hourly limit says how long to wait, and a plain 403 is not a limit", async () => {
+  const reset = String(Math.floor(Date.now() / 1000) + 600);
+  const { client } = fake(() => ({ status: 403, json: {}, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset } }));
+  await assert.rejects(
+    () => client.getPull(pr),
+    (e: unknown) => e instanceof GitHubError && e.rateLimited && e.retryAfter! > 590 && e.retryAfter! <= 600,
+  );
+  const plain = fake(() => ({ status: 403, json: { message: "Forbidden" } }));
+  await assert.rejects(() => plain.client.getPull(pr), (e: unknown) => e instanceof GitHubError && !e.rateLimited);
+});
