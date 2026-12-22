@@ -20,7 +20,7 @@ export interface HttpOptions {
 }
 
 export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: HttpOptions): PrSource {
-  async function call(path: string, method: "GET" | "POST" | "DELETE", payload?: unknown): Promise<unknown> {
+  async function call(path: string, method: "GET" | "POST" | "PUT" | "DELETE", payload?: unknown): Promise<unknown> {
     const token = await getToken();
     if (!token) throw new ApiError("unauthenticated", 401, "Please sign in again.");
     let response: Response;
@@ -105,6 +105,14 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
     },
     async deleteAccount() {
       await call("/me", "DELETE");
+    },
+    async addPhone(expoToken) {
+      const answer = (await call("/me/push-token", "PUT", { expoToken })) as { welcome: "sent" | "failed" | "not_needed" } | null;
+      if (typeof answer?.welcome !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return answer;
+    },
+    async removePhone(expoToken) {
+      await call("/me/push-token", "DELETE", { expoToken });
     },
     async list(cursor, role) {
       const params = [role === "reviewer" ? "role=reviewer" : "", cursor ? `cursor=${encodeURIComponent(cursor)}` : ""].filter(Boolean).join("&");

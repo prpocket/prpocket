@@ -15,6 +15,7 @@ This page covers the backend the PRPocket maintainers run. If someone else runs 
 | For each open pull request in your inbox: repository, number, title, link, last update, latest commit id, who opened it if it isn't yours, whether you are its author or a reviewer, and yes/no facts such as "has a conflict" and the state of its checks | To show the list quickly | Removed when a refresh finds the pull request closed, or when you delete your account |
 | When your inbox was last refreshed | To limit how often we ask GitHub | Until you delete your account |
 | For each Claude run: the full instruction, the repository, branch and commit ids, its state, a link to the log, Claude's report or answer, which earlier run it continues, and the reason if it made no change | To follow the run and show it again | Until you delete your account, even after the pull request closes |
+| If you turn notifications on: an address for your phone, made by Expo, and when we last looked for news for you | To send you notifications | Until you turn them off, sign out with a connection, or delete your account |
 | Short-lived sign-in codes | To finish signing in safely | They work for 2 to 10 minutes. Unused ones are removed at a later sign-in |
 | Your account and sessions in Supabase's sign-in system, with a made-up email address built from your GitHub user number. Supabase notes the IP address and may note the device type of a session | To keep you signed in | A session is removed when you sign out. The rest goes when you delete your account |
 
@@ -30,10 +31,13 @@ Your PRPocket session, in the iOS Keychain or Android Keystore. Signing out remo
 
 The app loads profile pictures straight from github.com, so GitHub sees your phone's IP address.
 
+While notifications are on, the backend reads your pull requests from GitHub every few minutes, also when the app is closed.
+
 ## Who else handles your data
 
 - **Supabase** hosts the backend and database. ([Privacy policy](https://supabase.com/privacy))
 - **GitHub** receives what you do through PRPocket: starting a run, pushing a change, posting a review. ([Privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement))
+- **Expo**, and then **Apple** or **Google**, deliver notifications if you turn them on. They receive your phone's address, the pull request's repository, number and title, and what happened, such as "A check failed". Never a comment or Claude's words. ([Expo's privacy policy](https://expo.dev/privacy))
 - **Anthropic** receives your instruction, the earlier request and result when you reply to Claude, and the project's code when Claude runs. This happens in GitHub Actions in **your own fork**, with **your own** Claude account. PRPocket's backend never contacts Anthropic. ([Privacy policy](https://www.anthropic.com/legal/privacy))
 
 **In a public fork, a run is public.** Anyone may read its log, which includes your instruction and Claude's report or answer. A reply also repeats the earlier request and result there. Don't write anything private in an instruction.

@@ -140,7 +140,9 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /runs/:id/discard` | | `RunView` (gives up on a run; the PR is untouched) |
 | `PUT /me/anthropic-key` | `{ key }` | `204` |
 | `DELETE /me/anthropic-key` | | `204` |
-| `PUT /me/push-token` | `{ expoToken }` | `204` |
+| `PUT /me/push-token` | `{ expoToken }` | `{ welcome: "sent" \| "failed" \| "not_needed" }`: sends notifications to this phone, starting with one that shows they arrive |
+| `DELETE /me/push-token` | `{ expoToken }` | `204` |
+| `POST /watch` | | `202`. Only for the database's timer, which sends its own key |
 | `DELETE /me` | | `204`, removes all stored data and tokens |
 
 There is no merge endpoint, by design.
@@ -179,7 +181,13 @@ Messages never contain tokens or keys.
 
 ## 7. Push notifications
 
-Data: `{ kind: "needs_reply" | "ci_failing" | "conflict" | "run_staged" | "run_failed", prId, runId? }`. The text names the repo and PR number but quotes no comment text, since it can appear on a lock screen.
+Data: `{ kind, prId?, runId? }`. `kind` is a badge (`needs_reply`, `review_requested`, `new_commits`, `ci_failing`, `conflict`, `approved`), `run`, `several`, `signed_out` or `welcome`. The app opens the run, or else the PR. The text names the repo and the PR's number and title, but quotes no comment and nothing Claude said, since it can appear on a lock screen.
+
+- A timer in the database (`pg_cron`) calls `POST /watch` every 2 minutes, and only while someone has notifications on. Claude's runs are followed each time, pull requests every 5 minutes.
+- Only a badge a PR didn't have before is news. What the user already saw in the app isn't sent. A second comment on a PR that already needs a reply is not told again.
+- More than 3 PRs with news at once become one notification.
+- When GitHub needs a new sign-in, one notification says so and the phone is forgotten until the app is opened again.
+- Expo's delivery receipts are not read. A phone Expo calls unregistered is removed at the next send.
 
 ## 8. To test before building on it
 

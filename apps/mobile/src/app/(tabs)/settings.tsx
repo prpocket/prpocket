@@ -8,6 +8,7 @@ import { Button } from "../../Button";
 import { ApiError } from "../../inbox/http";
 import { prSource } from "../../inbox/source";
 import type { Me } from "../../inbox/types";
+import { PushCard } from "../../push/PushCard";
 import { useTheme } from "../../theme";
 import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton } from "../../ui";
 
@@ -124,6 +125,9 @@ export default function SettingsScreen() {
         )}
         <Button kind="quiet" icon="sign-out" label="Sign out" busy={busy === "sign-out"} disabled={busy === "delete"} onPress={confirmSignOut} />
       </Card>
+
+      <SectionTitle>Notifications</SectionTitle>
+      <PushCard />
 
       <SectionTitle>GitHub access</SectionTitle>
       <Card>

@@ -203,4 +203,7 @@ export interface PrSource {
   me(): Promise<Me>;
   /** Removes everything PRPocket stores about the user, and their account. */
   deleteAccount(): Promise<void>;
+  /** Sends notifications to this phone. `welcome` says whether the first one went out. */
+  addPhone(expoToken: string): Promise<{ welcome: "sent" | "failed" | "not_needed" }>;
+  removePhone(expoToken: string): Promise<void>;
 }

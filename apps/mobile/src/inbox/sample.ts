@@ -53,5 +53,7 @@ export const samplePrSource: PrSource = {
   getCheckup: noDetails,
   me: async () => ({ login: "sample-user", installations: ["sample-user"] }),
   deleteAccount: noDetails,
+  addPhone: noDetails,
+  removePhone: noDetails,
   async refresh() {},
 };

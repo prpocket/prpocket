@@ -80,6 +80,8 @@ npx supabase@2 db push
 npx supabase@2 functions deploy
 ```
 
+**Notifications** also need a free Expo account. In `apps/mobile`, run `npx eas-cli@latest init` once. It creates a project on expo.dev and writes its id into `app.json`. Until then the switch in Settings is off and says why.
+
 Run the last two again after pulling changes. When a change adds tables or columns, `db push` goes first.
 
 ## 6. Check it

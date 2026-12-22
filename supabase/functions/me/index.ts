@@ -1,5 +1,8 @@
 import { AuthError, githubTokenFor } from "../_shared/auth.ts";
+import { ApiError } from "../_shared/errors.ts";
+import { isPushToken, sendNotices, WELCOME } from "../_shared/push.ts";
 import { admin, deps, json, serve } from "../_shared/server.ts";
+import { addDevice, removeDevice } from "../_shared/watch-store.ts";
 
 serve(async (request) => {
   const db = admin();
@@ -7,6 +10,20 @@ serve(async (request) => {
   const { data } = await db.auth.getUser(session);
   const userId = data.user?.id;
   if (!userId) throw new AuthError("unauthenticated", "sign in again");
+
+  if (new URL(request.url).pathname.endsWith("/push-token")) {
+    const { expoToken } = (await request.json().catch(() => ({}))) as { expoToken?: unknown };
+    if (!isPushToken(expoToken)) throw new ApiError("invalid_request", "expoToken is not valid");
+    if (request.method === "DELETE") {
+      await removeDevice(db, userId, expoToken);
+      return new Response(null, { status: 204 });
+    }
+    if (request.method !== "PUT") throw new AuthError("invalid_request", "use PUT or DELETE");
+    const added = await addDevice(db, userId, expoToken, `${Deno.env.get("SUPABASE_URL")}/functions/v1/watch`);
+    // The first one shows the user that notifications really arrive.
+    const welcome = added ? await sendNotices(fetch, [expoToken], [WELCOME]) : null;
+    return json({ welcome: welcome === null ? "not_needed" : welcome.sent > 0 ? "sent" : "failed" });
+  }
 
   if (request.method === "DELETE") {
     // Every table cascades from the account.

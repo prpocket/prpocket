@@ -1,0 +1,115 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { AuthError } from "./auth.ts";
+import type { PrFacts } from "./badges.ts";
+import type { InboxDeps, PrRow } from "./inbox.ts";
+import { isPushToken, type Notice, prNotices, runNotice, sendNotices } from "./push.ts";
+import type { RunView } from "./runs.ts";
+import { watch, type WatchDeps } from "./watch.ts";
+
+const NOW = Date.parse("2026-12-23T12:00:00Z");
+const calm: PrFacts = { headSha: "a", needsReply: false, approved: false, conflict: false, mergeablePending: false, checks: ["passed"] };
+const row = (n: number, facts: Partial<PrFacts> | null = {}, more: Partial<PrRow> = {}): PrRow => ({
+  id: `id${n}`, owner: "up", repo: "app", number: n, title: `Title ${n}`, url: "u", role: "author", author: null,
+  updatedAt: "2026-12-23T11:00:00Z", facts: facts && { ...calm, ...facts }, factsUpdatedAt: null, checkedAt: null, ...more,
+});
+const kinds = (before: PrRow[], after: PrRow[], known = true) => prNotices(before, after, known, NOW).map((n) => n.data.kind);
+
+test("only what is new is told, once, and the most urgent of it", () => {
+  assert.deepEqual(prNotices([row(1)], [row(1, { needsReply: true, checks: ["failed"] })], true, NOW), [
+    { title: "A maintainer is waiting for you", body: "app #1: Title 1", data: { kind: "needs_reply", prId: "id1" } },
+  ]);
+  assert.deepEqual(kinds([row(1, { needsReply: true })], [row(1, { needsReply: true })]), []);
+  assert.deepEqual(kinds([row(1, { needsReply: true })], [row(1, { needsReply: true, conflict: true })]), ["conflict"]);
+  assert.deepEqual(kinds([row(1, { conflict: true })], [row(1)]), [], "good news of this kind needs nobody");
+  assert.deepEqual(kinds([row(1)], [row(1, { approved: true })]), ["approved"]);
+});
+
+test("a PR seen for the first time is news only when it asks for a review", () => {
+  const asked = row(2, { reviewRequested: true }, { role: "reviewer" });
+  assert.deepEqual(kinds([], [row(1, { checks: ["failed"] }), asked]), ["review_requested"]);
+  assert.deepEqual(kinds([], [asked], false), [], "the first look at the list is not news");
+  assert.deepEqual(kinds([row(1, null)], [row(1, { conflict: true })]), []);
+  assert.deepEqual(kinds([row(2, {}, { role: "reviewer" })], [row(2, { checks: ["failed"] }, { role: "reviewer" })]), [], "someone else's checks");
+});
+
+test("many at once become one", () => {
+  const n = [1, 2, 3, 4];
+  assert.deepEqual(kinds(n.map((i) => row(i)), n.map((i) => row(i, { conflict: true }))), ["several"]);
+});
+
+test("a run is told when it ends, without Claude's words", () => {
+  const run = (state: RunView["state"], mode: RunView["mode"] = "change"): RunView => ({ id: "r", prId: "id1", state, mode, instruction: "secret words", reason: "Claude said: more", createdAt: "" });
+  assert.equal(runNotice(run("running"), row(1)), null);
+  assert.equal(runNotice(run("failed"), row(1))?.title, "Claude made no change");
+  assert.equal(runNotice(run("failed", "ask"), null)?.title, "Claude could not answer");
+  assert.equal(JSON.stringify(runNotice(run("failed"), row(1))).match(/secret|more/), null);
+});
+
+test("sending reports phones that are gone, and never throws", async () => {
+  const notice = runNotice({ id: "r", prId: "p", state: "staged", mode: "change", instruction: "", createdAt: "" }, null)!;
+  const bodies: { to: string }[][] = [];
+  const answer = async (_url: unknown, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json({ data: [{ status: "ok", id: "1" }, { status: "error", details: { error: "DeviceNotRegistered" } }] });
+  };
+  assert.deepEqual(await sendNotices(answer as typeof fetch, ["a", "b"], [notice]), { sent: 1, gone: ["b"] });
+  assert.deepEqual(bodies[0].map((m) => m.to), ["a", "b"]);
+  const down = async () => { throw new Error("offline"); };
+  assert.deepEqual(await sendNotices(down as typeof fetch, ["a"], [notice]), { sent: 0, gone: [] });
+});
+
+test("only Expo's tokens are accepted", () => {
+  assert.equal(isPushToken("ExponentPushToken[abcdefghijklmnopqrstuv]"), true);
+  for (const bad of ["", null, "https://x.test", "ExponentPushToken[]", "ExponentPushToken[abcdefghijkl]x"]) assert.equal(isPushToken(bad), false);
+});
+
+function world(github: () => Promise<unknown>) {
+  let rows = [row(1)];
+  const sent: Notice[][] = [];
+  const forgotten: string[][] = [];
+  const queue = [{ id: "u", login: "me" }];
+  const state = { now: NOW, synced: "2026-12-23T11:00:00Z" as string | null, searches: 0 };
+  const store = {
+    claimSync: async () => ({ ok: true }), finishSync: async () => {}, getSyncedAt: async () => state.synced,
+    listRows: async () => rows.map((r) => ({ ...r })), getRow: async () => rows[0], savePulls: async () => {}, deleteRows: async () => {},
+    saveFacts: async (_u: string, id: string, u: object) => void (rows = rows.map((r) => (r.id === id ? { ...r, ...u } : r))),
+  };
+  const deps: WatchDeps = {
+    store: { takeUser: async () => queue.shift() ?? null, tokensOf: async () => ["t"], forget: async (t) => void forgotten.push(t), workingRuns: async () => [] },
+    inbox: () => ({ store, github, now: () => state.now }) as unknown as InboxDeps,
+    runs: () => { throw new Error("no runs here"); },
+    send: async (_tokens, notices) => (sent.push(notices), { gone: [] }),
+    now: () => state.now,
+  };
+  return { deps, sent, forgotten, state };
+}
+const github = {
+  searchOpenPulls: async () => ({ pulls: [row(1)], complete: true }),
+  searchReviewPulls: async () => ({ pulls: [], complete: true }),
+  getPull: async () => ({ open: true, headSha: "a", mergeable: false, title: "Title 1", url: "u", updatedAt: "2026-12-23T11:00:00Z" }),
+  listChecks: async () => [{ name: "ci", state: "failed", url: "u" }],
+  listIssueComments: async () => [], listReviewComments: async () => [], listReviews: async () => [], listCommits: async () => [],
+};
+
+test("a user whose app is closed hears what changed on GitHub", async () => {
+  const { deps, sent, forgotten } = world(async () => github);
+  await watch(deps);
+  assert.deepEqual(sent.map((n) => n.map((x) => x.data.kind)), [["ci_failing"]]);
+  assert.deepEqual(forgotten, [[]]);
+});
+
+test("the inbox waits its turn, and is not read before the app read it", async () => {
+  for (const synced of ["2026-12-23T11:58:00Z", null]) {
+    const { deps, sent, state } = world(async () => { throw new Error("should not ask GitHub"); });
+    state.synced = synced;
+    await watch(deps);
+    assert.deepEqual(sent, []);
+  }
+});
+
+test("a lost sign-in is told once, and the phone is forgotten", async () => {
+  const { deps, sent, forgotten } = world(async () => { throw new AuthError("unauthenticated", "sign in with GitHub again"); });
+  await watch(deps);
+  assert.deepEqual([sent.map((n) => n[0].data.kind), forgotten], [["signed_out"], [["t"]]]);
+});

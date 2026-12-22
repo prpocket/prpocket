@@ -32,10 +32,11 @@ It is free forever, with no paid tier, and open source under the MIT licence.
 
 **Landing now**
 
+- Notifications when Claude finishes, a maintainer writes, a review is requested, a check fails, or there is a conflict or an approval.
 - Claude's report on each change: what is done, what isn't, and whether the tests passed.
 - Asking Claude a question without changing code, and replying to it to improve a change.
 
-**Planned, not started:** push notifications, turning an issue into a pull request, comparing two AI agents on one task, and app store builds. See [the plan](docs/PLAN.md).
+**Planned, not started:** turning an issue into a pull request, comparing two AI agents on one task, and app store builds. See [the plan](docs/PLAN.md).
 
 ## How Claude runs
 

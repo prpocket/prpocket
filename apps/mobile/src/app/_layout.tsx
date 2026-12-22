@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, useColorScheme, View } from "react-native";
 
 import { AuthProvider, useAuth } from "../auth/AuthProvider";
+import { usePush } from "../push/push";
 import { useTheme } from "../theme";
 
 export default function RootLayout() {
@@ -34,6 +35,7 @@ export default function RootLayout() {
 function Screens() {
   const { session } = useAuth();
   const theme = useTheme();
+  usePush(Boolean(session));
   if (session === undefined) {
     return (
       <View style={{ flex: 1, justifyContent: "center", backgroundColor: theme.background }}>
