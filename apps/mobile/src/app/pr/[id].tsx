@@ -1,6 +1,6 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
@@ -13,6 +13,8 @@ import { Dock, DockBar } from "../../inbox/DockBar";
 import { ApiError } from "../../inbox/http";
 import { type Attachment, canUpdateBranch, CHECK_LABEL, isActive, plainText, REVIEW_LABEL, RUN_LABEL, sortChecks, timeAgo } from "../../inbox/logic";
 import { LongText } from "../../inbox/LongText";
+import { type NextAction, nextStep } from "../../inbox/next";
+import { NextStep } from "../../inbox/NextStep";
 import { attachConversation, type Conversation, groupComments, openConversations, overLimit } from "../../inbox/review";
 import { prSource } from "../../inbox/source";
 import type { PrCheck, PrDetail, Reviewer, RunView } from "../../inbox/types";
@@ -36,6 +38,7 @@ export default function PrScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<Tab>("Overview");
   const [asking, setAsking] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [words, setWords] = useState("");
   const [attached, setAttached] = useState<Attachment[]>([]);
   const [showAll, setShowAll] = useState(false);
@@ -102,6 +105,36 @@ export default function PrScreen() {
   const ask = (a: Attachment) => {
     setAttached((list) => (list.some((x) => x.id === a.id) ? list : [...list, a]));
     setAsking(true);
+  };
+  const step = nextStep(detail, run, checkup.items, now);
+  const update = async () => {
+    setUpdating(true);
+    let failure: string | null = null;
+    try {
+      await prSource.updateBranch(detail.id);
+    } catch (e) {
+      failure = e instanceof Error ? e.message : "Something went wrong.";
+    }
+    await load();
+    if (failure) setError(failure);
+    setUpdating(false);
+  };
+  const follow = (action: NextAction) => {
+    if (action.kind === "ask") {
+      setWords(action.words);
+      setAttached(action.attachments);
+      setAsking(true);
+    } else if (action.kind === "run") router.push({ pathname: "/run/[id]", params: { id: action.runId, branch: detail.head.branch } });
+    else if (action.kind === "tab") setTab(action.tab);
+    else if (action.kind === "url") openLink(action.url);
+    else if (action.kind === "setup") router.push({ pathname: "/setup/[id]", params: { id: detail.id } });
+    else if (action.kind === "review") openFiles(detail.id);
+    else if (action.kind === "update") {
+      Alert.alert("Update this branch?", `This merges the latest ${detail.baseBranch} into ${detail.head.branch} as you. Maintainers will see the new commit.`, [
+        { text: "Cancel", style: "cancel" },
+        { text: "Update", onPress: () => void update() },
+      ]);
+    }
   };
   const askPicked = (list: Attachment[]) => {
     setAttached(list);
@@ -176,7 +209,11 @@ export default function PrScreen() {
           })}
         </View>
 
-        {mine && tab !== "Comments" && canUpdateBranch(detail, run) && <UpdateBranch pr={detail} onUpdated={load} />}
+        {tab === "Overview" && step && (
+          // Combining commits has its own card just below, with the message and the warning.
+          <NextStep step={step.action?.kind === "squash" ? { ...step, action: undefined } : step} busy={updating} onAction={follow} />
+        )}
+        {mine && tab !== "Comments" && !(tab === "Overview" && step?.action?.kind === "update") && canUpdateBranch(detail, run) && <UpdateBranch pr={detail} onUpdated={load} />}
         {mine && tab !== "Comments" && !(run && isActive(run.state)) && <SquashBranch pr={detail} onDone={load} />}
         {mine && detail.setup.ready && detail.setup.outdated && (
           <TextButton

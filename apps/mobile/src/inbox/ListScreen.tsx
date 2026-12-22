@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../Button";
@@ -34,7 +35,8 @@ export function ListScreen({ role }: { role: Role }) {
   const [chosen, setChosen] = useState<Badge | null>(null);
   const words = WORDS[role];
 
-  useEffect(() => open(role), [open, role]);
+  // Also on the way back from a pull request, which may have changed there.
+  useFocusEffect(useCallback(() => open(role), [open, role]));
 
   const badges = presentBadges(items ?? []);
   // The last PR with the chosen badge may be gone after a refresh.

@@ -91,11 +91,11 @@ export function useInbox(source: PrSource, onSignedOut: () => void) {
 
   const open = useCallback(
     (role: Role) => {
-      if (opened.current.has(role)) return;
+      if (opened.current.has(role)) return void load(role);
       opened.current.add(role);
       void show([role]);
     },
-    [show],
+    [load, show],
   );
 
   useEffect(() => {
