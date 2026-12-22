@@ -367,5 +367,7 @@ export function route(method: string, url: string): Route {
 export function toApiError(error: unknown): unknown {
   if (!(error instanceof GitHubError)) return error;
   if (error.rateLimited) return new ApiError("rate_limited", "GitHub's rate limit was reached", error.retryAfter);
+  // The only record of what went wrong. The message never holds the token.
+  console.error(error.message);
   return new ApiError("github_error", "GitHub could not be read; try again");
 }

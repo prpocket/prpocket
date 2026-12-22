@@ -89,6 +89,8 @@ export interface GitHubRestOptions {
   token: string;
   fetch?: typeof fetch;
   baseUrl?: string;
+  /** How long to wait before trying a failed read again. */
+  retryDelayMs?: number;
 }
 
 const seg = (s: string): string => encodeURIComponent(s);
@@ -101,11 +103,13 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   private readonly token: string;
   private readonly doFetch: typeof fetch;
   private readonly baseUrl: string;
+  private readonly retryDelayMs: number;
 
   constructor(options: GitHubRestOptions) {
     if (!options.token.trim()) throw new Error("a GitHub token is required");
     this.token = options.token;
     this.doFetch = options.fetch ?? fetch;
+    this.retryDelayMs = options.retryDelayMs ?? 400;
     this.baseUrl = (options.baseUrl ?? "https://api.github.com").replace(/\/+$/, "");
   }
 
@@ -482,7 +486,22 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     return (await this.send(method, path, body)).json;
   }
 
+  /** Reads are tried again after a brief failure on GitHub's side. Writes never are: the first one may have worked. */
   private async send(method: string, path: string, body?: unknown): Promise<{ json: unknown; text: string; headers: Headers }> {
+    for (let tries = 1; ; tries++) {
+      try {
+        return await this.sendOnce(method, path, body);
+      } catch (error) {
+        const status = error instanceof GitHubError ? error.status : 0;
+        // No answer has already cost the caller a long wait, so it gets one more try, not two.
+        const most = status >= 500 ? 3 : status === 0 ? 2 : 1;
+        if (method !== "GET" || tries >= most) throw error;
+        await new Promise((done) => setTimeout(done, this.retryDelayMs * tries));
+      }
+    }
+  }
+
+  private async sendOnce(method: string, path: string, body?: unknown): Promise<{ json: unknown; text: string; headers: Headers }> {
     const response = await this.doFetch(this.baseUrl + path, {
       method,
       headers: {
