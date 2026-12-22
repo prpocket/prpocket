@@ -42,6 +42,16 @@ export interface PullDetail {
   head: HeadRef | null;
   /** Null while GitHub is still working it out. */
   mergeable: boolean | null;
+  body?: string;
+  baseBranch?: string;
+  /** Logins and team names still asked to review. */
+  requestedReviewers?: string[];
+}
+
+export interface Comparison {
+  files: { path: string; additions: number; deletions: number; patch?: string }[];
+  /** True when GitHub did not list every file. */
+  truncated: boolean;
 }
 
 /** An issue comment, an inline review comment, or a review. */
@@ -210,7 +220,14 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     const data = await this.request("GET", `${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}`);
     const head = obj(data, "head") as { ref?: unknown; repo?: { name?: unknown; owner?: { login?: unknown } } | null };
     const branch = str(head, "ref");
-    const { mergeable } = data as { mergeable?: unknown };
+    const { mergeable, body, base, requested_reviewers, requested_teams } = data as {
+      mergeable?: unknown;
+      body?: unknown;
+      base?: { ref?: unknown };
+      requested_reviewers?: { login?: unknown }[];
+      requested_teams?: { name?: unknown }[];
+    };
+    const requested = [...(requested_reviewers ?? []).map((r) => r.login), ...(requested_teams ?? []).map((t) => t.name)];
     return {
       title: str(data, "title"),
       url: str(data, "html_url"),
@@ -220,7 +237,26 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       branch,
       head: head.repo ? { owner: str(obj(head.repo, "owner"), "login"), repo: str(head.repo, "name"), branch } : null,
       mergeable: typeof mergeable === "boolean" ? mergeable : null,
+      body: typeof body === "string" ? body : "",
+      baseBranch: typeof base?.ref === "string" ? base.ref : "",
+      requestedReviewers: requested.filter((name): name is string => typeof name === "string"),
     };
+  }
+
+  /** The files changed between two commits of one repository. */
+  async compare(owner: string, repo: string, base: string, head: string): Promise<Comparison> {
+    const data = await this.request("GET", `${repoPath(owner, repo)}/compare/${seg(base)}...${seg(head)}`);
+    const files = list(data, "files").map((f) => {
+      const { patch } = f as { patch?: unknown };
+      return {
+        path: str(f, "filename"),
+        additions: num(f, "additions"),
+        deletions: num(f, "deletions"),
+        ...(typeof patch === "string" ? { patch } : {}),
+      };
+    });
+    // GitHub stops listing at 300 files.
+    return { files, truncated: files.length >= 300 };
   }
 
   /** Comments on the PR's conversation tab. */

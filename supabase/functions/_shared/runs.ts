@@ -1,0 +1,228 @@
+// Starting Claude on a PR, following it, and moving the PR branch once the user
+// confirms. Storage and GitHub are injected, so it is testable offline.
+import { ClaudeWorkflowAdapter, type GitHubClient, type RunHandle } from "../../../packages/agents/src/index.ts";
+import { checkForkSetup, type ForkInspector } from "../../../packages/agents/src/setup.ts";
+import { GitHubError, type Comparison, type GitHubRest } from "../../../packages/github/src/index.ts";
+import { ApiError } from "./errors.ts";
+
+export type RunState = "queued" | "running" | "unknown" | "staged" | "confirmed" | "failed" | "discarded";
+export const ACTIVE: readonly RunState[] = ["queued", "running", "unknown", "staged"];
+
+export interface RunRow {
+  id: string;
+  prId: string;
+  requestKey: string;
+  instruction: string;
+  handle: RunHandle | null;
+  state: RunState;
+  stagedSha: string | null;
+  reason: string | null;
+  logUrl: string | null;
+  createdAt: string;
+}
+
+export type NewRun = Pick<RunRow, "id" | "prId" | "requestKey" | "instruction" | "createdAt">;
+export type RunPatch = Partial<Pick<RunRow, "handle" | "state" | "stagedSha" | "reason" | "logUrl">>;
+
+export interface RunStore {
+  /** Refuses a repeated request key, and a second active run on one PR. */
+  create(userId: string, run: NewRun): Promise<"created" | "duplicate" | "active">;
+  byRequestKey(userId: string, requestKey: string): Promise<RunRow | null>;
+  get(userId: string, id: string): Promise<RunRow | null>;
+  update(userId: string, id: string, patch: RunPatch): Promise<void>;
+  latestFor(userId: string, prId: string): Promise<RunRow | null>;
+  activeFor(userId: string, prIds: string[]): Promise<RunRow[]>;
+}
+
+export interface RunView {
+  id: string;
+  state: RunState;
+  instruction: string;
+  stagedSha?: string;
+  reason?: string;
+  logUrl?: string;
+  createdAt: string;
+}
+
+export const viewOf = (run: RunRow): RunView => ({
+  id: run.id,
+  state: run.state,
+  instruction: run.instruction,
+  ...(run.stagedSha && (run.state === "staged" || run.state === "confirmed") ? { stagedSha: run.stagedSha } : {}),
+  ...(run.reason ? { reason: run.reason } : {}),
+  ...(run.logUrl ? { logUrl: run.logUrl } : {}),
+  createdAt: new Date(run.createdAt).toISOString(),
+});
+
+export type RunGitHub = GitHubClient & ForkInspector & Pick<GitHubRest, "getPull" | "compare">;
+
+export interface RunDeps {
+  store: RunStore;
+  /** The user's cached PR, or null when it is not theirs. */
+  pr: (userId: string, prId: string) => Promise<{ owner: string; repo: string; number: number } | null>;
+  github: () => Promise<RunGitHub>;
+  now: () => number;
+  newId: () => string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const MAX_INSTRUCTION = 8_000;
+/** GitHub lists a started run within seconds. After this it is not coming. */
+export const QUEUE_LIMIT_MS = 30 * 60_000;
+const MAX_PATCH = 20_000;
+const MAX_PATCHES = 200_000;
+
+const noRun = () => new ApiError("not_found", "no such run");
+
+export async function startRun(
+  deps: RunDeps,
+  userId: string,
+  prId: string,
+  body: { instruction?: unknown; requestKey?: unknown },
+): Promise<RunView> {
+  const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
+  const requestKey = typeof body.requestKey === "string" ? body.requestKey : "";
+  if (!instruction) throw new ApiError("invalid_request", "Tell Claude what to do.");
+  if (instruction.length > MAX_INSTRUCTION) throw new ApiError("invalid_request", `Keep it under ${MAX_INSTRUCTION} characters.`);
+  if (!UUID.test(requestKey)) throw new ApiError("invalid_request", "requestKey must be a UUID");
+
+  const repeat = await deps.store.byRequestKey(userId, requestKey);
+  if (repeat) return viewOf(repeat);
+  const row = UUID.test(prId) ? await deps.pr(userId, prId) : null;
+  if (!row) throw new ApiError("not_found", "no such pull request");
+
+  const github = await deps.github();
+  const pull = await github.getPull(row);
+  if (!pull.open) throw new ApiError("not_found", "This pull request is no longer open.");
+  if (!pull.head) throw new ApiError("setup_incomplete", "The repository this PR came from no longer exists.");
+  const setup = await checkForkSetup(github, pull.head.owner, pull.head.repo);
+  if (!setup.ready) {
+    const missing = setup.checks.filter((c) => c.status === "missing").map((c) => c.message);
+    throw new ApiError("setup_incomplete", missing.join(" "));
+  }
+
+  const run = { id: deps.newId(), prId, requestKey, instruction, createdAt: new Date(deps.now()).toISOString() };
+  const outcome = await deps.store.create(userId, run);
+  if (outcome === "active") throw new ApiError("run_active", "Claude already has a run on this PR.");
+  if (outcome === "duplicate") return viewOf((await deps.store.byRequestKey(userId, requestKey))!);
+
+  let handle: RunHandle;
+  try {
+    handle = await new ClaudeWorkflowAdapter(github, () => run.id).dispatch({ pr: row, head: pull.head, instruction });
+  } catch (error) {
+    const message = startFailure(error, `${pull.head.owner}/${pull.head.repo}`);
+    await deps.store.update(userId, run.id, { state: "failed", reason: message.message });
+    throw message;
+  }
+  await deps.store.update(userId, run.id, { handle });
+  return viewOf((await deps.store.get(userId, run.id))!);
+}
+
+function startFailure(error: unknown, repo: string): ApiError {
+  if (error instanceof GitHubError) {
+    if (error.rateLimited) return new ApiError("rate_limited", "GitHub's rate limit was reached", error.retryAfter);
+    if (error.status === 403 || error.status === 404) {
+      return new ApiError("setup_incomplete", `Install the PRPocket GitHub App on ${repo}, then try again.`);
+    }
+    return new ApiError("github_error", "GitHub did not start the workflow.");
+  }
+  // The adapter's own refusals, such as running on the default branch.
+  return new ApiError("invalid_request", error instanceof Error ? error.message : "could not start");
+}
+
+async function owned(deps: RunDeps, userId: string, id: string): Promise<RunRow> {
+  const run = UUID.test(id) ? await deps.store.get(userId, id) : null;
+  if (!run) throw noRun();
+  return run;
+}
+
+async function save(deps: RunDeps, userId: string, run: RunRow, patch: RunPatch): Promise<RunRow> {
+  await deps.store.update(userId, run.id, patch);
+  return { ...run, ...patch };
+}
+
+/** Asks GitHub where an active run stands. Finished runs are not asked about again. */
+export async function getRun(deps: RunDeps, userId: string, id: string): Promise<RunView> {
+  const run = await owned(deps, userId, id);
+  if (!ACTIVE.includes(run.state)) return viewOf(run);
+  const tooOld = deps.now() - Date.parse(run.createdAt) > QUEUE_LIMIT_MS;
+  const never = { state: "failed" as const, reason: "GitHub never started the run." };
+  if (!run.handle) return viewOf(tooOld ? await save(deps, userId, run, never) : run);
+
+  const github = await deps.github();
+  // The user may have moved the branch on GitHub.
+  if (run.stagedSha && (await github.getBranchSha(run.handle.head)) === run.stagedSha) {
+    return viewOf(await save(deps, userId, run, { state: "confirmed" }));
+  }
+  const status = await new ClaudeWorkflowAdapter(github, () => run.id).status(run.handle);
+  if (status.state === "queued" && tooOld) return viewOf(await save(deps, userId, run, never));
+  return viewOf(
+    await save(deps, userId, run, {
+      state: status.state,
+      logUrl: status.url ?? run.logUrl,
+      stagedSha: status.state === "staged" ? status.commitSha : null,
+      reason: status.state === "failed" ? status.reason : null,
+    }),
+  );
+}
+
+export async function getDiff(deps: RunDeps, userId: string, id: string) {
+  const run = await owned(deps, userId, id);
+  if (run.state !== "staged" || !run.handle?.stagingBranch) throw new ApiError("invalid_request", "There is no staged change.");
+  const github = await deps.github();
+  const { head, stagingBranch, beforeSha } = run.handle;
+  const stagedSha = await github.getBranchSha({ ...head, branch: stagingBranch });
+  if (!stagedSha) throw noRun();
+  const compared: Comparison = await github.compare(head.owner, head.repo, beforeSha, stagedSha);
+
+  let budget = MAX_PATCHES;
+  let truncated = compared.truncated;
+  const files = compared.files.map(({ patch, ...file }) => {
+    if (patch === undefined || patch.length > MAX_PATCH || patch.length > budget) {
+      truncated = true;
+      return file;
+    }
+    budget -= patch.length;
+    return { ...file, patch };
+  });
+  return {
+    stagedSha,
+    files,
+    truncated,
+    compareUrl: `https://github.com/${head.owner}/${head.repo}/compare/${beforeSha}...${stagedSha}`,
+  };
+}
+
+export async function confirmRun(deps: RunDeps, userId: string, id: string, body: { stagedSha?: unknown }): Promise<RunView> {
+  const run = await owned(deps, userId, id);
+  const reviewed = typeof body.stagedSha === "string" ? body.stagedSha : "";
+  if (run.state === "confirmed" && run.stagedSha === reviewed) return viewOf(run);
+  if (run.state !== "staged" || !run.handle) throw new ApiError("invalid_request", "There is no staged change to push.");
+  if (!reviewed) throw new ApiError("invalid_request", "stagedSha is required");
+  const github = await deps.github();
+  try {
+    await new ClaudeWorkflowAdapter(github, () => run.id).confirm(run.handle, reviewed);
+  } catch (error) {
+    if (error instanceof GitHubError) {
+      if (error.rateLimited) throw new ApiError("rate_limited", "GitHub's rate limit was reached", error.retryAfter);
+      // 422 is "not a fast forward"; a refusal to change workflow files reads differently.
+      if (/workflow/i.test(error.message)) {
+        throw new ApiError("github_error", "This change edits workflow files, which PRPocket may not push. Push it from GitHub.");
+      }
+      if (error.status === 422) throw new ApiError("branch_moved", "The PR branch changed. Run Claude again.");
+      throw new ApiError("github_error", "GitHub refused the push.");
+    }
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("changed since you reviewed")) throw new ApiError("staged_changed", message);
+    if (message.includes("PR branch changed")) throw new ApiError("branch_moved", message);
+    throw new ApiError("invalid_request", message || "could not push");
+  }
+  return viewOf(await save(deps, userId, run, { state: "confirmed", stagedSha: reviewed }));
+}
+
+/** Gives up on a run. The PR is untouched; a workflow still running only writes its staging branch. */
+export async function discardRun(deps: RunDeps, userId: string, id: string): Promise<RunView> {
+  const run = await owned(deps, userId, id);
+  if (!ACTIVE.includes(run.state)) return viewOf(run);
+  return viewOf(await save(deps, userId, run, { state: "discarded" }));
+}

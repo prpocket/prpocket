@@ -9,8 +9,9 @@ import {
   type PullComment,
   type PullDetail,
 } from "../../../packages/github/src/index.ts";
-import { badgesFor, botReview, isApproved, needsReply, type Badge, type PrFacts } from "./badges.ts";
+import { badgesFor, botReview, isApproved, needsReply, reviewersFor, type Badge, type PrFacts, type Reviewer } from "./badges.ts";
 import { ApiError } from "./errors.ts";
+import { viewOf, type RunStore, type RunView } from "./runs.ts";
 
 export interface PrRow {
   id: string;
@@ -67,6 +68,7 @@ export interface InboxDeps {
   store: InboxStore;
   /** A client holding this user's token. Only built when GitHub is needed. */
   github: () => Promise<InboxGitHub>;
+  runs?: Pick<RunStore, "activeFor" | "latestFor">;
   now: () => number;
 }
 
@@ -84,10 +86,16 @@ export interface PrSummary {
   url: string;
   badges: Badge[];
   updatedAt: string;
+  activeRun?: RunView;
 }
 
 export interface PrDetail extends PrSummary {
   headSha: string;
+  /** The description, as GitHub Markdown. */
+  body: string;
+  baseBranch: string;
+  reviewers: Reviewer[];
+  latestRun?: RunView;
   head: { owner: string; repo: string; branch: string };
   threads: Omit<PullComment, "reviewState">[];
   checks: Check[];
@@ -152,7 +160,7 @@ async function readAll(github: InboxGitHub, row: PrRow, pull: PullDetail, login:
     ...conflictFacts(pull, row.facts),
     checks: checks.map((c) => c.state),
   };
-  return { facts, comments, checks };
+  return { facts, comments, checks, reviews };
 }
 
 /** Runs `work` a few at a time, and starts nothing new after a failure. */
@@ -254,8 +262,10 @@ export async function listPrs(
   const syncedAt = (await deps.store.getSyncedAt(user.id)) ?? (await refresh(deps, user)).syncedAt;
   const rows = await deps.store.pageRows(user.id, after, PAGE_SIZE + 1);
   const page = rows.slice(0, PAGE_SIZE);
+  const active = (await deps.runs?.activeFor(user.id, page.map((r) => r.id))) ?? [];
+  const runOf = new Map(active.map((run) => [run.prId, viewOf(run)]));
   return {
-    items: page.map((row) => summary(row, deps.now())),
+    items: page.map((row) => ({ ...summary(row, deps.now()), ...(runOf.has(row.id) ? { activeRun: runOf.get(row.id) } : {}) })),
     ...(rows.length > PAGE_SIZE ? { nextCursor: encodeCursor(page[page.length - 1]) } : {}),
     syncedAt: new Date(syncedAt).toISOString(),
   };
@@ -293,9 +303,10 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     await deps.store.deleteRows(user.id, [row.id]);
     throw gone;
   }
-  const [{ facts, comments, checks }, setup] = await Promise.all([
+  const [{ facts, comments, checks, reviews }, setup, run] = await Promise.all([
     readAll(github, row, pull, user.login),
     setupFor(github, pull.head),
+    deps.runs?.latestFor(user.id, row.id),
   ]);
   const update = {
     title: pull.title,
@@ -309,6 +320,10 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
   return {
     ...summary({ ...row, ...update }, deps.now()),
     headSha: pull.headSha,
+    body: (pull.body ?? "").slice(0, MAX_BODY),
+    baseBranch: pull.baseBranch ?? "",
+    reviewers: reviewersFor(user.login, reviews, pull.requestedReviewers ?? []),
+    ...(run ? { latestRun: viewOf(run) } : {}),
     head: pull.head ?? { owner: "", repo: "", branch: pull.branch },
     threads: comments
       // A review with no text of its own only groups inline comments.
@@ -321,7 +336,8 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
   };
 }
 
-export type Route = { name: "list"; cursor: string | null } | { name: "refresh" } | { name: "detail"; id: string };
+export type Route = { name: "list"; cursor: string | null } | { name: "refresh" } | { name: "detail"; id: string }
+  | { name: "startRun"; id: string };
 
 /** `/prs`, `/prs/refresh` and `/prs/:id`, with or without the `/functions/v1` prefix. */
 export function route(method: string, url: string): Route {
@@ -332,6 +348,7 @@ export function route(method: string, url: string): Route {
   if (start >= 0) {
     if (method === "GET" && rest.length === 0) return { name: "list", cursor: searchParams.get("cursor") };
     if (method === "POST" && rest.length === 1 && rest[0] === "refresh") return { name: "refresh" };
+    if (method === "POST" && rest.length === 2 && rest[1] === "runs") return { name: "startRun", id: rest[0] };
     if (method === "GET" && rest.length === 1) return { name: "detail", id: rest[0] };
   }
   throw new ApiError("not_found", "no such endpoint");

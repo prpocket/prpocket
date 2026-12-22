@@ -247,7 +247,8 @@ test("routes and GitHub errors follow the API", () => {
   assert.deepEqual(route("GET", `${base}/functions/v1/prs`), { name: "list", cursor: null });
   assert.deepEqual(route("POST", `${base}/prs/refresh`), { name: "refresh" });
   assert.deepEqual(route("GET", `${base}/prs/abc`), { name: "detail", id: "abc" });
-  assert.throws(() => route("POST", `${base}/prs/abc/runs`), code("not_found"));
+  assert.deepEqual(route("POST", `${base}/prs/abc/runs`), { name: "startRun", id: "abc" });
+  assert.throws(() => route("GET", `${base}/prs/abc/runs`), code("not_found"));
   assert.throws(() => route("DELETE", `${base}/prs`), code("not_found"));
   const limited = toApiError(new GitHubError("GET /x", 429, { retryAfter: 7 })) as ApiError;
   assert.deepEqual([limited.status, limited.retryAfter], [429, 7]);
