@@ -1,0 +1,83 @@
+// The small parts every screen shares.
+import Octicons from "@expo/vector-icons/Octicons";
+import { type ComponentProps, type ReactNode, useState } from "react";
+import { Image, Linking, Pressable, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
+
+import { useTheme } from "./theme";
+
+export type IconName = ComponentProps<typeof Octicons>["name"];
+
+export const Icon = ({ name, size = 16, color }: { name: IconName; size?: number; color: string }) => (
+  <Octicons name={name} size={size} color={color} accessible={false} importantForAccessibility="no" />
+);
+
+/** Links can come from other people, so only web addresses open. */
+export const openLink = (url: string) => {
+  if (url.startsWith("https://")) void Linking.openURL(url);
+};
+
+export function Avatar({ login, size = 24 }: { login: string; size?: number }) {
+  const theme = useTheme();
+  const [failed, setFailed] = useState(false);
+  const name = login.replace(/\[bot\]$/, "");
+  const shape = { width: size, height: size, borderRadius: size / 2, backgroundColor: theme.raised };
+  if (failed || !/^[a-z\d-]+$/i.test(name)) {
+    return (
+      <View style={[shape, styles.center]}>
+        <Text style={{ color: theme.muted, fontSize: size * 0.45, fontWeight: "700" }}>{(name[0] ?? "?").toUpperCase()}</Text>
+      </View>
+    );
+  }
+  return <Image accessible={false} source={{ uri: `https://github.com/${name}.png?size=80` }} onError={() => setFailed(true)} style={shape} />;
+}
+
+export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+  const theme = useTheme();
+  return <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }, style]}>{children}</View>;
+}
+
+export function SectionTitle({ children, count }: { children: string; count?: number }) {
+  const theme = useTheme();
+  return (
+    <View style={styles.section}>
+      <Text accessibilityRole="header" style={[styles.sectionText, { color: theme.text }]}>
+        {children}
+      </Text>
+      {count !== undefined && <Text style={[styles.sectionText, { color: theme.muted }]}>{count}</Text>}
+    </View>
+  );
+}
+
+export function TextButton(props: { label: string; icon?: IconName; onPress: () => void; color?: string; link?: boolean; disabled?: boolean }) {
+  const theme = useTheme();
+  const color = props.color ?? theme.accent;
+  return (
+    <Pressable
+      accessibilityRole={props.link ? "link" : "button"}
+      accessibilityState={{ disabled: props.disabled }}
+      disabled={props.disabled}
+      hitSlop={12}
+      onPress={props.onPress}
+      style={({ pressed }) => [styles.textButton, { opacity: pressed || props.disabled ? 0.5 : 1 }]}
+    >
+      {props.icon && <Icon name={props.icon} color={color} />}
+      <Text style={[styles.textButtonLabel, { color }]}>{props.label}</Text>
+    </Pressable>
+  );
+}
+
+export const text = {
+  title: { fontSize: 22, fontWeight: "700", lineHeight: 28 },
+  body: { fontSize: 16, lineHeight: 23 },
+  strong: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  small: { fontSize: 14, lineHeight: 19 },
+} satisfies Record<string, TextStyle>;
+
+const styles = StyleSheet.create({
+  center: { alignItems: "center", justifyContent: "center" },
+  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 16, gap: 10 },
+  section: { flexDirection: "row", gap: 8, paddingTop: 14, paddingBottom: 2, paddingHorizontal: 4 },
+  sectionText: { fontSize: 15, fontWeight: "700" },
+  textButton: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 },
+  textButtonLabel: { fontSize: 15, fontWeight: "600" },
+});

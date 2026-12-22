@@ -1,9 +1,22 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
 
 import { useTheme } from "./theme";
+import { Icon, type IconName } from "./ui";
 
-export function Button({ label, onPress, busy = false, disabled = false }: { label: string; onPress: () => void; busy?: boolean; disabled?: boolean }) {
+interface Props {
+  label: string;
+  onPress: () => void;
+  icon?: IconName;
+  busy?: boolean;
+  disabled?: boolean;
+  /** Shares a row equally with other buttons. */
+  fill?: boolean;
+  kind?: "primary" | "quiet";
+}
+
+export function Button({ label, onPress, icon, busy = false, disabled = false, fill = false, kind = "primary" }: Props) {
   const theme = useTheme();
+  const color = kind === "primary" ? theme.onAccent : theme.text;
   return (
     <Pressable
       accessibilityRole="button"
@@ -11,18 +24,29 @@ export function Button({ label, onPress, busy = false, disabled = false }: { lab
       accessibilityState={{ disabled: busy || disabled, busy }}
       disabled={busy || disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, { backgroundColor: theme.accent, opacity: disabled ? 0.4 : pressed || busy ? 0.7 : 1 }]}
+      style={({ pressed }) => [
+        styles.button,
+        fill && styles.fill,
+        {
+          backgroundColor: kind === "primary" ? theme.accent : theme.raised,
+          opacity: disabled ? 0.4 : pressed || busy ? 0.75 : 1,
+        },
+      ]}
     >
       {busy ? (
-        <ActivityIndicator color={theme.onAccent} />
+        <ActivityIndicator color={color} />
       ) : (
-        <Text style={[styles.label, { color: theme.onAccent }]}>{label}</Text>
+        <>
+          {icon && <Icon name={icon} size={18} color={color} />}
+          <Text style={[styles.label, { color }]}>{label}</Text>
+        </>
       )}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  button: { minHeight: 48, minWidth: 200, borderRadius: 10, paddingHorizontal: 20, alignItems: "center", justifyContent: "center" },
-  label: { fontSize: 17, fontWeight: "600" },
+  button: { minHeight: 50, borderRadius: 14, paddingHorizontal: 20, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
+  fill: { flex: 1 },
+  label: { fontSize: 16, fontWeight: "600" },
 });

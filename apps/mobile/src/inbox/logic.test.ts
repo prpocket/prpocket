@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askAbout, askAboutChecks, knownBadges, mergePage, plainText, sortChecks, sortInbox, timeAgo } from "./logic.ts";
+import { attachChecks, attachComment, buildInstruction, groupInbox, knownBadges, mergePage, parsePatch, plainText, sortChecks, sortInbox, timeAgo } from "./logic.ts";
 import type { Badge, PrSummary } from "./types.ts";
 
 const pr = (id: string, badges: Badge[], updatedAt = "2026-12-20T00:00:00Z"): PrSummary => ({
@@ -51,6 +51,7 @@ test("shows comments as readable text", () => {
   ].join("\r\n");
   assert.equal(plainText(body), "Summary\nFix the guard here.\n\nsmall");
   assert.equal(plainText("a < b && c > d"), "a < b && c > d");
+  assert.equal(plainText("- use `x`\n\n```ts\nconst a = 1;\n```"), "• use x\n\nconst a = 1;");
 });
 
 test("lists failed checks first", () => {
@@ -59,8 +60,27 @@ test("lists failed checks first", () => {
   assert.deepEqual(sortChecks(checks).map((c) => c.name), ["c", "b", "a"]);
 });
 
-test("prepares instructions from comments and checks", () => {
+test("an instruction is the user's words, then what they attached", () => {
   const thread = { id: "1", author: "boss", isBot: false, body: "**Rename** this", path: "a.ts", line: 4, url: "", at: "" };
-  assert.equal(askAbout(thread), "Address this review comment from boss on a.ts line 4:\n\nRename this");
-  assert.match(askAboutChecks([{ name: "lint", state: "failed", url: "" }, { name: "ok", state: "passed", url: "" }]), /: lint\. /);
+  const comment = attachComment(thread);
+  assert.equal(comment.title, "boss · a.ts:4");
+  assert.equal(buildInstruction(" do it ", [comment]), "do it\n\nReview comment from boss on a.ts line 4:\nRename this");
+  const checks = attachChecks([{ name: "lint", state: "failed", url: "" }, { name: "ok", state: "passed", url: "" }]);
+  assert.equal(buildInstruction("", [checks!]), "Fix the following on this branch.\n\nFailing checks: lint");
+  assert.equal(attachChecks([]), null);
+  assert.equal(buildInstruction("  ", []), "");
+});
+
+test("groups the inbox by who has to act", () => {
+  const ready = { ...pr("ready", []), activeRun: { id: "r", state: "staged" as const, instruction: "", createdAt: "" } };
+  const groups = groupInbox([pr("reply", ["needs_reply"]), pr("ok", ["approved"]), pr("old", ["stale"]), pr("both", ["conflict", "stale"]), ready]);
+  assert.deepEqual(groups.map((g) => [g.title, ids(g.data)]), [["Needs you", ["reply", "both", "ready"]], ["Waiting on others", ["ok"]], ["Quiet", ["old"]]]);
+  assert.deepEqual(groupInbox([]), []);
+});
+
+test("numbers the lines of a patch", () => {
+  const lines = parsePatch("@@ -3,3 +5,3 @@ fn()\n a\n-b\n+c\n d\n\\ No newline at end of file");
+  assert.deepEqual(lines.map((l) => [l.kind, l.text, l.number]), [
+    ["hunk", "fn()", undefined], ["context", "a", 5], ["del", "b", 4], ["add", "c", 6], ["context", "d", 7], ["note", "No newline at end of file", undefined],
+  ]);
 });
