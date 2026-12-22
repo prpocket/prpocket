@@ -4,6 +4,7 @@ import { requireUser, runDeps, userGitHub } from "../_shared/context.ts";
 import { getPr, listPrs, refresh, route, toApiError, type InboxDeps } from "../_shared/inbox.ts";
 import { inboxStore } from "../_shared/inbox-store.ts";
 import { startRun } from "../_shared/runs.ts";
+import { openSetupPull } from "../_shared/setup-pull.ts";
 import { admin, json, serve } from "../_shared/server.ts";
 
 serve(async (request) => {
@@ -16,6 +17,7 @@ serve(async (request) => {
   try {
     if (to.name === "list") return json(await listPrs(inbox, user, to.cursor));
     if (to.name === "refresh") return json(await refresh(inbox, user));
+    if (to.name === "setup") return json(await openSetupPull({ pr: runs.pr, github }, user.id, to.id));
     if (to.name === "startRun") {
       return json(await startRun(runs, user.id, to.id, await request.json().catch(() => ({}))));
     }

@@ -11,7 +11,7 @@ export interface ForkInspector {
 }
 
 export interface SetupCheck {
-  id: "workflow-file" | "workflow-version" | "actions" | "secret" | "claude-app";
+  id: "app-access" | "workflow-file" | "workflow-version" | "actions" | "secret" | "claude-app";
   status: "ok" | "missing" | "unknown";
   message: string;
 }
@@ -34,6 +34,10 @@ export async function checkForkSetup(github: ForkInspector, owner: string, repo:
   const checks: SetupCheck[] = [];
   const add = (id: SetupCheck["id"], status: SetupCheck["status"], message: string) =>
     checks.push({ id, status, message });
+
+  // Our GitHub App may read secret names, so a refusal means it isn't installed there.
+  if (secrets === null) add("app-access", "missing", "Install the PRPocket GitHub App on this repository.");
+  else add("app-access", "ok", "PRPocket can work in this repository.");
 
   if (file === null) {
     add("workflow-file", "missing", `Add ${PATH} to your fork's default branch.`);

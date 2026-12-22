@@ -19,6 +19,7 @@ const statuses = async (o: Parameters<typeof inspector>[0]) => {
 test("a fork set up with the shipped template is ready", async () => {
   assert.deepEqual(await statuses({}), {
     ready: true,
+    "app-access": "ok",
     "workflow-file": "ok",
     "workflow-version": "ok",
     actions: "ok",
@@ -35,6 +36,7 @@ test("an edited test command and Windows line endings are still current", async 
 test("a missing workflow stops at the file check", async () => {
   assert.deepEqual(await statuses({ file: null, state: null }), {
     ready: false,
+    "app-access": "ok",
     "workflow-file": "missing",
     secret: "ok",
     "claude-app": "unknown",
@@ -54,8 +56,9 @@ test("disabled Actions and a missing secret are reported", async () => {
   assert.equal(result.secret, "missing");
 });
 
-test("secrets that cannot be listed are unknown, not missing", async () => {
+test("secrets that cannot be listed mean our app is not installed", async () => {
   const result = await statuses({ secrets: null });
   assert.equal(result.secret, "unknown");
-  assert.equal(result.ready, true);
+  assert.equal(result["app-access"], "missing");
+  assert.equal(result.ready, false);
 });

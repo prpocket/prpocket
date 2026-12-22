@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { GitHubError } from "../../../packages/github/src/index.ts";
+import { openSetupPull, SETUP_BRANCH } from "./setup-pull.ts";
+
+const PR = "11111111-1111-4111-8111-111111111111";
+function world(over: Record<string, unknown> = {}) {
+  const calls: unknown[][] = [];
+  const log = (name: string, result?: unknown) => async (...args: unknown[]) => (calls.push([name, ...args]), result);
+  const github = {
+    getPull: async () => ({ open: true, head: { owner: "me", repo: "r", branch: "fix" } }),
+    getDefaultBranch: async () => "dev",
+    getBranchSha: async ({ branch }: { branch: string }) => (branch === "dev" ? "d1" : null),
+    getFile: async () => '{"scripts":{"test":"jest"}}',
+    listRoot: async () => ["package-lock.json"],
+    createBranch: log("branch"),
+    putFile: log("file"),
+    findOwnPull: async () => null,
+    openOwnPull: log("pull", "https://github.com/me/r/pull/1"),
+    ...over,
+  };
+  const deps = { pr: async (u: string) => (u === "u" ? { owner: "up", repo: "r", number: 1 } : null), github: async () => github as never };
+  return { calls, deps };
+}
+
+test("opens a setup PR inside the fork, and only there", async () => {
+  const { calls, deps } = world();
+  assert.deepEqual(await openSetupPull(deps, "u", PR), { url: "https://github.com/me/r/pull/1", check: "npm test" });
+  assert.deepEqual(calls.map((c) => c[0]), ["branch", "file", "pull"]);
+  for (const call of calls) assert.deepEqual(call[1], { owner: "me", repo: "r", branch: SETUP_BRANCH });
+  assert.equal(calls[0][2], "d1");
+  assert.match(String(calls[1][3]), /run: npm ci/);
+  assert.equal(calls[2][2], "dev");
+});
+
+test("returns the open setup PR instead of a second one", async () => {
+  const { calls, deps } = world({ findOwnPull: async () => "https://github.com/me/r/pull/9" });
+  assert.equal((await openSetupPull(deps, "u", PR)).url, "https://github.com/me/r/pull/9");
+  assert.equal(calls.length, 0);
+});
+
+test("says which permission is missing, and hides other users' PRs", async () => {
+  const no = async () => { throw new GitHubError("no", 403); };
+  await assert.rejects(openSetupPull(world({ createBranch: no }).deps, "u", PR), /Install the PRPocket GitHub App on me\/r/);
+  await assert.rejects(openSetupPull(world({ putFile: no }).deps, "u", PR), /Accept its new permissions/);
+  await assert.rejects(openSetupPull(world().deps, "v", PR), { code: "not_found" });
+});

@@ -1,0 +1,164 @@
+/** How a project is installed and checked. Values come from detectTools, never from a request. */
+export interface Tools {
+  kind: "npm" | "pnpm" | "yarn" | "maven" | "none";
+  /** The command Claude runs before committing. */
+  check: "npm test" | "npm run lint" | "pnpm test" | "pnpm lint" | "yarn test" | "yarn lint" | "./mvnw -B -q test" | null;
+  /** Whether there is a lock file to install from. */
+  install: boolean;
+  nvmrc: boolean;
+}
+
+/** Works out a project's tools from its root files. Anything unrecognised runs without a check. */
+export function detectTools(rootFiles: readonly string[], packageJson: string | null): Tools {
+  const has = (name: string) => rootFiles.includes(name);
+  if (packageJson !== null) {
+    let scripts: Record<string, unknown> = {};
+    try {
+      scripts = (JSON.parse(packageJson) as { scripts?: Record<string, unknown> }).scripts ?? {};
+    } catch {
+      // Treated as having no scripts.
+    }
+    const kind = has("pnpm-lock.yaml") ? "pnpm" : has("yarn.lock") ? "yarn" : "npm";
+    const real = typeof scripts.test === "string" && !scripts.test.includes("no test specified");
+    const check = real ? (`${kind} test` as const) : scripts.lint ? (kind === "npm" ? "npm run lint" : (`${kind} lint` as const)) : null;
+    return { kind, check, install: kind !== "npm" || has("package-lock.json"), nvmrc: has(".nvmrc") };
+  }
+  if (has("mvnw") && has("pom.xml")) return { kind: "maven", check: "./mvnw -B -q test", install: false, nvmrc: false };
+  return { kind: "none", check: null, install: false, nvmrc: false };
+}
+
+const INSTALL = { npm: "npm ci", pnpm: "pnpm install --frozen-lockfile", yarn: "yarn install --frozen-lockfile" };
+
+function steps(tools: Tools): string {
+  if (tools.kind === "none") return "";
+  if (tools.kind === "maven") {
+    return `      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21 # Change this if the project needs another version
+
+`;
+  }
+  // The runner's own Node is enough when there is nothing to install.
+  if (!tools.install) return "";
+  return `      - uses: actions/setup-node@v6
+        with:
+          ${tools.nvmrc ? "node-version-file: .nvmrc" : "node-version: lts/*"}
+
+      - name: Install dependencies
+        run: ${tools.kind === "npm" ? "" : "corepack enable && "}${INSTALL[tools.kind]}
+
+`;
+}
+
+/** The workflow a fork needs, for .github/workflows/prpocket-fix.yml on its default branch. */
+export const fixWorkflow = (tools: Tools): string => `# PRPocket: lives at .github/workflows/prpocket-fix.yml on the DEFAULT branch of your fork.
+#
+# Claude works on a staging branch (prpocket/fix-<id>). Your PR only moves when you confirm in the app.
+# If the project's setup or check command below is wrong, edit it here.
+#
+# It also needs, once per fork:
+#   1. Actions enabled.
+#   2. The Claude GitHub App (https://github.com/apps/claude), for this fork only.
+#   3. CLAUDE_CODE_OAUTH_TOKEN (from "claude setup-token") or ANTHROPIC_API_KEY as an Actions secret.
+#
+# Start new PR branches from the original project, not from this fork's default branch,
+# or this file will show up in your pull requests.
+${WORKFLOW(tools)}`;
+
+const WORKFLOW = (tools: Tools): string => `name: PRPocket fix
+run-name: PRPocket \${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: PR branch in this repo to fix
+        required: true
+      instruction:
+        description: What Claude should do
+        required: true
+      request_id:
+        description: Id the app uses to find this run
+        required: true
+
+concurrency:
+  group: prpocket-fix-\${{ inputs.branch }}
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HUSKY: 0 # The project's git hooks would run on Claude's commit
+    permissions:
+      contents: read # Claude pushes with the Claude app's token, not this one
+      id-token: write
+    steps:
+      - name: Refuse the default branch
+        if: inputs.branch == github.event.repository.default_branch
+        run: exit 1
+
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/heads/\${{ inputs.branch }}
+          fetch-depth: 0
+          # Otherwise the read-only workflow token overrides the Claude app token on push.
+          persist-credentials: false
+
+      - name: Record the starting commit and work on a staging branch
+        id: before
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git switch -c "prpocket/fix-\${{ inputs.request_id }}"
+
+      - name: Fetch the original project's latest code
+        id: upstream
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          parent=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name // .full_name')
+          base=$(gh api "repos/$parent" --jq .default_branch)
+          git fetch --no-tags "https://github.com/$parent.git" "+refs/heads/$base:refs/remotes/upstream/$base"
+          echo "ref=upstream/$base" >> "$GITHUB_OUTPUT"
+
+${steps(tools)}      - uses: anthropics/claude-code-action@v1
+        id: claude
+        with:
+          claude_code_oauth_token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: \${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            You are on a new staging branch, made from the branch of an open pull request. Do this task:
+
+            \${{ inputs.instruction }}
+
+            The original project's latest code is already fetched as \${{ steps.upstream.outputs.ref }}.
+            Merge it only if the task asks for that. Don't rebase.
+
+            ${tools.check ? `Run ${tools.check}. If it passes, commit` : "Commit"}, then push with exactly: git push origin HEAD${tools.check ? "\n            If the check already failed before your change for another reason, say so and commit anyway." : ""}
+            Never force push and never push to another branch.
+            If the task can't be done or is unclear, commit nothing and say why.
+            End with one or two plain sentences on what you did. They are public, so include no secrets.
+          claude_args: |
+            --max-turns 20
+            --allowedTools "Edit,Write,${tools.check ? `Bash(${tools.check}),` : ""}Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git merge:*),Bash(git push origin HEAD)"
+
+      # The app shows this when there is no change to review. On a public fork, anyone can read it.
+      - name: Pass on Claude's closing message
+        if: always() && steps.claude.outputs.execution_file != ''
+        env:
+          LOG: \${{ steps.claude.outputs.execution_file }}
+        run: |
+          jq -r '[.[] | select(.type == "result") | .result // empty] | last // empty | .[0:1500]
+            | gsub("%"; "%25") | gsub("\\r"; "%0D") | gsub("\\n"; "%0A") | "::notice title=PRPocket::" + .' "$LOG"
+
+      - name: Check that a new commit reached the staging branch
+        env:
+          GH_TOKEN: \${{ github.token }}
+          BRANCH: prpocket/fix-\${{ inputs.request_id }}
+          BEFORE: \${{ steps.before.outputs.sha }}
+        run: |
+          after=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)
+          echo "before=$BEFORE after=$after local=$(git rev-parse HEAD)"
+          [ "$after" != "$BEFORE" ] && [ "$after" = "$(git rev-parse HEAD)" ]
+`;

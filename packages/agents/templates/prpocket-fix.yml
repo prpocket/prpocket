@@ -1,14 +1,15 @@
-# PRPocket: copy this to .github/workflows/prpocket-fix.yml on the DEFAULT branch of your fork.
+# PRPocket: lives at .github/workflows/prpocket-fix.yml on the DEFAULT branch of your fork.
 #
 # Claude works on a staging branch (prpocket/fix-<id>). Your PR only moves when you confirm in the app.
+# If the project's setup or check command below is wrong, edit it here.
 #
-# Setup, once per fork:
-#   1. Enable Actions on the fork.
-#   2. Install the Claude GitHub App (https://github.com/apps/claude) for this fork only.
-#   3. Save CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY as an Actions secret.
-#   4. If the project doesn't use `npm test`, change it in both places below. If it has
-#      dependencies, add an install step before the Claude step.
+# It also needs, once per fork:
+#   1. Actions enabled.
+#   2. The Claude GitHub App (https://github.com/apps/claude), for this fork only.
+#   3. CLAUDE_CODE_OAUTH_TOKEN (from "claude setup-token") or ANTHROPIC_API_KEY as an Actions secret.
 #
+# Start new PR branches from the original project, not from this fork's default branch,
+# or this file will show up in your pull requests.
 name: PRPocket fix
 run-name: PRPocket ${{ inputs.request_id }}
 
@@ -31,7 +32,9 @@ concurrency:
 jobs:
   fix:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    env:
+      HUSKY: 0 # The project's git hooks would run on Claude's commit
     permissions:
       contents: read # Claude pushes with the Claude app's token, not this one
       id-token: write
@@ -77,6 +80,7 @@ jobs:
             Merge it only if the task asks for that. Don't rebase.
 
             Run npm test. If it passes, commit, then push with exactly: git push origin HEAD
+            If the check already failed before your change for another reason, say so and commit anyway.
             Never force push and never push to another branch.
             If the task can't be done or is unclear, commit nothing and say why.
             End with one or two plain sentences on what you did. They are public, so include no secrets.
