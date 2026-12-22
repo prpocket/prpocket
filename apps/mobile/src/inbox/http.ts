@@ -63,6 +63,11 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
       if (typeof setup?.url !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return setup;
     },
+    async updateBranch(prId) {
+      const answer = (await call(`/prs/${encodeURIComponent(prId)}/update-branch`, "POST")) as { updated: boolean } | null;
+      if (typeof answer?.updated !== "boolean") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return answer;
+    },
     getRun: (id) => run(runPath(id), "GET"),
     confirmRun: (id, stagedSha) => run(runPath(id, "/confirm"), "POST", { stagedSha }),
     discardRun: (id) => run(runPath(id, "/discard"), "POST"),

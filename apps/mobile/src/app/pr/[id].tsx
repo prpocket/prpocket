@@ -8,9 +8,10 @@ import { AskSheet } from "../../inbox/AskSheet";
 import { Badges } from "../../inbox/Badges";
 import { ClaudeBar } from "../../inbox/ClaudeBar";
 import { ApiError } from "../../inbox/http";
-import { type Attachment, attachComment, CHECK_LABEL, plainText, REVIEW_LABEL, RUN_LABEL, sortChecks, timeAgo } from "../../inbox/logic";
+import { type Attachment, attachComment, canUpdateBranch, CHECK_LABEL, plainText, REVIEW_LABEL, RUN_LABEL, sortChecks, timeAgo } from "../../inbox/logic";
 import { prSource } from "../../inbox/source";
 import type { PrCheck, PrDetail, PrThread, Reviewer, RunView } from "../../inbox/types";
+import { UpdateBranch } from "../../inbox/UpdateBranch";
 import { useRun } from "../../inbox/useRun";
 import { MONO, type Theme, useTheme } from "../../theme";
 import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton } from "../../ui";
@@ -148,6 +149,7 @@ export default function PrScreen() {
           })}
         </View>
 
+        {tab !== "Comments" && canUpdateBranch(detail, run) && <UpdateBranch pr={detail} onUpdated={load} />}
         {detail.setup.ready && detail.setup.outdated && (
           <TextButton
             label="A better Claude workflow is available. Update"

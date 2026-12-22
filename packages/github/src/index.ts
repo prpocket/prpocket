@@ -131,6 +131,20 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     await this.request("PATCH", path, { sha, force: false });
   }
 
+  /** How many commits of the original project's base branch the PR lacks. Null when GitHub can't say. */
+  async behindBy(pr: PrRef, base: string, head: HeadRef): Promise<number | null> {
+    // The second page leaves out the files, which can be large.
+    const path = `${repoPath(pr.owner, pr.repo)}/compare/${seg(base)}...${seg(`${head.owner}:${head.branch}`)}?per_page=1&page=2`;
+    const data = await this.orNull(path, [403, 404, 422]);
+    return data === null ? null : num(data, "behind_by");
+  }
+
+  /** Merges a commit into a branch, as the user. Never forces. False when it was already there. */
+  async mergeInto(head: HeadRef, sha: string, message: string): Promise<boolean> {
+    const data = await this.request("POST", `${repoPath(head.owner, head.repo)}/merges`, { base: head.branch, head: sha, commit_message: message });
+    return data !== null;
+  }
+
   async postComment(pr: PrRef, body: string): Promise<{ id: string; url: string }> {
     const data = await this.request("POST", `${repoPath(pr.owner, pr.repo)}/issues/${pr.number}/comments`, { body });
     return { id: String((data as { id: unknown }).id), url: str(data, "html_url") };

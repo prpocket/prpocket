@@ -1,4 +1,4 @@
-import type { Badge, PrCheck, PrSummary, PrThread, Reviewer, RunView } from "./types.ts";
+import type { PrDetail, Badge, PrCheck, PrSummary, PrThread, Reviewer, RunView } from "./types.ts";
 
 /** Most urgent first. */
 const ORDER: Badge[] = ["needs_reply", "ci_failing", "conflict", "bot_review", "approved", "ci_waiting", "stale"];
@@ -89,6 +89,10 @@ export function attachChecks(checks: readonly PrCheck[]): Attachment | null {
   if (failed.length === 0) return null;
   return { id: "checks", title: `${failed.length} failing ${failed.length === 1 ? "check" : "checks"}`, text: `Failing checks: ${failed.join(", ")}` };
 }
+
+/** Only when it may help: a needless update adds a commit and restarts everyone's checks. */
+export const canUpdateBranch = (pr: PrDetail, run: RunView | null): boolean =>
+  (pr.behindBy ?? 0) > 0 && pr.checks.some((c) => c.state === "failed") && !pr.badges.includes("conflict") && !(run && isActive(run.state));
 
 export const CONFLICT: Attachment = {
   id: "conflict",

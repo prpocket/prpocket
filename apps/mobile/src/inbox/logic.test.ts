@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attachChecks, attachComment, buildInstruction, groupInbox, knownBadges, mergePage, parsePatch, plainText, sortChecks, sortInbox, timeAgo } from "./logic.ts";
+import { attachChecks, attachComment, buildInstruction, canUpdateBranch, groupInbox, knownBadges, mergePage, parsePatch, plainText, sortChecks, sortInbox, timeAgo } from "./logic.ts";
 import type { Badge, PrSummary } from "./types.ts";
 
 const pr = (id: string, badges: Badge[], updatedAt = "2026-12-20T00:00:00Z"): PrSummary => ({
@@ -83,4 +83,15 @@ test("numbers the lines of a patch", () => {
   assert.deepEqual(lines.map((l) => [l.kind, l.text, l.number]), [
     ["hunk", "fn()", undefined], ["context", "a", 5], ["del", "b", 4], ["add", "c", 6], ["context", "d", 7], ["note", "No newline at end of file", undefined],
   ]);
+});
+
+test("offers a branch update only when a check fails, the branch is behind and nothing is in the way", () => {
+  const detail = { badges: [], behindBy: 2, checks: [{ name: "e2e", state: "failed", url: "" }] } as unknown as Parameters<typeof canUpdateBranch>[0];
+  const run = (state: "staged" | "failed") => ({ id: "r", state, instruction: "", createdAt: "" });
+  assert.equal(canUpdateBranch(detail, null), true);
+  assert.equal(canUpdateBranch(detail, run("failed")), true);
+  assert.equal(canUpdateBranch(detail, run("staged")), false);
+  assert.equal(canUpdateBranch({ ...detail, behindBy: 0 }, null), false);
+  assert.equal(canUpdateBranch({ ...detail, checks: [] }, null), false);
+  assert.equal(canUpdateBranch({ ...detail, badges: ["conflict"] }, null), false);
 });

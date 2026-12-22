@@ -62,6 +62,7 @@ export type InboxGitHub = ForkInspector &
     | "listReviews"
     | "listCommits"
     | "listChecks"
+    | "behindBy"
   >;
 
 export interface InboxDeps {
@@ -94,6 +95,8 @@ export interface PrDetail extends PrSummary {
   /** The description, as GitHub Markdown. */
   body: string;
   baseBranch: string;
+  /** Commits on the base branch that this PR lacks. 0 when unknown. */
+  behindBy: number;
   reviewers: Reviewer[];
   latestRun?: RunView;
   head: { owner: string; repo: string; branch: string };
@@ -303,10 +306,11 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     await deps.store.deleteRows(user.id, [row.id]);
     throw gone;
   }
-  const [{ facts, comments, checks, reviews }, setup, run] = await Promise.all([
+  const [{ facts, comments, checks, reviews }, setup, run, behindBy] = await Promise.all([
     readAll(github, row, pull, user.login),
     setupFor(github, pull.head),
     deps.runs?.latestFor(user.id, row.id),
+    pull.head && pull.baseBranch ? github.behindBy(row, pull.baseBranch, pull.head) : null,
   ]);
   const update = {
     title: pull.title,
@@ -322,6 +326,7 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     headSha: pull.headSha,
     body: (pull.body ?? "").slice(0, MAX_BODY),
     baseBranch: pull.baseBranch ?? "",
+    behindBy: behindBy ?? 0,
     reviewers: reviewersFor(user.login, reviews, pull.requestedReviewers ?? []),
     ...(run ? { latestRun: viewOf(run) } : {}),
     head: pull.head ?? { owner: "", repo: "", branch: pull.branch },
@@ -338,7 +343,8 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
 
 export type Route = { name: "list"; cursor: string | null } | { name: "refresh" } | { name: "detail"; id: string }
   | { name: "startRun"; id: string }
-  | { name: "setup"; id: string };
+  | { name: "setup"; id: string }
+  | { name: "updateBranch"; id: string };
 
 /** `/prs`, `/prs/refresh` and `/prs/:id`, with or without the `/functions/v1` prefix. */
 export function route(method: string, url: string): Route {
@@ -350,6 +356,7 @@ export function route(method: string, url: string): Route {
     if (method === "GET" && rest.length === 0) return { name: "list", cursor: searchParams.get("cursor") };
     if (method === "POST" && rest.length === 1 && rest[0] === "refresh") return { name: "refresh" };
     if (method === "POST" && rest.length === 2 && rest[1] === "setup") return { name: "setup", id: rest[0] };
+    if (method === "POST" && rest.length === 2 && rest[1] === "update-branch") return { name: "updateBranch", id: rest[0] };
     if (method === "POST" && rest.length === 2 && rest[1] === "runs") return { name: "startRun", id: rest[0] };
     if (method === "GET" && rest.length === 1) return { name: "detail", id: rest[0] };
   }

@@ -177,3 +177,13 @@ test("failures come from annotations, then from the log, and a refusal is not an
     { name: "c1", error: "a.ts:2\nbad type" }, { name: "c3", error: '"expected 2"' }, { name: "c4", error: null },
   ]);
 });
+
+test("behindBy counts missing commits, and mergeInto reports whether anything was merged", async () => {
+  const { calls, client } = fake((c) => (c.method === "GET" ? { json: { behind_by: 58 } } : { status: 201, json: { sha: "m1" } }));
+  assert.equal(await client.behindBy({ owner: "up", repo: "app", number: 1 }, "dev", { ...head, branch: "fix/a" }), 58);
+  assert.match(calls[0].url, /\/repos\/up\/app\/compare\/dev\.\.\.me%3Afix%2Fa\?/);
+  assert.equal(await client.mergeInto(head, "abc", "Merge"), true);
+  assert.deepEqual(calls[1].body, { base: head.branch, head: "abc", commit_message: "Merge" });
+  assert.equal(await fake(() => ({ status: 204 })).client.mergeInto(head, "abc", "Merge"), false);
+  assert.equal(await fake(() => ({ status: 404, json: {} })).client.behindBy({ owner: "up", repo: "app", number: 1 }, "dev", head), null);
+});

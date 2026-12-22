@@ -84,11 +84,12 @@ function world(pulls: FoundPull[] = [found(1)]) {
           note("pull", pr.number);
           const p = state.pulls.find((x) => x.number === pr.number) ?? found(pr.number);
           return {
-            title: p.title, url: p.url, updatedAt: p.updatedAt, open: state.open, headSha: "sha1", branch: "fix",
+            title: p.title, url: p.url, updatedAt: p.updatedAt, open: state.open, headSha: "sha1", branch: "fix", baseBranch: "dev",
             head: { owner: "me", repo: "app", branch: "fix" }, mergeable: state.mergeable,
           };
         },
         listIssueComments: async (pr) => (note("issue", pr.number), state.comments),
+        behindBy: async () => 3,
         listReviewComments: async () => [],
         listReviews: async (pr) =>
           (note("reviews", pr.number), [{ id: "r1", author: "boss", isBot: false, body: "", url: "u", at: "2026-12-01T00:00:00Z", reviewState: "APPROVED" }]),
@@ -223,6 +224,7 @@ test("the detail has threads, checks, the head and the fork's setup", async () =
   assert.deepEqual(detail.threads, state.comments);
   assert.deepEqual(detail.checks, [{ name: "ci", state: "passed", url: "u" }]);
   assert.equal(detail.setup.ready, false);
+  assert.equal(detail.behindBy, 3);
   assert.deepEqual(detail.badges, ["needs_reply", "approved"]);
   assert.deepEqual((await listPrs(deps, me, null)).items[0].badges, ["needs_reply", "approved"]);
 });
