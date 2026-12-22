@@ -1,4 +1,4 @@
-import type { JobStep } from "./stages.ts";
+import { failureReason, type JobStep } from "./stages.ts";
 
 /** Identifies a pull request in the upstream project. */
 export interface PrRef {
@@ -155,10 +155,7 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
         this.github.getRunNote(head.owner, head.repo, found.id),
         this.github.getRunSteps(head.owner, head.repo, found.id),
       ]);
-      const reason = note
-        ? `Claude said: ${note}`
-        : `The workflow ended as ${found.conclusion ?? "unknown"}. Its log on GitHub may say why.`;
-      return { state: "failed", reason, url, steps };
+      return { state: "failed", reason: note ? `Claude said: ${note}` : failureReason(found.conclusion, steps), url, steps };
     }
     // An agent can report success without its commit ever reaching GitHub.
     const commitSha = await this.stagedSha(run);

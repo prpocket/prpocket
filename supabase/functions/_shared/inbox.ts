@@ -317,7 +317,8 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     setupFor(github, pull.head),
     deps.runs?.latestFor(user.id, row.id),
     pull.head && pull.baseBranch ? github.behindBy(row, pull.baseBranch, pull.head) : null,
-    offerForPull(github, row, pull, user.login, async () => (await read).checks),
+    // Someone else's branch is not the user's to rewrite.
+    (row as { role?: Role }).role === "reviewer" ? undefined : offerForPull(github, row, pull, user.login, async () => (await read).checks),
   ]);
   const update = {
     title: pull.title,
