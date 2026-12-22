@@ -7,7 +7,7 @@ import { useTheme } from "../theme";
 import { Icon, type IconName, text } from "../ui";
 
 const POINTS: [IconName, string][] = [
-  ["inbox", "See which of your pull requests need you"],
+  ["inbox", "See which pull requests need you, yours and those to review"],
   ["sparkle-fill", "Ask Claude for a fix, from anywhere"],
   ["shield-check", "Nothing is pushed until you've read it"],
 ];

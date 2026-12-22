@@ -51,7 +51,7 @@ export const samplePrSource: PrSource = {
   squash: noDetails,
   submitReview: noDetails,
   getCheckup: noDetails,
-  me: noDetails,
+  me: async () => ({ login: "sample-user", installations: ["sample-user"] }),
   deleteAccount: noDetails,
   async refresh() {},
 };
