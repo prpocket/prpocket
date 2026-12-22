@@ -14,13 +14,13 @@ export const BADGE_LABEL: Record<Badge, string> = {
 };
 
 export const RUN_LABEL: Record<RunView["state"], string> = {
-  queued: "Claude: queued",
-  running: "Claude: working",
-  staged: "Claude: change ready to review",
-  confirmed: "Claude: change confirmed",
-  failed: "Claude: run failed",
-  unknown: "Claude: status unknown",
-  discarded: "Claude: discarded",
+  queued: "Claude is starting",
+  running: "Claude is working",
+  staged: "Claude's change is ready",
+  confirmed: "Pushed to the PR",
+  failed: "Nothing to review",
+  unknown: "Status unknown",
+  discarded: "Discarded",
 };
 
 /** Badges this version of the app knows. A newer backend may send more. */
@@ -50,20 +50,85 @@ export const REVIEW_LABEL: Record<Reviewer["state"], string> = {
 export const isActive = (state: RunView["state"]): boolean =>
   state === "queued" || state === "running" || state === "unknown" || state === "staged";
 
-const MAX_QUOTE = 2_000;
+const NEEDS_YOU: Badge[] = ["needs_reply", "ci_failing", "conflict", "bot_review"];
 
-/** Fills the Ask Claude box from a comment. The user reads and edits it before anything is sent. */
-export function askAbout(thread: PrThread): string {
-  const where = thread.path ? ` on ${thread.path}${thread.line ? ` line ${thread.line}` : ""}` : "";
-  const quote = plainText(thread.body).slice(0, MAX_QUOTE);
-  return `Address this review comment from ${thread.author || "a reviewer"}${where}:\n\n${quote}`;
+/** The inbox in the order a contributor works through it. Empty groups are left out. */
+export function groupInbox(items: readonly PrSummary[]): { title: string; data: PrSummary[] }[] {
+  const groups = { "Needs you": [] as PrSummary[], "Waiting on others": [] as PrSummary[], Quiet: [] as PrSummary[] };
+  for (const pr of items) {
+    if (pr.activeRun?.state === "staged" || pr.badges.some((b) => NEEDS_YOU.includes(b))) groups["Needs you"].push(pr);
+    else if (pr.badges.includes("stale")) groups.Quiet.push(pr);
+    else groups["Waiting on others"].push(pr);
+  }
+  return Object.entries(groups).filter(([, data]) => data.length > 0).map(([title, data]) => ({ title, data }));
 }
 
-export const askAboutChecks = (checks: readonly PrCheck[]): string =>
-  `These checks fail on this pull request: ${checks.filter((c) => c.state === "failed").map((c) => c.name).join(", ")}. Find the cause and fix it.`;
+/** Something the user adds to an instruction. Claude can't see the PR, so its text goes along. */
+export interface Attachment {
+  id: string;
+  title: string;
+  text: string;
+}
 
-export const ASK_CONFLICT =
-  "Merge the original project's latest code into this branch and resolve the conflicts. Keep the intent of both sides.";
+/** The server's limit. */
+export const MAX_INSTRUCTION = 8_000;
+const MAX_QUOTE = 2_000;
+
+export function attachComment(thread: PrThread): Attachment {
+  const where = thread.path ? ` on ${thread.path}${thread.line ? ` line ${thread.line}` : ""}` : "";
+  const file = thread.path?.split("/").pop();
+  return {
+    id: thread.id,
+    title: [thread.author.replace(/\[bot\]$/, "") || "Comment", file && `${file}${thread.line ? `:${thread.line}` : ""}`].filter(Boolean).join(" · "),
+    text: `Review comment from ${thread.author || "a reviewer"}${where}:\n${plainText(thread.body).slice(0, MAX_QUOTE)}`,
+  };
+}
+
+export function attachChecks(checks: readonly PrCheck[]): Attachment | null {
+  const failed = checks.filter((c) => c.state === "failed").map((c) => c.name);
+  if (failed.length === 0) return null;
+  return { id: "checks", title: `${failed.length} failing ${failed.length === 1 ? "check" : "checks"}`, text: `Failing checks: ${failed.join(", ")}` };
+}
+
+export const CONFLICT: Attachment = {
+  id: "conflict",
+  title: "Merge conflict",
+  text: "This branch conflicts with the original project. Merge the project's latest code and resolve the conflicts, keeping the intent of both sides.",
+};
+
+/** Exactly what Claude is told: the user's words, then what they attached. */
+export function buildInstruction(words: string, attachments: readonly Attachment[]): string {
+  const task = words.trim() || (attachments.length > 0 ? "Fix the following on this branch." : "");
+  return [task, ...attachments.map((a) => a.text)].filter(Boolean).join("\n\n");
+}
+
+export interface DiffLine {
+  kind: "add" | "del" | "context" | "hunk" | "note";
+  text: string;
+  /** Line in the new file, or in the old one for removed lines. */
+  number?: number;
+}
+
+/** GitHub's patch text as numbered lines. */
+export function parsePatch(patch: string): DiffLine[] {
+  let before = 0;
+  let after = 0;
+  return patch.split("\n").map((line): DiffLine => {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$/.exec(line);
+    if (hunk) {
+      before = Number(hunk[1]);
+      after = Number(hunk[2]);
+      return { kind: "hunk", text: hunk[3] };
+    }
+    const rest = line.slice(1);
+    if (line.startsWith("+")) return { kind: "add", text: rest, number: after++ };
+    if (line.startsWith("-")) return { kind: "del", text: rest, number: before++ };
+    // "\\ No newline at end of file"
+    if (line.startsWith("\\")) return { kind: "note", text: rest.trim() };
+    before++;
+    return { kind: "context", text: rest, number: after++ };
+  });
+}
 
 export const CHECK_LABEL: Record<PrCheck["state"], string> = {
   failed: "Failed",
@@ -93,6 +158,9 @@ export function plainText(markdown: string): string {
     .replace(/<\/?[a-z][^>]*>/gi, "")
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/\*\*/g, "")
+    .replace(/`{3}[a-z]*\n?/gi, "")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/^(\s*)[-*] /gm, "$1• ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

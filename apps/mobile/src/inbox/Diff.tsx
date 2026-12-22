@@ -1,0 +1,84 @@
+import { useMemo, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+
+import { MONO, useTheme } from "../theme";
+import { Icon, text } from "../ui";
+import { type DiffLine, parsePatch } from "./logic";
+import type { RunDiff } from "./types";
+
+/** Longer files start closed, so the page opens quickly. */
+const OPEN_LINES = 150;
+
+export function DiffFile({ file, wrap }: { file: RunDiff["files"][number]; wrap: boolean }) {
+  const theme = useTheme();
+  const lines = useMemo(() => (file.patch === undefined ? null : parsePatch(file.patch)), [file.patch]);
+  const [open, setOpen] = useState(lines !== null && lines.length <= OPEN_LINES);
+  const slash = file.path.lastIndexOf("/") + 1;
+
+  return (
+    <View style={[styles.file, { backgroundColor: theme.card, borderColor: theme.border }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${file.path}, ${file.additions} added, ${file.deletions} removed`}
+        onPress={() => setOpen(!open)}
+        style={styles.header}
+      >
+        <Icon name={open ? "chevron-down" : "chevron-right"} color={theme.muted} />
+        <View style={styles.grow}>
+          <Text style={[text.strong, { color: theme.text }]}>{file.path.slice(slash)}</Text>
+          {slash > 0 && <Text style={[styles.folder, { color: theme.muted }]}>{file.path.slice(0, slash - 1)}</Text>}
+        </View>
+        <Text style={[styles.count, { color: theme.success }]}>+{file.additions}</Text>
+        <Text style={[styles.count, { color: theme.danger }]}>−{file.deletions}</Text>
+      </Pressable>
+      {file.path.startsWith(".github/workflows/") && (
+        <Text style={[text.small, styles.note, { color: theme.warning }]}>This changes what runs automatically in the repository.</Text>
+      )}
+      {open && lines === null && <Text style={[text.small, styles.note, { color: theme.muted }]}>Too large to show here. Read it on GitHub.</Text>}
+      {open &&
+        lines !== null &&
+        (wrap ? (
+          <View>{lines.map((line, i) => <Line key={i} line={line} wrap />)}</View>
+        ) : (
+          <ScrollView horizontal>
+            <View style={styles.wide}>{lines.map((line, i) => <Line key={i} line={line} />)}</View>
+          </ScrollView>
+        ))}
+    </View>
+  );
+}
+
+const SIGN: Record<DiffLine["kind"], string> = { add: "+", del: "−", context: " ", hunk: "", note: "" };
+
+function Line({ line, wrap = false }: { line: DiffLine; wrap?: boolean }) {
+  const { diff, text: plain, muted } = useTheme();
+  const [background, color] =
+    line.kind === "add" ? [diff.add, diff.addText]
+    : line.kind === "del" ? [diff.del, diff.delText]
+    : line.kind === "hunk" ? [diff.hunk, diff.hunkText]
+    : [undefined, line.kind === "note" ? muted : plain];
+  return (
+    <View style={[styles.line, { backgroundColor: background }]}>
+      <Text style={[styles.gutter, { color: muted }]}>{line.number ?? ""}</Text>
+      <Text style={[styles.sign, { color }]}>{SIGN[line.kind]}</Text>
+      <Text selectable style={[styles.code, wrap && styles.grow, { color }]}>
+        {line.text || " "}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  file: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, overflow: "hidden" },
+  header: { flexDirection: "row", alignItems: "center", gap: 10, padding: 14, minHeight: 52 },
+  grow: { flex: 1 },
+  folder: { fontSize: 13 },
+  count: { fontSize: 14, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  note: { paddingHorizontal: 14, paddingBottom: 12 },
+  wide: { minWidth: "100%" },
+  line: { flexDirection: "row", paddingRight: 12 },
+  gutter: { width: 40, textAlign: "right", fontFamily: MONO, fontSize: 11, lineHeight: 20 },
+  sign: { width: 20, textAlign: "center", fontFamily: MONO, fontSize: 13, lineHeight: 20 },
+  code: { fontFamily: MONO, fontSize: 13, lineHeight: 20 },
+});

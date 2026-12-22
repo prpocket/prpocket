@@ -169,6 +169,42 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     };
   }
 
+  /** Names in the root folder of the default branch. */
+  async listRoot(owner: string, repo: string): Promise<string[]> {
+    const data = await this.request("GET", `${repoPath(owner, repo)}/contents/`);
+    return Array.isArray(data) ? data.map((item) => str(item, "name")) : [];
+  }
+
+  async createBranch(head: HeadRef, sha: string): Promise<void> {
+    const body = { ref: `refs/heads/${head.branch}`, sha };
+    await this.request("POST", `${repoPath(head.owner, head.repo)}/git/refs`, body);
+  }
+
+  /** Commits one file to a branch, replacing it if it is there. */
+  async putFile(head: HeadRef, path: string, text: string, message: string): Promise<void> {
+    const url = `${repoPath(head.owner, head.repo)}/contents/${refPath(path)}`;
+    const existing = await this.orNull(`${url}?ref=${seg(head.branch)}`, [404]);
+    const content = btoa(Array.from(new TextEncoder().encode(text), (b) => String.fromCharCode(b)).join(""));
+    await this.request("PUT", url, {
+      message,
+      content,
+      branch: head.branch,
+      ...(existing === null ? {} : { sha: str(existing, "sha") }),
+    });
+  }
+
+  /** The open PR from a branch of the same repository, or null. */
+  async findOwnPull(head: HeadRef): Promise<string | null> {
+    const q = `state=open&head=${seg(`${head.owner}:${head.branch}`)}`;
+    const data = await this.request("GET", `${repoPath(head.owner, head.repo)}/pulls?${q}`);
+    return Array.isArray(data) && data.length ? str(data[0], "html_url") : null;
+  }
+
+  async openOwnPull(head: HeadRef, base: string, title: string, body: string): Promise<string> {
+    const data = await this.request("POST", `${repoPath(head.owner, head.repo)}/pulls`, { title, body, base, head: head.branch });
+    return str(data, "html_url");
+  }
+
   /** The workflow leaves the agent's closing message as an annotation titled "PRPocket". */
   async getRunNote(owner: string, repo: string, runId: number): Promise<string | null> {
     const base = repoPath(owner, repo);

@@ -84,6 +84,8 @@ export interface PrSource {
   refresh(): Promise<void>;
   /** `requestKey` is reused on a retry, so Claude is never started twice. */
   startRun(prId: string, instruction: string, requestKey: string): Promise<RunView>;
+  /** Opens a PR in the user's fork that adds the workflow Claude runs in. */
+  openSetup(prId: string): Promise<{ url: string; check: string | null }>;
   getRun(id: string): Promise<RunView>;
   getDiff(id: string): Promise<RunDiff>;
   /** Pushes the commit the user reviewed to the PR. */

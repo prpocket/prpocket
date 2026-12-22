@@ -337,7 +337,8 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
 }
 
 export type Route = { name: "list"; cursor: string | null } | { name: "refresh" } | { name: "detail"; id: string }
-  | { name: "startRun"; id: string };
+  | { name: "startRun"; id: string }
+  | { name: "setup"; id: string };
 
 /** `/prs`, `/prs/refresh` and `/prs/:id`, with or without the `/functions/v1` prefix. */
 export function route(method: string, url: string): Route {
@@ -348,6 +349,7 @@ export function route(method: string, url: string): Route {
   if (start >= 0) {
     if (method === "GET" && rest.length === 0) return { name: "list", cursor: searchParams.get("cursor") };
     if (method === "POST" && rest.length === 1 && rest[0] === "refresh") return { name: "refresh" };
+    if (method === "POST" && rest.length === 2 && rest[1] === "setup") return { name: "setup", id: rest[0] };
     if (method === "POST" && rest.length === 2 && rest[1] === "runs") return { name: "startRun", id: rest[0] };
     if (method === "GET" && rest.length === 1) return { name: "detail", id: rest[0] };
   }

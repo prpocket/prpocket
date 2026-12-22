@@ -26,6 +26,7 @@ Open <https://github.com/organizations/prpocket/settings/apps/new> and fill in:
 | Issues | Read and write | Comments |
 | Pull requests | Read and write | Read and comment on PRs |
 | Secrets | Read | Check a credential is saved (names only) |
+| Workflows | Read and write | Add `prpocket-fix.yml` to a fork through a setup pull request |
 
 (Metadata: read is added automatically.) No account or organisation permissions.
 

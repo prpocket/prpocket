@@ -58,6 +58,11 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
   return {
     startRun: (prId, instruction, requestKey) =>
       run(`/prs/${encodeURIComponent(prId)}/runs`, "POST", { instruction, requestKey }),
+    async openSetup(prId) {
+      const setup = (await call(`/prs/${encodeURIComponent(prId)}/setup`, "POST")) as { url: string; check: string | null } | null;
+      if (typeof setup?.url !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return setup;
+    },
     getRun: (id) => run(runPath(id), "GET"),
     confirmRun: (id, stagedSha) => run(runPath(id, "/confirm"), "POST", { stagedSha }),
     discardRun: (id) => run(runPath(id, "/discard"), "POST"),

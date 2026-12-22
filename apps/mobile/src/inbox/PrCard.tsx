@@ -1,7 +1,8 @@
 import { router } from "expo-router";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useTheme } from "../theme";
+import { Avatar, Icon, text } from "../ui";
 import { Badges } from "./Badges";
 import { BADGE_LABEL, knownBadges, RUN_LABEL, timeAgo } from "./logic";
 import type { PrSummary } from "./types";
@@ -10,33 +11,45 @@ import type { PrSummary } from "./types";
 export function PrCard({ pr, now, openable }: { pr: PrSummary; now: number; openable: boolean }) {
   const theme = useTheme();
   const where = `${pr.owner}/${pr.repo} #${pr.number}`;
-  const badges = knownBadges(pr.badges);
   const run = pr.activeRun ? RUN_LABEL[pr.activeRun.state] : null;
-  const updated = `Updated ${timeAgo(pr.updatedAt, now)}`;
+  const updated = timeAgo(pr.updatedAt, now);
+  const spoken = [pr.title, where, ...knownBadges(pr.badges).map((b) => BADGE_LABEL[b]), run, `updated ${updated}`];
 
   return (
     <Pressable
       accessible
       accessibilityRole={openable ? "button" : undefined}
-      accessibilityLabel={[pr.title, where, ...badges.map((b) => BADGE_LABEL[b]), run, updated].filter(Boolean).join(", ")}
-      accessibilityHint={openable ? "Shows checks and comments" : undefined}
+      accessibilityLabel={spoken.filter(Boolean).join(", ")}
+      accessibilityHint={openable ? "Opens the pull request" : undefined}
       onPress={openable ? () => router.push({ pathname: "/pr/[id]", params: { id: pr.id } }) : undefined}
       style={({ pressed }) => [
         styles.card,
-        { backgroundColor: theme.card, borderColor: theme.border, opacity: pressed && openable ? 0.7 : 1 },
+        { backgroundColor: pressed && openable ? theme.raised : theme.card, borderColor: theme.border },
       ]}
     >
-      <Text style={[styles.small, { color: theme.muted }]}>{where}</Text>
-      <Text style={[styles.title, { color: theme.text }]}>{pr.title}</Text>
+      <View style={styles.row}>
+        <Avatar login={pr.owner} size={20} />
+        <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
+          {pr.repo} #{pr.number}
+        </Text>
+        <Text style={[text.small, { color: theme.muted }]}>{updated}</Text>
+      </View>
+      <Text numberOfLines={3} style={[text.strong, { color: theme.text }]}>
+        {pr.title}
+      </Text>
       <Badges badges={pr.badges} />
-      {run && <Text style={[styles.small, { color: theme.accent }]}>{run}</Text>}
-      <Text style={[styles.small, { color: theme.muted }]}>{updated}</Text>
+      {run && (
+        <View style={styles.row}>
+          <Icon name="sparkle-fill" size={14} color={theme.accent} />
+          <Text style={[text.small, { color: theme.accent, fontWeight: "600" }]}>{run}</Text>
+        </View>
+      )}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: 1, borderRadius: 12, padding: 14, gap: 6 },
-  title: { fontSize: 17, fontWeight: "600" },
-  small: { fontSize: 14 },
+  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 14, gap: 9 },
+  row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  grow: { flex: 1 },
 });
