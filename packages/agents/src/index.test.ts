@@ -36,6 +36,7 @@ function fakeGitHub() {
       state.moves.push({ head, sha });
       state.branches[head.branch] = sha;
     },
+    commitAsUser: async (_head, base, staged) => `own:${base}:${staged}`,
     postComment: async (pr, body) => {
       state.comments.push({ pr, body });
       return { id: "c1", url: "https://example.test/c1" };
@@ -128,14 +129,14 @@ test("a successful run counts as staged only when the staging branch has a new c
   assert.equal(state.branches["fix/total"], "aaa", "the PR branch must not move before confirm");
 });
 
-test("confirm moves the PR branch to the staged commit, as a fast-forward", async () => {
+test("confirm moves the PR branch to the staged work, in the user's own commit", async () => {
   const { state, client } = fakeGitHub();
   const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
   const run = await adapter.dispatch(task);
   await assert.rejects(() => adapter.confirm(run, "bbb"), /no staged commit/);
   state.branches["prpocket/fix-id1"] = "bbb";
-  assert.deepEqual(await adapter.confirm(run, "bbb"), { commitSha: "bbb" });
-  assert.deepEqual(state.moves, [{ head: task.head, sha: "bbb" }]);
+  assert.deepEqual(await adapter.confirm(run, "bbb"), { commitSha: "own:aaa:bbb" });
+  assert.deepEqual(state.moves, [{ head: task.head, sha: "own:aaa:bbb" }]);
 });
 
 test("confirm refuses when the PR branch moved while the agent worked", async () => {

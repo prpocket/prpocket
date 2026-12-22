@@ -64,7 +64,9 @@ export interface Reviewer {
 
 export interface RunDiff {
   stagedSha: string;
-  files: { path: string; patch?: string; additions: number; deletions: number }[];
+  files: { path: string; patch?: string; additions: number; deletions: number; note?: string }[];
+  /** Set when Claude merged the project's code. `files` then has only those that needed a decision. */
+  merge?: { from: string; otherFiles: number };
   truncated: boolean;
   compareUrl: string;
 }

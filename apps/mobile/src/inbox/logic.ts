@@ -177,3 +177,10 @@ export function timeAgo(iso: string, now: number): string {
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
   return `${Math.floor(minutes / (24 * 60))} d ago`;
 }
+
+/** Why a merge of hundreds of files shows only a few. */
+export function mergeNote({ from, otherFiles }: { from: string; otherFiles: number }, shown: number): string {
+  const rest = otherFiles === 1 ? "The other file only takes in" : `The other ${otherFiles} files only take in`;
+  const others = otherFiles > 0 ? ` ${rest} the project's latest code, exactly as it is there.` : "";
+  return (shown === 0 ? `Claude merged ${from}, and nothing needed a decision.` : `Claude merged ${from}. Check the ${shown === 1 ? "file" : "files"} below.`) + others;
+}

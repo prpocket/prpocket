@@ -34,6 +34,20 @@ test("a read is tried again after a brief failure, and gives up after three", as
   assert.equal(down.calls.length, 3);
 });
 
+test("staged work becomes one commit by the user, keeping merged-in parents", async () => {
+  const commits: Record<string, unknown> = {
+    c3: { tree: { sha: "t3" }, parents: [{ sha: "c2" }], message: "Fix test\n\nCo-authored-by: Claude <x>" },
+    c2: { tree: { sha: "t2" }, parents: [{ sha: "base" }, { sha: "dev9" }], message: "Merge dev" },
+    base: { tree: { sha: "t0" }, parents: [], message: "Mine" },
+  };
+  const { calls, client } = fake((c) => c.method === "POST" ? { status: 201, json: { sha: "own" } } : { json: commits[c.url.split("/").pop()!] });
+  assert.equal(await client.commitAsUser(head, "base", "c3"), "own");
+  const made = calls.filter((c) => c.method === "POST");
+  assert.equal(made.length, 1, "no branch is moved");
+  assert.deepEqual(made[0].body, { message: "Merge dev\n\n- Fix test", tree: "t3", parents: ["base", "dev9"] });
+  await assert.rejects(() => client.commitAsUser(head, "elsewhere", "c3"), /doesn't build on/);
+});
+
 test("a read with no answer gets one more try", async () => {
   const silent = fake(() => { throw new GitHubError("GitHub did not answer", 0); });
   await assert.rejects(() => silent.client.getDefaultBranch("me", "app"), /did not answer/);

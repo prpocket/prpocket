@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../../Button";
 import { DiffFile } from "../../inbox/Diff";
-import { isActive, plainText, RUN_LABEL } from "../../inbox/logic";
+import { isActive, mergeNote, plainText, RUN_LABEL } from "../../inbox/logic";
 import { prSource } from "../../inbox/source";
 import { Stages } from "../../inbox/Stages";
 import type { RunDiff, RunView } from "../../inbox/types";
@@ -129,11 +129,17 @@ export default function RunScreen() {
           <>
             <View style={[styles.row, styles.summary]}>
               <Text style={[text.strong, styles.grow, { color: theme.text }]}>
-                {diff.files.length} {diff.files.length === 1 ? "file" : "files"} changed{"  "}
+                {diff.files.length} {diff.files.length === 1 ? "file" : "files"} {diff.merge ? "to check" : "changed"}{"  "}
                 <Text style={{ color: theme.success }}>+{total("additions")}</Text> <Text style={{ color: theme.danger }}>−{total("deletions")}</Text>
               </Text>
               <TextButton label={wrap ? "Scroll lines" : "Wrap lines"} onPress={() => setWrap(!wrap)} />
             </View>
+            {diff.merge && (
+              <Card>
+                <Text style={[text.body, { color: theme.text }]}>{mergeNote(diff.merge, diff.files.length)}</Text>
+                <TextButton link label="See everything on GitHub" icon="link-external" onPress={() => openLink(diff.compareUrl)} />
+              </Card>
+            )}
             {diff.truncated && (
               <View style={[styles.notice, { backgroundColor: theme.notice }]}>
                 <Text style={[text.small, { color: theme.onNotice }]}>Not everything fits here. Read the full change on GitHub before pushing.</Text>

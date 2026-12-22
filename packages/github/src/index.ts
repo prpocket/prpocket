@@ -7,6 +7,7 @@ import type {
 import type { ForkInspector } from "../../agents/src/setup.ts";
 import type { JobStep } from "../../agents/src/stages.ts";
 import { errorsIn, logBeforeError } from "./failures.ts";
+import { type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
 
 export class GitHubError extends Error {
   readonly status: number;
@@ -51,7 +52,7 @@ export interface PullDetail {
 }
 
 export interface Comparison {
-  files: { path: string; additions: number; deletions: number; patch?: string }[];
+  files: ChangedFile[];
   /** True when GitHub did not list every file. */
   truncated: boolean;
 }
@@ -141,6 +142,41 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     const path = `${repoPath(pr.owner, pr.repo)}/compare/${seg(base)}...${seg(`${head.owner}:${head.branch}`)}?per_page=1&page=2`;
     const data = await this.orNull(path, [403, 404, 422]);
     return data === null ? null : num(data, "behind_by");
+  }
+
+  /** Whether a branch already has this commit. False when GitHub can't say. */
+  async contains(owner: string, repo: string, branch: string, sha: string): Promise<boolean> {
+    const data = await this.orNull(`${repoPath(owner, repo)}/compare/${seg(branch)}...${seg(sha)}?per_page=1&page=2`, [403, 404, 422]);
+    return data !== null && num(data, "ahead_by") === 0;
+  }
+
+  /** The commits added on top of `base`, oldest first, following first parents. Null when `tip` doesn't build on it. */
+  async commitsSince(owner: string, repo: string, base: string, tip: string): Promise<CommitNode[] | null> {
+    const found: CommitNode[] = [];
+    for (let sha: string | undefined = tip; sha && found.length < 50; sha = found[0].parents[0]) {
+      if (sha === base) return found;
+      const data = await this.request("GET", `${repoPath(owner, repo)}/git/commits/${seg(sha)}`);
+      found.unshift({
+        sha,
+        tree: str(obj(data, "tree"), "sha"),
+        parents: list(data, "parents").map((p) => str(p, "sha")),
+        message: str(data, "message"),
+      });
+    }
+    return found[0]?.parents[0] === base ? found : null;
+  }
+
+  /** The staged work as one commit made by the user, with exactly the same files. Moves no branch. */
+  async commitAsUser(head: HeadRef, base: string, staged: string): Promise<string> {
+    const commits = await this.commitsSince(head.owner, head.repo, base, staged);
+    if (!commits?.length) throw new Error("the staged work doesn't build on the PR branch; run it again");
+    // With no author given, GitHub uses the signed-in user.
+    const data = await this.request("POST", `${repoPath(head.owner, head.repo)}/git/commits`, {
+      message: messageFor(commits),
+      tree: commits[commits.length - 1].tree,
+      parents: [base, ...new Set(commits.flatMap((c) => c.parents.slice(1)))],
+    });
+    return str(data, "sha");
   }
 
   /** Merges a commit into a branch, as the user. Never forces. False when it was already there. */
@@ -365,11 +401,13 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   async compare(owner: string, repo: string, base: string, head: string): Promise<Comparison> {
     const data = await this.request("GET", `${repoPath(owner, repo)}/compare/${seg(base)}...${seg(head)}`);
     const files = list(data, "files").map((f) => {
-      const { patch } = f as { patch?: unknown };
+      const { patch, sha } = f as { patch?: unknown; sha?: unknown };
       return {
         path: str(f, "filename"),
         additions: num(f, "additions"),
         deletions: num(f, "deletions"),
+        status: str(f, "status"),
+        ...(typeof sha === "string" ? { sha } : {}),
         ...(typeof patch === "string" ? { patch } : {}),
       };
     });

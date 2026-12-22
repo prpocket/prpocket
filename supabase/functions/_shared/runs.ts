@@ -4,6 +4,7 @@ import { ClaudeWorkflowAdapter, type GitHubClient, type RunHandle } from "../../
 import { type JobStep, type Stage, stagesOf } from "../../../packages/agents/src/stages.ts";
 import { checkForkSetup, type ForkInspector } from "../../../packages/agents/src/setup.ts";
 import { GitHubError, type Comparison, type GitHubRest } from "../../../packages/github/src/index.ts";
+import { type ChangedFile, decidedFiles } from "../../../packages/github/src/staged.ts";
 import { ApiError } from "./errors.ts";
 
 export type RunState = "queued" | "running" | "unknown" | "staged" | "confirmed" | "failed" | "discarded";
@@ -57,7 +58,7 @@ export const viewOf = (run: RunRow): RunView => ({
   createdAt: new Date(run.createdAt).toISOString(),
 });
 
-export type RunGitHub = GitHubClient & ForkInspector & Pick<GitHubRest, "getPull" | "compare" | "getFailures">;
+export type RunGitHub = GitHubClient & ForkInspector & Pick<GitHubRest, "getPull" | "compare" | "getFailures" | "commitsSince" | "contains">;
 
 export interface RunDeps {
   store: RunStore;
@@ -206,10 +207,11 @@ export async function getDiff(deps: RunDeps, userId: string, id: string) {
   const stagedSha = await github.getBranchSha({ ...head, branch: stagingBranch });
   if (!stagedSha) throw noRun();
   const compared: Comparison = await github.compare(head.owner, head.repo, beforeSha, stagedSha);
+  const merge = await mergeReview(deps, github, userId, run, compared, stagedSha);
 
   let budget = MAX_PATCHES;
   let truncated = compared.truncated;
-  const files = compared.files.map(({ patch, ...file }) => {
+  const files = (merge?.files ?? compared.files).map(({ patch, status: _, sha: __, ...file }: ChangedFile & { note?: string }) => {
     if (patch === undefined || patch.length > MAX_PATCH || patch.length > budget) {
       truncated = true;
       return file;
@@ -220,9 +222,35 @@ export async function getDiff(deps: RunDeps, userId: string, id: string) {
   return {
     stagedSha,
     files,
+    ...(merge ? { merge: { from: merge.from, otherFiles: merge.otherFiles } } : {}),
     truncated,
     compareUrl: `https://github.com/${head.owner}/${head.repo}/compare/${beforeSha}...${stagedSha}`,
   };
+}
+
+/**
+ * When Claude merged the project's latest code, most of the change is other people's
+ * work that is already there. This leaves the files where something was decided.
+ * Null for any other change, or when it can't be told apart for certain.
+ */
+async function mergeReview(deps: RunDeps, github: RunGitHub, userId: string, run: RunRow, full: Comparison, stagedSha: string) {
+  const { head, beforeSha } = run.handle!;
+  if (full.truncated) return null;
+  const commits = await github.commitsSince(head.owner, head.repo, beforeSha, stagedSha);
+  const merged = [...new Set((commits ?? []).flatMap((c) => c.parents.slice(1)))];
+  const pr = merged.length === 1 ? await deps.pr(userId, run.prId) : null;
+  if (!pr) return null;
+  const { baseBranch } = await github.getPull(pr);
+  // Only code the project already has may be left out.
+  if (!baseBranch || !(await github.contains(pr.owner, pr.repo, baseBranch, merged[0]))) return null;
+  const [before, after] = await Promise.all([
+    github.compare(head.owner, head.repo, merged[0], beforeSha),
+    github.compare(head.owner, head.repo, merged[0], stagedSha),
+  ]);
+  if (before.truncated || after.truncated) return null;
+  const files = decidedFiles(before.files, after.files, full.files);
+  const shown = new Set(files.map((f) => f.path));
+  return { files, from: baseBranch, otherFiles: full.files.filter((f) => !shown.has(f.path)).length };
 }
 
 export async function confirmRun(deps: RunDeps, userId: string, id: string, body: { stagedSha?: unknown }): Promise<RunView> {

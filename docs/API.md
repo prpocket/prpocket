@@ -94,7 +94,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while Claude has a run on the PR |
 | `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction |
 | `GET /runs/:id` | | `RunView` |
-| `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions }[], truncated, compareUrl }` |
+| `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions, note? }[], merge?: { from, otherFiles }, truncated, compareUrl }` |
 | `POST /runs/:id/confirm` | `{ stagedSha }` | `RunView` |
 | `POST /runs/:id/discard` | | `RunView` (gives up on a run; the PR is untouched) |
 | `PUT /me/anthropic-key` | `{ key }` | `204` |
@@ -107,7 +107,8 @@ There is no merge endpoint, by design.
 Rules:
 - `requestKey` is a UUID made by the phone. Repeating a request returns the same run, so a retry never starts Claude twice.
 - One active run per PR.
-- `confirm` moves the branch only if the staging branch is still at the `stagedSha` the user reviewed, and the PR branch hasn't moved. It never forces.
+- `confirm` moves the branch only if the staging branch is still at the `stagedSha` the user reviewed, and the PR branch hasn't moved. It never forces. The branch gets one new commit made by the user, with exactly the reviewed files, so Claude is not its author.
+- When Claude merged the project's base branch, `merge` is set and `files` has only the files where the result differs from putting both sides together. `otherFiles` counts the rest. If that can't be told for certain, every file is listed.
 - A diff with `truncated: true` or a file without `patch` must link to GitHub before Confirm is offered.
 
 ## 5. Errors
