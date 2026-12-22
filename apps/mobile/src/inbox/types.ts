@@ -74,6 +74,8 @@ export interface PrDetail extends PrSummary {
   /** The description, as GitHub Markdown. */
   body: string;
   baseBranch: string;
+  /** Commits on the base branch that this PR lacks. */
+  behindBy?: number;
   reviewers: Reviewer[];
   latestRun?: RunView;
   head: { owner: string; repo: string; branch: string };
@@ -97,6 +99,8 @@ export interface PrSource {
   startRun(prId: string, instruction: string, requestKey: string, includeFailures?: boolean): Promise<RunView>;
   /** Opens a PR in the user's fork that adds the workflow Claude runs in. */
   openSetup(prId: string): Promise<{ url: string; check: string | null }>;
+  /** Merges the original project's latest code into the PR's branch. False when it was already there. */
+  updateBranch(prId: string): Promise<{ updated: boolean }>;
   getRun(id: string): Promise<RunView>;
   getDiff(id: string): Promise<RunDiff>;
   /** Pushes the commit the user reviewed to the PR. */

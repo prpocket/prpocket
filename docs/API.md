@@ -59,6 +59,7 @@ interface PrDetail extends PrSummary {
   setup: SetupReport;         // from packages/agents/src/setup.ts
   body: string;               // description, Markdown
   baseBranch: string;
+  behindBy: number;           // commits on the base branch that the PR lacks
   reviewers: { login: string; isBot: boolean; state: "requested" | "approved" | "changes_requested" | "commented" | "dismissed" }[];
   latestRun?: RunView;
 }
@@ -90,6 +91,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /prs/refresh` | | `{ syncedAt }` (at most once a minute) |
 | `GET /prs/:id` | | `PrDetail` |
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command Claude will run, or null |
+| `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while Claude has a run on the PR |
 | `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction |
 | `GET /runs/:id` | | `RunView` |
 | `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions }[], truncated, compareUrl }` |

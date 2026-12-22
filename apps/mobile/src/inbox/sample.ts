@@ -41,6 +41,7 @@ export const samplePrSource: PrSource = {
   get: noDetails,
   startRun: noDetails,
   openSetup: noDetails,
+  updateBranch: noDetails,
   getRun: noDetails,
   getDiff: noDetails,
   confirmRun: noDetails,
