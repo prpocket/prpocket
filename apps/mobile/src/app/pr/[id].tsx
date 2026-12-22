@@ -11,7 +11,7 @@ import { ClaudeBar } from "../../inbox/ClaudeBar";
 import { ConversationCard } from "../../inbox/ConversationCard";
 import { Dock, DockBar } from "../../inbox/DockBar";
 import { ApiError } from "../../inbox/http";
-import { type Attachment, canUpdateBranch, CHECK_LABEL, isActive, plainText, REVIEW_LABEL, RUN_LABEL, sortChecks, timeAgo } from "../../inbox/logic";
+import { type Attachment, canUpdateBranch, CHECK_LABEL, isActive, plainText, REVIEW_LABEL, RUN_LABEL, runLabel, sortChecks, timeAgo } from "../../inbox/logic";
 import { LongText } from "../../inbox/LongText";
 import { type NextAction, nextStep } from "../../inbox/next";
 import { NextStep } from "../../inbox/NextStep";
@@ -34,6 +34,7 @@ export default function PrScreen() {
   const { signOut } = useAuth();
   const [pr, setPr] = useState<{ detail: PrDetail; now: number } | null>(null);
   const [run, setRun] = useState<RunView | null>(null);
+  const [question, setQuestion] = useState<RunView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<Tab>("Overview");
@@ -50,12 +51,14 @@ export default function PrScreen() {
   const conversations = useMemo(() => groupComments(threads ?? []), [threads]);
   const open = useMemo(() => openConversations(conversations, login), [conversations, login]);
   useRun(run, setRun);
+  useRun(question, setQuestion);
 
   const load = useCallback(async () => {
     try {
       const detail = await prSource.get(id);
       setPr({ detail, now: Date.now() });
       setRun(detail.latestRun ?? null);
+      setQuestion(detail.latestQuestion ?? null);
       setError(null);
     } catch (e) {
       if (e instanceof ApiError && e.code === "unauthenticated") void signOut();
@@ -124,7 +127,7 @@ export default function PrScreen() {
       setWords(action.words);
       setAttached(action.attachments);
       setAsking(true);
-    } else if (action.kind === "run") router.push({ pathname: "/run/[id]", params: { id: action.runId, branch: detail.head.branch } });
+    } else if (action.kind === "run") openRun(action.runId, detail);
     else if (action.kind === "tab") setTab(action.tab);
     else if (action.kind === "url") openLink(action.url);
     else if (action.kind === "setup") router.push({ pathname: "/setup/[id]", params: { id: detail.id } });
@@ -222,7 +225,7 @@ export default function PrScreen() {
             onPress={() => router.push({ pathname: "/setup/[id]", params: { id: detail.id } })}
           />
         )}
-        {tab === "Overview" && <Overview pr={detail} run={mine ? run : null} checkup={checkup} onAsk={canAsk ? ask : undefined} />}
+        {tab === "Overview" && <Overview pr={detail} run={mine ? run : null} question={mine ? question : null} checkup={checkup} onAsk={canAsk ? ask : undefined} />}
         {tab === "Comments" && (
           <Comments
             all={conversations}
@@ -262,7 +265,10 @@ export default function PrScreen() {
           onAttached={setAttached}
           onClose={() => setAsking(false)}
           onStarted={(started) => {
-            setRun(started);
+            if (started.mode === "ask") {
+              setQuestion(started);
+              openRun(started.id, detail);
+            } else setRun(started);
             setAsking(false);
             setWords("");
             setAttached([]);
@@ -281,14 +287,16 @@ const reviewLook = (state: Reviewer["state"], theme: Theme): [IconName, string] 
   : state === "requested" ? ["hourglass", theme.warning]
   : ["comment", theme.muted];
 
-function Overview({ pr, run, checkup, onAsk }: { pr: PrDetail; run: RunView | null; checkup: Checkup; onAsk?: (a: Attachment) => void }) {
+const openRun = (id: string, pr: PrDetail) => router.push({ pathname: "/run/[id]", params: { id, branch: pr.head.branch } });
+
+function Overview({ pr, run, question, checkup, onAsk }: { pr: PrDetail; run: RunView | null; question: RunView | null; checkup: Checkup; onAsk?: (a: Attachment) => void }) {
   const theme = useTheme();
   const description = plainText(pr.body);
   const finished = run && (run.state === "failed" || run.state === "confirmed") ? run : null;
   return (
     <>
       {finished && (
-        <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/run/[id]", params: { id: finished.id, branch: pr.head.branch } })}>
+        <Pressable accessibilityRole="button" onPress={() => openRun(finished.id, pr)}>
           <Card>
             <View style={styles.row}>
               <Icon name={finished.state === "confirmed" ? "check-circle-fill" : "alert"} color={finished.state === "confirmed" ? theme.success : theme.warning} />
@@ -296,7 +304,24 @@ function Overview({ pr, run, checkup, onAsk }: { pr: PrDetail; run: RunView | nu
               <Icon name="chevron-right" color={theme.muted} />
             </View>
             <Text numberOfLines={3} style={[text.small, { color: theme.muted }]}>
-              {plainText(finished.reason ?? finished.instruction)}
+              {plainText(finished.reason ?? (finished.report?.summary || finished.instruction))}
+            </Text>
+          </Card>
+        </Pressable>
+      )}
+
+      {question && question.state !== "discarded" && (
+        <Pressable accessibilityRole="button" onPress={() => openRun(question.id, pr)}>
+          <Card>
+            <View style={styles.row}>
+              <Icon name="comment-discussion" color={theme.accent} />
+              <Text numberOfLines={1} style={[text.strong, styles.grow, { color: theme.text }]}>
+                {plainText(question.instruction)}
+              </Text>
+              <Icon name="chevron-right" color={theme.muted} />
+            </View>
+            <Text numberOfLines={3} style={[text.small, { color: theme.muted }]}>
+              {question.answer ? plainText(question.answer) : runLabel(question)}
             </Text>
           </Card>
         </Pressable>

@@ -1,3 +1,4 @@
+import { sayReport } from "./report.ts";
 import { failureReason, type JobStep } from "./stages.ts";
 
 /** Identifies a pull request in the upstream project. */
@@ -18,7 +19,13 @@ export interface AgentTask {
   pr: PrRef;
   head: HeadRef;
   instruction: string;
+  /** "ask" answers a question and changes nothing. */
+  mode?: RunMode;
+  /** Work to continue from, when it is not on the PR branch yet. */
+  start?: { branch: string; sha: string };
 }
+
+export type RunMode = "change" | "ask";
 
 /** Plain data, so it can be stored and checked later. */
 export interface RunHandle {
@@ -29,13 +36,18 @@ export interface RunHandle {
   beforeSha: string;
   /** Branch the agent works on. Absent when the agent pushes to the PR branch itself. */
   stagingBranch?: string;
+  /** Commit the agent started from, when that was not `beforeSha`. */
+  startSha?: string;
+  mode?: RunMode;
   url?: string;
 }
 
 export type RunStatus =
   | { state: "queued" | "running" | "unknown"; url?: string; steps?: JobStep[] }
   /** The agent's commit is on the staging branch. The PR has not moved yet. */
-  | { state: "staged"; commitSha: string; url?: string }
+  | { state: "staged"; commitSha: string; note?: string; url?: string }
+  /** A question was answered. Nothing changed. */
+  | { state: "answered"; note: string; url?: string }
   | { state: "failed"; reason: string; url?: string; steps?: JobStep[] };
 
 /** One implementation per way of reaching an AI agent. */
@@ -115,7 +127,7 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     this.newId = newId;
   }
 
-  async dispatch({ head, instruction }: AgentTask): Promise<RunHandle> {
+  async dispatch({ head, instruction, mode = "change", start }: AgentTask): Promise<RunHandle> {
     const text = cleanInstruction(instruction);
     const { owner, repo, branch } = head;
     const defaultBranch = await this.github.getDefaultBranch(owner, repo);
@@ -131,9 +143,23 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
       repo,
       workflow: FIX_WORKFLOW,
       ref: defaultBranch,
-      inputs: { branch, instruction: text, request_id: runId },
+      // GitHub refuses inputs a workflow doesn't know, so older copies only get the first three.
+      inputs: {
+        branch,
+        instruction: text,
+        request_id: runId,
+        ...(mode === "ask" ? { mode } : {}),
+        ...(start ? { start: start.branch } : {}),
+      },
     });
-    return { adapter: this.name, runId, head, beforeSha, stagingBranch: stagingBranchFor(runId) };
+    return {
+      adapter: this.name,
+      runId,
+      head,
+      beforeSha,
+      ...(mode === "ask" ? { mode } : { stagingBranch: stagingBranchFor(runId) }),
+      ...(start ? { startSha: start.sha } : {}),
+    };
   }
 
   async status(run: RunHandle): Promise<RunStatus> {
@@ -155,14 +181,18 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
         this.github.getRunNote(head.owner, head.repo, found.id),
         this.github.getRunSteps(head.owner, head.repo, found.id),
       ]);
-      return { state: "failed", reason: note ? `Claude said: ${note}` : failureReason(found.conclusion, steps), url, steps };
+      return { state: "failed", reason: note ? `Claude said: ${sayReport(note)}` : failureReason(found.conclusion, steps), url, steps };
+    }
+    const note = await this.github.getRunNote(head.owner, head.repo, found.id);
+    if (run.mode === "ask") {
+      return note ? { state: "answered", note, url } : { state: "failed", reason: "Claude finished but left no answer.", url };
     }
     // An agent can report success without its commit ever reaching GitHub.
     const commitSha = await this.stagedSha(run);
-    if (!commitSha || commitSha === run.beforeSha) {
+    if (!commitSha || commitSha === run.beforeSha || commitSha === run.startSha) {
       return { state: "failed", reason: "the agent finished but pushed no new commit", url };
     }
-    return { state: "staged", commitSha, url };
+    return { state: "staged", commitSha, ...(note ? { note } : {}), url };
   }
 
   /** Refuses unless the staged work is what the user was shown, and the PR branch is where the agent found it. */

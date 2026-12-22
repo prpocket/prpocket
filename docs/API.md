@@ -67,7 +67,8 @@ interface PrDetail extends PrSummary {
   baseBranch: string;
   behindBy: number;           // commits on the base branch that the PR lacks
   reviewers: { login: string; isBot: boolean; state: "requested" | "approved" | "changes_requested" | "commented" | "dismissed" }[];
-  latestRun?: RunView;
+  latestRun?: RunView;        // the active change, or else the newest
+  latestQuestion?: RunView;   // the same for questions
 }
 
 interface OneCommit {
@@ -78,8 +79,19 @@ interface OneCommit {
 
 interface RunView {
   id: string;
-  state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded";
-  instruction: string;        // exactly what Claude was told
+  prId: string;
+  mode: "change" | "ask";     // "ask" answers a question and changes nothing
+  // "answered" ends a question. "replaced" is a finished change that a follow-up is building on.
+  state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded" | "answered" | "replaced";
+  instruction: string;        // what the user asked; a follow-up also sends Claude the earlier request and result
+  report?: {                  // what Claude says it did, on a finished change
+    summary: string;
+    items: { status: "done" | "partly" | "not_done"; text: string }[];
+    tests?: { result: "passed" | "failed" | "not_run"; note?: string };
+    unsure: string[];
+  };
+  answer?: string;            // Markdown, once a question is answered
+  replaces?: string;          // the earlier change this one builds on
   stagedSha?: string;         // only when staged or confirmed
   reason?: string;            // only when failed
   logUrl?: string;
@@ -89,6 +101,15 @@ interface RunView {
 ```
 
 `RunView` is built from the adapter's `RunStatus`; `confirmed` is added by the backend. The `RunHandle` stays on the server.
+
+### Questions and follow-ups
+
+- A question runs next to a change, one of each per PR. It never blocks updating or combining the branch.
+- A follow-up to a change that isn't pushed yet starts from that change's staging branch and takes its place (`replaced`). If the follow-up fails or is discarded, the earlier change is `staged` again. Its branch is deleted once the follow-up is pushed.
+- It is refused with `branch_moved` when the PR branch changed since that change, because the result could undo someone's commits.
+- A follow-up to anything else starts from the PR branch, with the earlier request and result as background.
+- Both need version 5 of the workflow, except follow-ups that start from the PR branch. An older copy gets `setup_incomplete`.
+- Claude's report and answer come from the run's log, which anyone can read on a public fork. The backend stores them with the run.
 
 `role=reviewer` lists open PRs by other people where the user's review was requested, that the user already reviewed, or that are in the user's own repositories. The default is `author`. Claude runs, setup and updating the branch are refused on them (`invalid_request`), because the branch belongs to someone else; their `setup` is `{ ready: false, checks: [] }`.
 
@@ -111,7 +132,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `GET /prs/:id/checkup` | | `{ items: { id, status: "ok" \| "warn" \| "unknown", title, detail, url?, ask? }[] }`: what the project expects of a PR, checked by rules, not AI |
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command Claude will run, or null |
 | `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while Claude has a run on the PR |
-| `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction |
+| `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups) |
 | `GET /runs/:id` | | `RunView` |
 | `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions, note? }[], merge?: { from, otherFiles }, truncated, compareUrl, oneCommit? }` |
 | `POST /prs/:id/squash` | `{ headSha }` | `{ headSha }`: combines the PR's commits into one, as the user. Replaces the branch's history |

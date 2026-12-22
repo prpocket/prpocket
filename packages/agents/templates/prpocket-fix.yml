@@ -1,4 +1,4 @@
-# prpocket-workflow: 4
+# prpocket-workflow: 5
 # PRPocket: lives at .github/workflows/prpocket-fix.yml on the DEFAULT branch of your fork.
 #
 # Claude works on a staging branch (prpocket/fix-<id>). Your PR only moves when you confirm in the app.
@@ -26,9 +26,15 @@ on:
       request_id:
         description: Id the app uses to find this run
         required: true
+      mode:
+        description: '"change" to edit files, "ask" to only answer a question'
+        default: change
+      start:
+        description: Branch to start from, when it is not the PR branch
+        default: ""
 
 concurrency:
-  group: prpocket-fix-${{ inputs.branch }}
+  group: prpocket-fix-${{ inputs.branch }}-${{ inputs.mode }}
 
 jobs:
   fix:
@@ -48,7 +54,7 @@ jobs:
 
       - uses: actions/checkout@v6
         with:
-          ref: refs/heads/${{ inputs.branch }}
+          ref: refs/heads/${{ inputs.start || inputs.branch }}
           fetch-depth: 0
           # Otherwise the read-only workflow token overrides the Claude app token on push.
           persist-credentials: false
@@ -78,16 +84,21 @@ jobs:
 
       - uses: anthropics/claude-code-action@v1
         id: claude
+        if: inputs.mode != 'ask'
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
-            You are on a new staging branch, made from the branch of an open pull request. Do this task:
+            You are on a new staging branch for an open pull request. Do this task:
 
             ${{ inputs.instruction }}
 
             The original project's latest code is already fetched as ${{ steps.upstream.outputs.ref }}.
             Merge it only if the task asks for that, or in the case below. Don't rebase.
+
+            Before you edit, read the code involved, find the real cause, and look at how the project does similar things.
+            Follow its contributing guide if it has one. Make the smallest change that fully does the task,
+            and leave unrelated code alone.
 
             For a failing check, first compare it with the files this branch changes. If the branch didn't cause it,
             don't investigate further. If the branch is behind the original project, merge the latest code and push:
@@ -98,22 +109,59 @@ jobs:
             If it passes, commit, then push with exactly: git push origin HEAD
             If the check already failed before your change for another reason, say so and commit anyway.
             Never force push and never push to another branch.
+            Before you commit, read your own change with git diff. Check it against each thing you were asked for,
+            and fix or undo what doesn't belong.
             If the task can't be done or is unclear, commit nothing and say why.
-            End with one or two plain sentences on what you did. They are public, so include no secrets.
+
+            End with a short report in plain words, for someone reading on a phone. Use one line for each item,
+            start each line with its label, and add nothing around it:
+            SUMMARY: one or two sentences on what changed and why
+            DONE: something you were asked for that is done (repeat the label for each one)
+            PARTLY: something only partly done - what is missing (leave out if there is none)
+            NOT DONE: something you were asked for and didn't do - why (leave out if there is none)
+            TESTS: passed, failed or not run - which command, and any failure
+            UNSURE: something the user should check before pushing (leave out if there is none)
+            Be honest: say TESTS: passed only if you ran them and saw them pass.
+            The report is public, so include no secrets.
           claude_args: |
             --max-turns 40
             --allowedTools "Edit,Write,Bash(npm test),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git merge:*),Bash(git push origin HEAD)"
 
-      # The app shows this when there is no change to review. On a public fork, anyone can read it.
+      - uses: anthropics/claude-code-action@v1
+        id: ask
+        if: inputs.mode == 'ask'
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            You are looking at the branch of an open pull request. Answer this question about it:
+
+            ${{ inputs.instruction }}
+
+            The original project's latest code is already fetched as ${{ steps.upstream.outputs.ref }}.
+            "git diff ${{ steps.upstream.outputs.ref }}...HEAD" shows what the pull request changes.
+            Change nothing: you can only read here. If the question asks for a change, describe how you would do it.
+
+            Look at the code before you answer, and name the files and lines you rely on. Say what you couldn't confirm.
+            Start with the answer itself, in plain words, for someone reading on a phone. Stay under 400 words.
+            The answer is public, so include no secrets.
+          claude_args: |
+            --max-turns 30
+            --allowedTools "Read,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*)"
+            --disallowedTools "Edit,Write,NotebookEdit"
+
+      # The app shows this as Claude's report or answer. On a public fork, anyone can read it.
+      # GitHub cuts a notice off at 4096 characters.
       - name: Pass on Claude's closing message
-        if: always() && steps.claude.outputs.execution_file != ''
+        if: always() && (steps.claude.outputs.execution_file || steps.ask.outputs.execution_file) != ''
         env:
-          LOG: ${{ steps.claude.outputs.execution_file }}
+          LOG: ${{ steps.claude.outputs.execution_file || steps.ask.outputs.execution_file }}
         run: |
-          jq -r '[.[] | select(.type == "result") | .result // empty] | last // empty | .[0:1500]
+          jq -r '[.[] | select(.type == "result") | .result // empty] | last // empty | .[0:3900]
             | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A") | "::notice title=PRPocket::" + .' "$LOG"
 
       - name: Check that a new commit reached the staging branch
+        if: inputs.mode != 'ask'
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: prpocket/fix-${{ inputs.request_id }}

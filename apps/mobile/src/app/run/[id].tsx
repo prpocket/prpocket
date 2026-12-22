@@ -5,11 +5,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../../Button";
 import { DiffFile } from "../../inbox/Diff";
-import { historyWarning, isActive, mergeNote, plainText, RUN_LABEL } from "../../inbox/logic";
+import { historyWarning, isActive, mergeNote, plainText, runLabel } from "../../inbox/logic";
+import { ReplySheet } from "../../inbox/ReplySheet";
+import { ReportCard } from "../../inbox/ReportCard";
 import { prSource } from "../../inbox/source";
 import { CommitMessage } from "../../inbox/SquashBranch";
 import { Stages } from "../../inbox/Stages";
-import type { RunDiff, RunView } from "../../inbox/types";
+import type { RunDiff, RunMode, RunView } from "../../inbox/types";
 import { useElapsed, useRun } from "../../inbox/useRun";
 import { useTheme } from "../../theme";
 import { Card, Icon, openLink, text, TextButton } from "../../ui";
@@ -28,6 +30,7 @@ export default function RunScreen() {
   const [combine, setCombine] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reply, setReply] = useState<{ mode: RunMode; words: string } | null>(null);
   useRun(run, setRun);
 
   const load = useCallback(() => prSource.getRun(id).then(setRun, (e) => setError(message(e))), [id]);
@@ -89,17 +92,21 @@ export default function RunScreen() {
     );
   };
   const discard = () =>
-    Alert.alert("Discard this run?", staged ? "Claude's change is deleted. Your pull request stays as it is." : "Your pull request stays as it is.", [
+    Alert.alert("Discard this run?", `${staged ? "Claude's change is deleted. " : ""}${run?.replaces ? "Its earlier change comes back. " : ""}Your pull request stays as it is.`, [
       { text: "Keep", style: "cancel" },
       { text: "Discard", style: "destructive", onPress: () => void act(() => prSource.discardRun(id), () => router.back()) },
     ]);
 
   const total = (key: "additions" | "deletions") => diff?.files.reduce((sum, f) => sum + f[key], 0) ?? 0;
+  const ask = run?.mode === "ask";
+  // An older backend doesn't say which PR a run belongs to.
+  const canReply = run?.prId !== undefined && (staged || run.state === "answered" || run.state === "confirmed" || run.state === "failed");
+  const openRun = (to: string) => router.replace({ pathname: "/run/[id]", params: { id: to, branch } });
   const mustRead = diff?.truncated === true && !seenOnGitHub;
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
-      <Stack.Screen options={{ title: staged ? "Changes" : "Claude run" }} />
+      <Stack.Screen options={{ title: ask ? "Question" : staged ? "Changes" : "Claude run" }} />
       <ScrollView contentContainerStyle={styles.content}>
         {error && (
           <Card>
@@ -118,13 +125,13 @@ export default function RunScreen() {
                 <ActivityIndicator color={theme.accent} />
               ) : (
                 <Icon
-                  name={run.state === "failed" ? "alert" : run.state === "discarded" ? "trash" : "check-circle-fill"}
+                  name={run.state === "failed" ? "alert" : run.state === "discarded" ? "trash" : run.state === "replaced" ? "history" : "check-circle-fill"}
                   size={20}
-                  color={run.state === "failed" ? theme.warning : run.state === "discarded" ? theme.muted : theme.success}
+                  color={run.state === "failed" ? theme.warning : run.state === "discarded" || run.state === "replaced" ? theme.muted : theme.success}
                 />
               )}
               <Text accessibilityLiveRegion="polite" style={[text.strong, styles.grow, { color: theme.text }]}>
-                {RUN_LABEL[run.state] ?? run.state}
+                {runLabel(run)}
               </Text>
               {working && <Text style={[text.small, styles.numbers, { color: theme.muted }]}>{elapsed}</Text>}
             </View>
@@ -139,8 +146,18 @@ export default function RunScreen() {
             )}
             <Instruction value={run.instruction} />
             {run.logUrl && <TextButton link label="Run log on GitHub" icon="link-external" onPress={() => openLink(run.logUrl!)} />}
+            {run.state === "failed" && run.replaces && <TextButton link label="Open Claude's earlier change" icon="history" onPress={() => openRun(run.replaces!)} />}
           </Card>
         )}
+        {run?.answer && (
+          <Card>
+            <Text selectable style={[text.body, { color: theme.text }]}>
+              {plainText(run.answer)}
+            </Text>
+          </Card>
+        )}
+        {run?.report && <ReportCard report={run.report} />}
+        {canReply && !ask && <Button kind="quiet" icon="comment-discussion" label="Reply to Claude" onPress={() => setReply({ mode: "change", words: "" })} />}
 
         {staged && !diff && !error && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading changes" />}
         {staged && diff && (
@@ -197,6 +214,24 @@ export default function RunScreen() {
           <Button kind="quiet" icon="trash" label="Discard" fill disabled={busy} onPress={discard} />
           {staged && <Button icon="git-commit" label="Push to PR" fill busy={busy} disabled={!diff || mustRead} onPress={() => push(diff!)} />}
         </View>
+      )}
+      {ask && canReply && (
+        <View style={[styles.dock, { backgroundColor: theme.background, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <Button kind="quiet" icon="comment-discussion" label="Ask more" fill onPress={() => setReply({ mode: "ask", words: "" })} />
+          {run.state === "answered" && <Button icon="pencil" label="Do it" fill onPress={() => setReply({ mode: "change", words: "Make the change you described." })} />}
+        </View>
+      )}
+      {reply && run?.prId && (
+        <ReplySheet
+          run={run}
+          prId={run.prId}
+          start={reply}
+          onClose={() => setReply(null)}
+          onStarted={(started) => {
+            setReply(null);
+            openRun(started.id);
+          }}
+        />
       )}
       {run?.state === "confirmed" && (
         <View style={[styles.dock, { backgroundColor: theme.background, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 12) }]}>

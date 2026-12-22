@@ -13,9 +13,29 @@ export interface RunStage {
   seconds?: number;
 }
 
+/** "ask" answers a question and changes nothing. */
+export type RunMode = "change" | "ask";
+
+/** What Claude says it did, item by item. */
+export interface RunReport {
+  summary: string;
+  items: { status: "done" | "partly" | "not_done"; text: string }[];
+  tests?: { result: "passed" | "failed" | "not_run"; note?: string };
+  /** What Claude wants the user to look at before pushing. */
+  unsure: string[];
+}
+
 export interface RunView {
   id: string;
-  state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded";
+  /** Missing from an older backend, like `mode`. */
+  prId?: string;
+  state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded" | "answered" | "replaced";
+  mode?: RunMode;
+  report?: RunReport;
+  /** Claude's answer to a question, as Markdown. */
+  answer?: string;
+  /** The earlier change this one builds on. It comes back if this one is given up. */
+  replaces?: string;
   instruction: string;
   stagedSha?: string;
   reason?: string;
@@ -134,6 +154,8 @@ export interface PrDetail extends PrSummary {
   behindBy?: number;
   reviewers: Reviewer[];
   latestRun?: RunView;
+  /** The last question about this PR, with Claude's answer once there is one. */
+  latestQuestion?: RunView;
   head: { owner: string; repo: string; branch: string };
   threads: PrThread[];
   checks: PrCheck[];
@@ -148,13 +170,21 @@ export interface PrPage {
   syncedAt: string;
 }
 
+export interface StartOptions {
+  /** Adds the failing checks' output. */
+  includeFailures?: boolean;
+  mode?: RunMode;
+  /** Id of the run this one replies to. */
+  follows?: string;
+}
+
 export interface PrSource {
   list(cursor?: string, role?: Role): Promise<PrPage>;
   get(id: string): Promise<PrDetail>;
   /** Asks the backend to fetch from GitHub again. */
   refresh(): Promise<void>;
-  /** `requestKey` is reused on a retry, so Claude is never started twice. `includeFailures` adds the failing checks' output. */
-  startRun(prId: string, instruction: string, requestKey: string, includeFailures?: boolean): Promise<RunView>;
+  /** `requestKey` is reused on a retry, so Claude is never started twice. */
+  startRun(prId: string, instruction: string, requestKey: string, options?: StartOptions): Promise<RunView>;
   /** Opens a PR in the user's fork that adds the workflow Claude runs in. */
   openSetup(prId: string): Promise<{ url: string; check: string | null }>;
   /** Merges the original project's latest code into the PR's branch. False when it was already there. */

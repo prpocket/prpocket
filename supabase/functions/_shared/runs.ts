@@ -1,6 +1,7 @@
 // Starting Claude on a PR, following it, and moving the PR branch once the user
 // confirms. Storage and GitHub are injected, so it is testable offline.
-import { ClaudeWorkflowAdapter, type GitHubClient, type RunHandle, stagingBranchFor } from "../../../packages/agents/src/index.ts";
+import { type AgentTask, ClaudeWorkflowAdapter, type GitHubClient, type HeadRef, type RunHandle, type RunMode, stagingBranchFor } from "../../../packages/agents/src/index.ts";
+import { readReport, type RunReport } from "../../../packages/agents/src/report.ts";
 import { type JobStep, type Stage, stagesOf } from "../../../packages/agents/src/stages.ts";
 import { checkForkSetup, type ForkInspector } from "../../../packages/agents/src/setup.ts";
 import { GitHubError, type Comparison, type GitHubRest } from "../../../packages/github/src/index.ts";
@@ -8,7 +9,7 @@ import { type ChangedFile, decidedFiles } from "../../../packages/github/src/sta
 import { ApiError } from "./errors.ts";
 import { combine, offerForPush, type OneCommitGitHub } from "./one-commit.ts";
 
-export type RunState = "queued" | "running" | "unknown" | "staged" | "confirmed" | "failed" | "discarded";
+export type RunState = "queued" | "running" | "unknown" | "staged" | "confirmed" | "failed" | "discarded" | "answered" | "replaced";
 export const ACTIVE: readonly RunState[] = ["queued", "running", "unknown", "staged"];
 
 export interface RunRow {
@@ -20,41 +21,66 @@ export interface RunRow {
   state: RunState;
   stagedSha: string | null;
   reason: string | null;
+  /** What Claude said at the end. */
+  note: string | null;
+  mode: RunMode;
+  /** The earlier run this one builds on or refers to. */
+  follows: string | null;
   logUrl: string | null;
   createdAt: string;
 }
 
-export type NewRun = Pick<RunRow, "id" | "prId" | "requestKey" | "instruction" | "createdAt">;
-export type RunPatch = Partial<Pick<RunRow, "handle" | "state" | "stagedSha" | "reason" | "logUrl">>;
+export type NewRun = Pick<RunRow, "id" | "prId" | "requestKey" | "instruction" | "mode" | "follows" | "createdAt">;
+export type RunPatch = Partial<Pick<RunRow, "handle" | "state" | "stagedSha" | "reason" | "note" | "logUrl">>;
 
 export interface RunStore {
-  /** Refuses a repeated request key, and a second active run on one PR. */
+  /** Refuses a repeated request key, and a second active run of the same mode on one PR. */
   create(userId: string, run: NewRun): Promise<"created" | "duplicate" | "active">;
   byRequestKey(userId: string, requestKey: string): Promise<RunRow | null>;
   get(userId: string, id: string): Promise<RunRow | null>;
   update(userId: string, id: string, patch: RunPatch): Promise<void>;
-  latestFor(userId: string, prId: string): Promise<RunRow | null>;
+  /** Changes a state only if it is still `from`. False when it was not, or when another run is active. */
+  move(userId: string, id: string, from: RunState, to: RunState): Promise<boolean>;
+  /** The active run of this mode, or else the newest. */
+  latestFor(userId: string, prId: string, mode: RunMode): Promise<RunRow | null>;
+  /** Changes only: a question doesn't stand in the way of anything. */
   activeFor(userId: string, prIds: string[]): Promise<RunRow[]>;
 }
 
 export interface RunView {
   id: string;
+  prId: string;
   state: RunState;
   instruction: string;
   stagedSha?: string;
   reason?: string;
+  mode: RunMode;
+  /** What Claude says it did, on a finished change. */
+  report?: RunReport;
+  /** Claude's answer to a question, as Markdown. */
+  answer?: string;
+  /** The earlier change this one builds on. It comes back if this one is given up. */
+  replaces?: string;
   logUrl?: string;
   /** Live progress, only while GitHub is being asked. */
   stages?: Stage[];
   createdAt: string;
 }
 
+/** Whether a run started from an earlier change that was not pushed yet, and took its place. */
+const buildsOn = (run: RunRow): boolean => run.mode === "change" && run.handle?.startSha !== undefined;
+
 export const viewOf = (run: RunRow): RunView => ({
   id: run.id,
+  prId: run.prId,
   state: run.state,
   instruction: run.instruction,
   ...(run.stagedSha && (run.state === "staged" || run.state === "confirmed") ? { stagedSha: run.stagedSha } : {}),
   ...(run.reason ? { reason: run.reason } : {}),
+  mode: run.mode,
+  ...(run.note && run.mode === "change" ? { report: readReport(run.note) } : {}),
+  ...(run.note && run.mode === "ask" ? { answer: run.note } : {}),
+  ...(run.follows && buildsOn(run) ? { replaces: run.follows } : {}),
   ...(run.logUrl ? { logUrl: run.logUrl } : {}),
   createdAt: new Date(run.createdAt).toISOString(),
 });
@@ -84,13 +110,16 @@ export async function startRun(
   deps: RunDeps,
   userId: string,
   prId: string,
-  body: { instruction?: unknown; requestKey?: unknown; includeFailures?: unknown },
+  body: { instruction?: unknown; requestKey?: unknown; includeFailures?: unknown; mode?: unknown; follows?: unknown },
 ): Promise<RunView> {
   let instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
   const requestKey = typeof body.requestKey === "string" ? body.requestKey : "";
   if (!instruction) throw new ApiError("invalid_request", "Tell Claude what to do.");
   if (instruction.length > MAX_INSTRUCTION) throw new ApiError("invalid_request", `Keep it under ${MAX_INSTRUCTION} characters.`);
   if (!UUID.test(requestKey)) throw new ApiError("invalid_request", "requestKey must be a UUID");
+  if (body.mode !== undefined && body.mode !== "change" && body.mode !== "ask") throw new ApiError("invalid_request", "mode must be change or ask");
+  const mode: RunMode = body.mode ?? "change";
+  if (body.follows !== undefined && typeof body.follows !== "string") throw new ApiError("invalid_request", "follows must be a run id");
 
   const repeat = await deps.store.byRequestKey(userId, requestKey);
   if (repeat) return viewOf(repeat);
@@ -107,24 +136,84 @@ export async function startRun(
     throw new ApiError("setup_incomplete", missing.join(" "));
   }
 
+  const earlier = body.follows === undefined ? null : await owned(deps, userId, body.follows);
+  if (earlier && earlier.prId !== prId) throw noRun();
+  const base = earlier && (await unpushed(deps, userId, earlier));
+  const start = base ? await startFrom(github, base, pull.head) : undefined;
+  if (setup.outdated && (mode === "ask" || start)) {
+    throw new ApiError("setup_incomplete", "Questions and follow-ups need the newer Claude workflow. On the pull request, tap \"A better Claude workflow is available\", merge it, then try again.");
+  }
+
   // Claude can't open the original project's logs, so the errors go along with the task.
   if (body.includeFailures === true) instruction += await failuresOf(github, row, pull.headSha);
 
-  const run = { id: deps.newId(), prId, requestKey, instruction, createdAt: new Date(deps.now()).toISOString() };
-  const outcome = await deps.store.create(userId, run);
-  if (outcome === "active") throw new ApiError("run_active", "Claude already has a run on this PR.");
+  const run: NewRun = {
+    id: deps.newId(), prId, requestKey, instruction, mode,
+    follows: base?.id ?? earlier?.id ?? null,
+    createdAt: new Date(deps.now()).toISOString(),
+  };
+  // A follow-up takes the place of the change it builds on, which comes back if this doesn't work out.
+  const replaced = mode === "change" && base ? base : null;
+  if (replaced && !(await deps.store.move(userId, replaced.id, "staged", "replaced"))) {
+    throw new ApiError("run_active", "That change was already pushed, discarded or followed up. Refresh, then try again.");
+  }
+  const giveBack = async () => void (replaced && (await deps.store.move(userId, replaced.id, "replaced", "staged")));
+  let outcome;
+  try {
+    outcome = await deps.store.create(userId, run);
+  } catch (error) {
+    await giveBack();
+    throw error;
+  }
+  if (outcome !== "created") await giveBack();
+  if (outcome === "active") throw new ApiError("run_active", mode === "ask" ? "Claude is still answering your last question." : "Claude already has a run on this PR.");
   if (outcome === "duplicate") return viewOf((await deps.store.byRequestKey(userId, requestKey))!);
 
   let handle: RunHandle;
   try {
-    handle = await new ClaudeWorkflowAdapter(github, () => run.id).dispatch({ pr: row, head: pull.head, instruction });
+    handle = await new ClaudeWorkflowAdapter(github, () => run.id).dispatch({
+      pr: row, head: pull.head, mode, start,
+      instruction: earlier ? instruction + contextOf(earlier) : instruction,
+    });
   } catch (error) {
     const message = startFailure(error, `${pull.head.owner}/${pull.head.repo}`);
     await deps.store.update(userId, run.id, { state: "failed", reason: message.message });
+    await giveBack();
     throw message;
   }
   await deps.store.update(userId, run.id, { handle });
   return viewOf((await deps.store.get(userId, run.id))!);
+}
+
+/** The finished change a follow-up continues, if any. A question about one leads back to it. */
+async function unpushed(deps: RunDeps, userId: string, run: RunRow): Promise<RunRow | null> {
+  let at: RunRow | null = run;
+  for (let i = 0; at?.mode === "ask" && at.follows && i < 10; i++) at = await deps.store.get(userId, at.follows);
+  return at?.mode === "change" && at.state === "staged" && at.handle ? at : null;
+}
+
+/** Refuses when either branch moved: the result could then undo someone's commits, and could never be pushed. */
+async function startFrom(github: RunGitHub, base: RunRow, head: HeadRef): Promise<NonNullable<AgentTask["start"]>> {
+  const { head: was, beforeSha, stagingBranch } = base.handle!;
+  const same = was.owner === head.owner && was.repo === head.repo && was.branch === head.branch;
+  if (!same || (await github.getBranchSha(head)) !== beforeSha) {
+    throw new ApiError("branch_moved", "The PR branch changed since Claude's last change. Discard that change, then ask again.");
+  }
+  const sha = stagingBranch ? await github.getBranchSha({ ...head, branch: stagingBranch }) : null;
+  if (!stagingBranch || !sha || sha !== base.stagedSha) {
+    throw new ApiError("staged_changed", "Claude's last change moved or is gone. Open it again before you follow up.");
+  }
+  return { branch: stagingBranch, sha };
+}
+
+const MAX_CONTEXT = 4_000;
+
+/** What came before, so the user doesn't have to repeat it. */
+function contextOf({ instruction, mode, note, reason }: RunRow): string {
+  const said = note ?? reason;
+  return `\n\nThis continues an earlier ${mode === "ask" ? "question" : "request"}. Do what is written above; the rest is background.\n\nEarlier the user wrote:\n${
+    instruction.slice(0, MAX_CONTEXT)
+  }${said ? `\n\nClaude's result then:\n${said.slice(0, MAX_CONTEXT)}` : ""}`;
 }
 
 const MAX_FAILURES = 9_000;
@@ -167,6 +256,10 @@ async function owned(deps: RunDeps, userId: string, id: string): Promise<RunRow>
 
 async function save(deps: RunDeps, userId: string, run: RunRow, patch: RunPatch): Promise<RunRow> {
   await deps.store.update(userId, run.id, patch);
+  // The change this one was building on is the current one again.
+  if ((patch.state === "failed" || patch.state === "discarded") && run.follows && buildsOn(run)) {
+    await deps.store.move(userId, run.follows, "replaced", "staged");
+  }
   return { ...run, ...patch };
 }
 
@@ -181,7 +274,7 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
   const github = await deps.github();
   if (run.stagedSha && (await isPushed(github, run.handle, run.stagedSha))) {
     const confirmed = await save(deps, userId, run, { state: "confirmed" });
-    await cleanUp(deps, run, run.stagedSha);
+    await cleanUpAll(deps, userId, run, run.stagedSha);
     return viewOf(confirmed);
   }
   const status = await new ClaudeWorkflowAdapter(github, () => run.id).status(run.handle);
@@ -192,8 +285,10 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
       logUrl: status.url ?? run.logUrl,
       stagedSha: status.state === "staged" ? status.commitSha : null,
       reason: status.state === "failed" ? explain(status.reason) : null,
+      note: "note" in status && status.note ? status.note : null,
     });
-  return { ...viewOf(saved), ...(status.state === "staged" ? {} : { stages: stagesOf(steps) }) };
+  const stages = stagesOf(steps).map((s) => (run.mode === "ask" && s.label === "Making the change" ? { ...s, label: "Reading the code" } : s));
+  return { ...viewOf(saved), ...(status.state === "staged" || status.state === "answered" ? {} : { stages }) };
 }
 
 /**
@@ -217,6 +312,16 @@ async function cleanUp(deps: RunDeps, { id, handle }: RunRow, stagedSha: string)
     await (await deps.github()).deleteBranch({ ...handle.head, branch }, stagedSha);
   } catch (error) {
     console.error("could not delete a staging branch:", error instanceof Error ? error.message : error);
+  }
+}
+
+/** Also deletes the staging branches of the earlier changes a pushed one was built on. */
+async function cleanUpAll(deps: RunDeps, userId: string, run: RunRow, stagedSha: string): Promise<void> {
+  await cleanUp(deps, run, stagedSha);
+  let at: RunRow | null = run;
+  for (let i = 0; at?.follows && buildsOn(at) && i < 20; i++) {
+    at = await deps.store.get(userId, at.follows);
+    if (at?.state === "replaced" && at.stagedSha) await cleanUp(deps, at, at.stagedSha);
   }
 }
 
@@ -317,7 +422,7 @@ export async function confirmRun(deps: RunDeps, userId: string, id: string, body
     throw new ApiError("invalid_request", message || "could not push");
   }
   const confirmed = await save(deps, userId, run, { state: "confirmed", stagedSha: reviewed });
-  await cleanUp(deps, run, reviewed);
+  await cleanUpAll(deps, userId, run, reviewed);
   return viewOf(confirmed);
 }
 

@@ -121,6 +121,8 @@ export interface PrDetail extends PrSummary {
   behindBy: number;
   reviewers: Reviewer[];
   latestRun?: RunView;
+  /** The last question about this PR, with Claude's answer once there is one. */
+  latestQuestion?: RunView;
   head: { owner: string; repo: string; branch: string };
   threads: Omit<PullComment, "reviewState">[];
   checks: Check[];
@@ -401,15 +403,16 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
   const github = await deps.github();
   const pull = await livePull(deps, user, github, row);
   const read = readAll(github, row, pull, user.login);
-  const [{ facts, comments, checks, reviews }, setup, run, behindBy, conversations, oneCommit] = await Promise.all([
+  const [{ facts, comments, checks, reviews }, setup, run, behindBy, conversations, oneCommit, question] = await Promise.all([
     read,
     // Claude can't work on someone else's branch, so there is nothing to set up.
     row.role === "reviewer" ? { ready: false, checks: [] } : setupFor(github, pull.head),
-    deps.runs?.latestFor(user.id, row.id),
+    deps.runs?.latestFor(user.id, row.id, "change"),
     pull.head && pull.baseBranch ? github.behindBy(row, pull.baseBranch, pull.head) : null,
     conversationsFor(github, row),
     // Someone else's branch is not the user's to rewrite.
     row.role === "reviewer" ? undefined : offerForPull(github, row, pull, user.login, async () => (await read).checks),
+    deps.runs?.latestFor(user.id, row.id, "ask"),
   ]);
   const update = {
     title: pull.title,
@@ -428,6 +431,7 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     behindBy: behindBy ?? 0,
     reviewers: reviewersFor(row.role === "reviewer" ? (row.author ?? "") : user.login, reviews, pull.requestedReviewers ?? []),
     ...(run ? { latestRun: viewOf(run) } : {}),
+    ...(question ? { latestQuestion: viewOf(question) } : {}),
     head: pull.head ?? { owner: "", repo: "", branch: pull.branch },
     threads: markConversations(comments, conversations)
       // A review with no text of its own only groups inline comments.

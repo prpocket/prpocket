@@ -34,6 +34,7 @@ Agreed in [API.md](API.md), being built in parallel. Move a line to "Done" once 
 - A checkup of what the project expects, by rules rather than AI.
 - One commit per pull request, when the user chooses it.
 - Settings, with account deletion.
+- Claude's report, questions that change nothing, and follow-ups. The version 5 workflow has not run on GitHub yet.
 - Project documents, issue templates and automatic checks (CI). CI has not run on GitHub yet.
 
 ## Next

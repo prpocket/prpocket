@@ -60,6 +60,11 @@ const rows: Row[] = [
   ["author replied", theirs({ reviewers: [who("bo", "commented")], threads: [say("ann", "x")] }), null, "Read ann's reply", "tab"],
 ];
 
+test("a change with doubts in its report says so", () => {
+  const report = { summary: "", items: [{ status: "partly" as const, text: "x" }], tests: { result: "failed" as const }, unsure: [] };
+  assert.match(nextStep(pr(), run("staged", undefined, { report }), null, NOW)!.why, /^Claude says the tests failed and 1 thing is not fully done\. Nothing moves/);
+});
+
 for (const [name, detail, latestRun, title, action, checkup] of rows) {
   test(name, () => {
     const step = nextStep(detail, latestRun, checkup ?? null, NOW);

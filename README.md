@@ -24,14 +24,16 @@ It is free forever, with no paid tier, and open source under the MIT licence.
 - Follow the run live, read the diff, then push it to the pull request or discard it.
 - Update a branch that is behind the original project.
 - A guided setup for your fork.
-
-**Landing now**
-
 - A "To review" tab for other people's pull requests, with approve, request changes and comment.
 - Review conversations that show what is already resolved, and sending several to Claude at once.
 - A checkup of what the project expects from a pull request, done with plain rules and no AI.
 - Combining a pull request's commits into one, for projects that ask for that.
 - Settings, including deleting your account.
+
+**Landing now**
+
+- Claude's report on each change: what is done, what isn't, and whether the tests passed.
+- Asking Claude a question without changing code, and replying to it to improve a change.
 
 **Planned, not started:** push notifications, turning an issue into a pull request, comparing two AI agents on one task, and app store builds. See [the plan](docs/PLAN.md).
 

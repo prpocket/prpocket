@@ -90,7 +90,7 @@ function forAuthor(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | n
   const asker = pr.badges.includes("needs_reply") ? whoAsked(pr) : undefined;
 
   if (run?.state === "staged") {
-    return { title: "Read Claude's change", why: "It is finished but not on the pull request yet. Nothing moves until you push it.", tone: "act", action: { kind: "run", label: "Read the change", runId: run.id } };
+    return { title: "Read Claude's change", why: `${doubts(run) ?? "It is finished but not on the pull request yet."} Nothing moves until you push it.`, tone: "act", action: { kind: "run", label: "Read the change", runId: run.id } };
   }
   if (run && (run.state === "queued" || run.state === "running" || run.state === "unknown")) {
     return { title: "Wait for Claude", why: "Claude has a run on this branch. A push now would make its change impossible to use.", tone: "wait", action: { kind: "run", label: "See progress", runId: run.id } };
@@ -189,6 +189,18 @@ function forAuthor(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | n
     return { title: "Ready to merge", why: `${by.length > 0 ? `${listed(by)} approved it` : "It is approved"} and ${checks}. A maintainer merges it, so there is nothing for you to do.`, tone: "good" };
   }
   return waitForReview(pr, requested, behind, now);
+}
+
+/** What Claude's own report says isn't finished. */
+function doubts({ report }: RunView): string | null {
+  if (!report) return null;
+  const left = report.items.filter((i) => i.status !== "done").length;
+  const found = [
+    report.tests?.result === "failed" && "the tests failed",
+    left > 0 && `${plural(left, "thing is", "things are")} not fully done`,
+    report.unsure.length > 0 && "there is something to check",
+  ].filter((x) => typeof x === "string");
+  return found.length > 0 ? `Claude says ${listed(found)}.` : null;
 }
 
 function afterFailure(pr: PrDetail, run: RunView): NextStep {

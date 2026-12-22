@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 
 import { DockBar } from "./DockBar";
-import { isActive, RUN_LABEL } from "./logic";
+import { isActive, runLabel } from "./logic";
 import type { PrDetail, RunView } from "./types";
 import { useElapsed } from "./useRun";
 
@@ -18,13 +18,13 @@ export function ClaudeBar({ pr, run, onAsk }: { pr: PrDetail; run: RunView | nul
         icon="check-circle-fill"
         solid={staged}
         working={!staged}
-        label={RUN_LABEL[run.state]}
+        label={runLabel(run)}
         hint={staged ? "Read it, then push it to the PR" : `${elapsed} · ${stage ?? "you can leave this page"}`}
         onPress={() => router.push({ pathname: "/run/[id]", params: { id: run.id, branch: pr.head.branch } })}
       />
     );
   }
-  if (pr.setup.ready) return <DockBar icon="sparkle-fill" label="Ask Claude" hint="Describe a change to this PR" onPress={onAsk} />;
+  if (pr.setup.ready) return <DockBar icon="sparkle-fill" label="Ask Claude" hint="Change something, or just ask" onPress={onAsk} />;
   return (
     <DockBar
       icon="tools"

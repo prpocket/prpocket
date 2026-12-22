@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { WORKFLOW_VERSION } from "../../../packages/agents/src/workflow.ts";
 import { GitHubError } from "../../../packages/github/src/index.ts";
 import { ACTIVE, confirmRun, discardRun, getDiff, getRun, startRun, type RunDeps, type RunRow, type RunStore } from "./runs.ts";
 
@@ -13,13 +14,18 @@ function setup() {
   const store: RunStore = {
     async create(user, run) {
       if (rows.some((r) => r.user === user && r.requestKey === run.requestKey)) return "duplicate";
-      if (rows.some((r) => r.user === user && r.prId === run.prId && ACTIVE.includes(r.state))) return "active";
-      rows.push({ ...run, user, handle: null, state: "queued", stagedSha: null, reason: null, logUrl: null });
+      if (rows.some((r) => r.user === user && r.prId === run.prId && r.mode === run.mode && ACTIVE.includes(r.state))) return "active";
+      rows.push({ ...run, user, handle: null, state: "queued", stagedSha: null, reason: null, note: null, logUrl: null });
       return "created";
     },
     byRequestKey: async (user, key) => rows.find((r) => r.user === user && r.requestKey === key) ?? null,
     get: async (user, id) => rows.find((r) => r.user === user && r.id === id) ?? null,
     update: async (user, id, patch) => void Object.assign(rows.find((r) => r.user === user && r.id === id)!, patch),
+    async move(user, id, from, to) {
+      const row = rows.find((r) => r.user === user && r.id === id && r.state === from);
+      if (row) row.state = to;
+      return row !== undefined;
+    },
     latestFor: async () => null,
     activeFor: async () => [],
   };
@@ -27,6 +33,9 @@ function setup() {
   const world = {
     branches,
     started: 0,
+    inputs: {} as Record<string, string>,
+    workflow: WORKFLOW,
+    id: ID,
     run: null as null | { status: string; conclusion: string | null; url: string },
     secrets: ["CLAUDE_CODE_OAUTH_TOKEN"],
     startError: null as null | Error,
@@ -62,12 +71,13 @@ function setup() {
       if (world.deleteError) throw world.deleteError;
       if (branches[branch] === sha) delete branches[branch];
     },
-    getFile: async () => WORKFLOW,
+    getFile: async () => world.workflow,
     getWorkflowState: async () => "active",
     listSecretNames: async () => world.secrets,
     getDefaultBranch: async () => "main",
     getBranchSha: async ({ branch }: { branch: string }) => branches[branch] ?? null,
-    startWorkflow: async () => {
+    startWorkflow: async ({ inputs }: { inputs: Record<string, string> }) => {
+      world.inputs = inputs;
       if (world.startError) throw world.startError;
       world.started++;
     },
@@ -93,7 +103,7 @@ function setup() {
     pr: async (user) => (user === "u" ? { owner: "up", repo: "r", number: 1 } : null),
     github: async () => github as never,
     now: () => now,
-    newId: () => ID,
+    newId: () => world.id,
   };
   const stage = () => {
     world.run = { status: "completed", conclusion: "success", url: "https://github.com/me/r/actions/runs/1" };
@@ -271,4 +281,104 @@ test("sends the failing checks' errors when asked, and starts without them if Gi
   assert.equal((await startRun(one.deps, "u", PR, { ...body, includeFailures: true })).instruction, 'fix it\n\nOutput of the failing check "e2e":\nbutton not found');
   const two = setup();
   assert.equal((await startRun(two.deps, "u", PR, { ...body, includeFailures: true })).instruction, "fix it");
+});
+
+const SECOND = "55555555-5555-4555-8555-555555555555";
+const next = { instruction: "shorter please", requestKey: "66666666-6666-4666-8666-666666666666", follows: ID };
+/** A finished change with a report, in a fork whose workflow is current, and ids ready for a second run. */
+async function reported() {
+  const all = setup();
+  all.world.workflow = `# ${WORKFLOW_VERSION}\n${WORKFLOW}`;
+  all.world.note = "SUMMARY: Fixed it.\nTESTS: passed";
+  await startRun(all.deps, "u", PR, body);
+  all.stage();
+  const first = await getRun(all.deps, "u", ID);
+  all.world.id = SECOND;
+  all.world.run = null;
+  return { ...all, first, state: () => all.rows.map((r) => r.state) };
+}
+const finish = (world: ReturnType<typeof setup>["world"], conclusion = "success") =>
+  (world.run = { status: "completed", conclusion, url: "https://github.com/me/r/actions/runs/2" });
+
+test("a finished change comes with Claude's report", async () => {
+  const { first } = await reported();
+  assert.deepEqual(first.report, { summary: "Fixed it.", items: [], tests: { result: "passed" }, unsure: [] });
+  assert.equal(first.replaces, undefined);
+});
+
+test("a follow-up builds on the staged change and takes its place once pushed", async () => {
+  const { deps, world, state } = await reported();
+  const run = await startRun(deps, "u", PR, next);
+  assert.deepEqual([run.replaces, run.instruction, state()], [ID, "shorter please", ["replaced", "queued"]]);
+  assert.equal(world.inputs.start, STAGING);
+  assert.match(world.inputs.instruction, /^shorter please\n\n[\s\S]*fix it[\s\S]*Fixed it\./);
+  world.branches[`prpocket/fix-${SECOND}`] = "c3";
+  finish(world);
+  assert.equal((await getRun(deps, "u", SECOND)).state, "staged");
+  assert.equal(world.branches[STAGING], "b2", "kept until the follow-up is pushed");
+  await confirmRun(deps, "u", SECOND, { stagedSha: "c3" });
+  assert.equal(world.branches.fix, "own:a1:c3");
+  assert.deepEqual(Object.keys(world.branches), ["fix"]);
+});
+
+test("the earlier change comes back when its follow-up fails, is discarded or never starts", async () => {
+  const failed = await reported();
+  await startRun(failed.deps, "u", PR, next);
+  finish(failed.world, "failure");
+  assert.equal((await getRun(failed.deps, "u", SECOND)).state, "failed");
+  assert.deepEqual(failed.state(), ["staged", "failed"]);
+
+  const given = await reported();
+  await startRun(given.deps, "u", PR, next);
+  await discardRun(given.deps, "u", SECOND);
+  assert.deepEqual(given.state(), ["staged", "discarded"]);
+  assert.equal(given.world.branches[STAGING], "b2");
+
+  const refused = await reported();
+  refused.world.startError = new GitHubError("no", 500);
+  await assert.rejects(startRun(refused.deps, "u", PR, next), { code: "github_error" });
+  assert.deepEqual(refused.state(), ["staged", "failed"]);
+});
+
+test("a follow-up is refused when a branch moved, and leaves the change alone", async () => {
+  const { deps, world, state } = await reported();
+  world.branches.fix = "zz";
+  await assert.rejects(startRun(deps, "u", PR, next), { code: "branch_moved" });
+  world.branches.fix = "a1";
+  world.branches[STAGING] = "zz";
+  await assert.rejects(startRun(deps, "u", PR, next), { code: "staged_changed" });
+  assert.deepEqual(state(), ["staged"]);
+});
+
+test("a question runs next to a staged change, is answered, and leads back to it", async () => {
+  const { deps, world, state } = await reported();
+  const ask = await startRun(deps, "u", PR, { ...next, mode: "ask" });
+  assert.deepEqual([ask.mode, ask.replaces, world.inputs.mode, world.inputs.start], ["ask", undefined, "ask", STAGING]);
+  assert.deepEqual(state(), ["staged", "queued"]);
+  world.note = "Because of a.js.";
+  finish(world);
+  const answered = await getRun(deps, "u", SECOND);
+  assert.deepEqual([answered.state, answered.answer, answered.report], ["answered", "Because of a.js.", undefined]);
+
+  world.id = "77777777-7777-4777-8777-777777777777";
+  const doIt = await startRun(deps, "u", PR, { instruction: "Do it", requestKey: world.id, follows: SECOND });
+  assert.deepEqual([doIt.replaces, world.inputs.start, state()], [ID, STAGING, ["replaced", "answered", "queued"]]);
+  assert.match(world.inputs.instruction, /Because of a\.js/);
+});
+
+test("an older workflow still makes changes, but is not sent questions or follow-ups", async () => {
+  const { deps, world, state } = await reported();
+  world.workflow = WORKFLOW;
+  await assert.rejects(startRun(deps, "u", PR, next), { code: "setup_incomplete" });
+  await assert.rejects(startRun(deps, "u", PR, { ...body, requestKey: next.requestKey, mode: "ask" }), { code: "setup_incomplete" });
+  assert.deepEqual(state(), ["staged"]);
+  const plain = setup();
+  await startRun(plain.deps, "u", PR, body);
+  assert.deepEqual(Object.keys(plain.world.inputs), ["branch", "instruction", "request_id"]);
+});
+
+test("a follow-up can't reach another user's run", async () => {
+  const { deps } = await reported();
+  await assert.rejects(startRun(deps, "u", PR, { ...next, follows: SECOND }), { code: "not_found" });
+  await assert.rejects(startRun(deps, "u", PR, { ...next, mode: "other" }), { code: "invalid_request" });
 });

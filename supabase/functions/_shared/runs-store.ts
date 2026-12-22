@@ -17,6 +17,9 @@ const toRun = (r: Record<string, any>): RunRow => ({
   state: r.state,
   stagedSha: r.staged_sha,
   reason: r.reason,
+  note: r.note,
+  mode: r.mode,
+  follows: r.follows,
   logUrl: r.log_url,
   createdAt: r.created_at,
 });
@@ -29,6 +32,7 @@ export function runStore(db: ReturnType<typeof admin>): RunStore {
       const { error } = await rows().insert({
         id: run.id, user_id: userId, pr_id: run.prId, request_key: run.requestKey,
         instruction: run.instruction, state: "queued", created_at: run.createdAt,
+        mode: run.mode, follows: run.follows,
       });
       if (!error) return "created";
       if (error.code !== "23505") throw new Error(`database: ${error.message}`);
@@ -44,20 +48,27 @@ export function runStore(db: ReturnType<typeof admin>): RunStore {
       // Fields left undefined are not sent, so they keep their value.
       must(
         await rows()
-          .update({ handle: p.handle, state: p.state, staged_sha: p.stagedSha, reason: p.reason, log_url: p.logUrl })
+          .update({ handle: p.handle, state: p.state, staged_sha: p.stagedSha, reason: p.reason, note: p.note, log_url: p.logUrl })
           .eq("user_id", userId)
           .eq("id", id)
           // A finished run never changes, so a late status check can't revive it.
           .in("state", [...ACTIVE]),
       );
     },
-    async latestFor(userId, prId) {
-      const query = rows().select().eq("user_id", userId).eq("pr_id", prId).order("created_at", { ascending: false });
-      return one(must(await query.limit(1).maybeSingle()));
+    async move(userId, id, from, to) {
+      const { data, error } = await rows().update({ state: to }).eq("user_id", userId).eq("id", id).eq("state", from).select("id");
+      // Another change is active on this PR by now.
+      if (error?.code === "23505") return false;
+      return (must({ data, error }) ?? []).length > 0;
+    },
+    async latestFor(userId, prId, mode) {
+      const query = () => rows().select().eq("user_id", userId).eq("pr_id", prId).eq("mode", mode).order("created_at", { ascending: false }).limit(1);
+      // An earlier change comes back when its follow-up is given up, so the newest run isn't always the current one.
+      return one(must(await query().in("state", [...ACTIVE]).maybeSingle())) ?? one(must(await query().maybeSingle()));
     },
     async activeFor(userId, prIds) {
       if (!prIds.length) return [];
-      const data = must(await rows().select().eq("user_id", userId).in("pr_id", prIds).in("state", [...ACTIVE]));
+      const data = must(await rows().select().eq("user_id", userId).in("pr_id", prIds).eq("mode", "change").in("state", [...ACTIVE]));
       return (data ?? []).map(toRun);
     },
   };

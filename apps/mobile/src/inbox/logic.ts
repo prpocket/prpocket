@@ -23,7 +23,15 @@ export const RUN_LABEL: Record<RunView["state"], string> = {
   failed: "No change made",
   unknown: "Status unknown",
   discarded: "Discarded",
+  answered: "Claude answered",
+  replaced: "Continued in a follow-up",
 };
+
+export const runLabel = ({ state, mode }: RunView): string =>
+  mode !== "ask" ? (RUN_LABEL[state] ?? state)
+  : state === "running" ? "Claude is reading the code"
+  : state === "failed" ? "No answer"
+  : (RUN_LABEL[state] ?? state);
 
 /** Badges this version of the app knows. A newer backend may send more. */
 export const knownBadges = (badges: readonly Badge[]): Badge[] => badges.filter((b) => ORDER.includes(b));

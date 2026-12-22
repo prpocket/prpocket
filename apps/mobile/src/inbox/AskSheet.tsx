@@ -5,10 +5,11 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { useTheme } from "../theme";
 import { Icon, SectionTitle, text, TextButton } from "../ui";
 import { type Attachment, attachChecks, buildInstruction, CONFLICT, plainText, timeAgo } from "./logic";
+import { ModeChoice } from "./ModeChoice";
 import { attachConversation, type Conversation, overLimit } from "./review";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
-import type { PrDetail, RunView } from "./types";
+import type { PrDetail, RunMode, RunView } from "./types";
 
 interface Props {
   pr: PrDetail;
@@ -30,12 +31,13 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
+  const [mode, setMode] = useState<RunMode>("change");
   // Kept for the same text, so a retry after a lost answer can't start Claude twice.
   const request = useRef({ text: "", key: "" });
 
   const instruction = buildInstruction(words, attached);
   const over = overLimit(words, attached);
-  const canSend = instruction !== "" && over === 0 && !busy;
+  const canSend = (mode === "ask" ? words.trim() !== "" : instruction !== "") && over === 0 && !busy;
   const has = (id: string) => attached.some((a) => a.id === id);
   const toggle = (a: Attachment) => onAttached(has(a.id) ? attached.filter((x) => x.id !== a.id) : [...attached, a]);
 
@@ -49,11 +51,12 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
     .slice(0, RECENT);
 
   const send = async () => {
-    if (request.current.text !== instruction) request.current = { text: instruction, key: Crypto.randomUUID() };
+    const same = `${mode} ${instruction}`;
+    if (request.current.text !== same) request.current = { text: same, key: Crypto.randomUUID() };
     setBusy(true);
     setError(null);
     try {
-      onStarted(await prSource.startRun(pr.id, instruction, request.current.key, has("checks")));
+      onStarted(await prSource.startRun(pr.id, instruction, request.current.key, { mode, includeFailures: has("checks") }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
       setBusy(false);
@@ -83,13 +86,14 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
           {error}
         </Text>
       )}
+      <ModeChoice mode={mode} onMode={setMode} />
       <View style={[styles.box, { backgroundColor: theme.card, borderColor: theme.accent }]}>
         <TextInput
-          accessibilityLabel="What should Claude do?"
+          accessibilityLabel={mode === "ask" ? "What do you want to know?" : "What should Claude do?"}
           autoFocus
           multiline
           scrollEnabled={false}
-          placeholder="What should Claude change?"
+          placeholder={mode === "ask" ? "What do you want to know?" : "What should Claude change?"}
           placeholderTextColor={theme.muted}
           value={words}
           onChangeText={onWords}
@@ -122,7 +126,9 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
       <View style={styles.hint}>
         <Icon name="shield-check" color={theme.muted} />
         <Text style={[text.small, styles.grow, { color: theme.muted }]}>
-          Runs in {pr.head.owner}/{pr.head.repo}. You review the change before it reaches the PR.
+          {mode === "ask"
+            ? `Claude only reads and changes nothing. Anyone who can see ${pr.head.owner}/${pr.head.repo} can read the answer in the run's log.`
+            : `Runs in ${pr.head.owner}/${pr.head.repo}. You review the change before it reaches the PR.`}
         </Text>
       </View>
 
