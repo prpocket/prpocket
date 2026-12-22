@@ -69,6 +69,7 @@ interface PrDetail extends PrSummary {
   reviewers: { login: string; isBot: boolean; state: "requested" | "approved" | "changes_requested" | "commented" | "dismissed" }[];
   latestRun?: RunView;        // the active change, or else the newest
   latestQuestion?: RunView;   // the same for questions
+  home?: { owner: string; repo: string } | null; // only for "reviewer": where Claude reads this PR. null when the user has no fork
 }
 
 interface OneCommit {
@@ -91,6 +92,7 @@ interface RunView {
     unsure: string[];
   };
   answer?: string;            // Markdown, once a question is answered
+  readSha?: string;           // only for someone else's PR: the commit Claude read
   replaces?: string;          // the earlier change this one builds on
   stagedSha?: string;         // only when staged or confirmed
   reason?: string;            // only when failed
@@ -108,10 +110,12 @@ interface RunView {
 - A follow-up to a change that isn't pushed yet starts from that change's staging branch and takes its place (`replaced`). If the follow-up fails or is discarded, the earlier change is `staged` again. Its branch is deleted once the follow-up is pushed.
 - It is refused with `branch_moved` when the PR branch changed since that change, because the result could undo someone's commits.
 - A follow-up to anything else starts from the PR branch, with the earlier request and result as background.
-- Both need version 5 of the workflow, except follow-ups that start from the PR branch. An older copy gets `setup_incomplete`.
+- Both need the current version of the workflow, except follow-ups that start from the PR branch. An older copy gets `setup_incomplete`.
 - Claude's report and answer come from the run's log, which anyone can read on a public fork. The backend stores them with the run.
 
-`role=reviewer` lists open PRs by other people where the user's review was requested, that the user already reviewed, or that are in the user's own repositories. The default is `author`. Claude runs, setup and updating the branch are refused on them (`invalid_request`), because the branch belongs to someone else; their `setup` is `{ ready: false, checks: [] }`.
+`role=reviewer` lists open PRs by other people where the user's review was requested, that the user already reviewed, or that are in the user's own repositories. The default is `author`. Changes by Claude and updating or combining the branch are refused on them (`invalid_request`), because the branch belongs to someone else.
+
+Questions are allowed on them (`mode: "ask"`). Claude runs in `home`: the project itself when the user's own account owns it, or else the user's fork. `setup` describes `home`, and `POST /prs/:id/setup` opens the setup PR there. A question about someone else's PR uses the workflow's `read` job, which can write nowhere. The answer is about `readSha`, so compare it with `headSha` to see if the PR has moved on.
 
 `review_requested`: the user was asked and has not reviewed since. `new_commits`: the PR has commits newer than the user's last review.
 

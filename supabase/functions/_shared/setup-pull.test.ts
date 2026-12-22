@@ -16,6 +16,8 @@ function world(over: Record<string, unknown> = {}) {
     createBranch: log("branch"),
     putFile: log("file"),
     findOwnPull: async () => null,
+    getLogin: async () => "me",
+    findFork: async () => ({ owner: "me", repo: "my-copy" }),
     openOwnPull: log("pull", "https://github.com/me/r/pull/1"),
     ...over,
   };
@@ -44,4 +46,11 @@ test("says which permission is missing, and hides other users' PRs", async () =>
   await assert.rejects(openSetupPull(world({ createBranch: no }).deps, "u", PR), /Install the PRPocket GitHub App on me\/r/);
   await assert.rejects(openSetupPull(world({ putFile: no }).deps, "u", PR), /Accept its new permissions/);
   await assert.rejects(openSetupPull(world().deps, "v", PR), { code: "not_found" });
+});
+
+test("for someone else's PR it is opened in the user's own fork, never in the author's", async () => {
+  const seen: string[] = [];
+  const { deps } = world({ openOwnPull: async (head: { owner: string; repo: string }) => (seen.push(`${head.owner}/${head.repo}`), "https://github.com/me/my-copy/pull/1") });
+  await openSetupPull({ ...deps, pr: async () => ({ owner: "up", repo: "r", number: 1, role: "reviewer" as const }) }, "u", PR);
+  assert.deepEqual(seen, ["me/my-copy"]);
 });

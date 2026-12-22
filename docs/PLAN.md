@@ -34,14 +34,15 @@ Agreed in [API.md](API.md), being built in parallel. Move a line to "Done" once 
 - A checkup of what the project expects, by rules rather than AI.
 - One commit per pull request, when the user chooses it.
 - Settings, with account deletion.
-- Claude's report, questions that change nothing, and follow-ups. The version 5 workflow has not run on GitHub yet.
+- Claude's report, questions that change nothing, and follow-ups. The current workflow (version 6) has not run on GitHub yet.
+- For maintainers: Claude explains someone else's pull request before you review it, reading only. It has not run on GitHub yet.
 - Project documents, issue templates and automatic checks (CI).
 
 ## Next
 
 1. **Notifications for real changes.** The first one arrived on an iPhone in Expo Go on 23 December 2026. One for a finished run or a changed pull request has not been seen yet. Expo Go on Android can't show them.
 2. **Issues to pull requests.** Pick an issue, and Claude prepares a branch in your fork. You confirm before a pull request is opened.
-   **For maintainers**, next to it: Claude explains a pull request and points out risks before you review it, saved replies, labels, and a view of everything open in your own projects. Claude may only read there: the branch belongs to someone else.
+   **For maintainers**, next to it: a view of everything open in your own projects, saved replies, and labels.
 3. **Comparing agents.** A second agent behind the `AgentAdapter` interface, the same task given to both, and the two changes side by side.
 4. **Store builds.** Test builds first (TestFlight and Google Play testing), then the stores. Needs a [privacy page](PRIVACY.md) at a public address, a contact address, a demo account for reviewers, screenshots, and testing on a real Android phone.
 

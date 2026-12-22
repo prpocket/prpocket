@@ -164,6 +164,15 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     return str(data, "default_branch");
   }
 
+  /** The user's fork of a repository, or null. A fork that was renamed is not found. */
+  async findFork({ owner, repo }: { owner: string; repo: string }, login: string): Promise<{ owner: string; repo: string } | null> {
+    const data = await this.orNull(repoPath(login, repo), [403, 404]);
+    if (data === null) return null;
+    const { parent } = data as { parent?: { full_name?: unknown } | null };
+    const same = typeof parent?.full_name === "string" && parent.full_name.toLowerCase() === `${owner}/${repo}`.toLowerCase();
+    return same ? { owner: str(obj(data, "owner"), "login"), repo: str(data, "name") } : null;
+  }
+
   async getBranchSha(head: HeadRef): Promise<string | null> {
     const path = `${repoPath(head.owner, head.repo)}/git/ref/heads/${refPath(head.branch)}`;
     try {
@@ -396,7 +405,9 @@ export class GitHubRest implements GitHubClient, ForkInspector {
 
   async getRunSteps(owner: string, repo: string, runId: number): Promise<JobStep[]> {
     const data = await this.orNull(`${repoPath(owner, repo)}/actions/runs/${runId}/jobs`, [403, 404]);
-    const [job] = data === null ? [] : list(data, "jobs");
+    const jobs = data === null ? [] : list(data, "jobs");
+    // A workflow with several jobs skips those that weren't asked for.
+    const job = jobs.find((j) => (j as { conclusion?: unknown }).conclusion !== "skipped") ?? jobs[0];
     const { steps } = (job ?? {}) as { steps?: unknown };
     const time = (value: unknown) => (typeof value === "string" ? value : null);
     return (Array.isArray(steps) ? steps : []).map((s) => ({

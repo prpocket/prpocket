@@ -36,6 +36,8 @@ export interface RunView {
   answer?: string;
   /** The earlier change this one builds on. It comes back if this one is given up. */
   replaces?: string;
+  /** The commit Claude read, when it was someone else's PR. Nothing can be changed there. */
+  readSha?: string;
   instruction: string;
   stagedSha?: string;
   reason?: string;
@@ -160,6 +162,8 @@ export interface PrDetail extends PrSummary {
   threads: PrThread[];
   checks: PrCheck[];
   setup: SetupReport;
+  /** Where Claude runs. Missing when the user has no fork of someone else's project, or from an older backend. */
+  home?: { owner: string; repo: string };
   /** Set when the PR has more than one commit and they can be combined. */
   oneCommit?: OneCommit;
 }

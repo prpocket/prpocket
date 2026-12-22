@@ -31,7 +31,10 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
-  const [mode, setMode] = useState<RunMode>("change");
+  // Someone else's branch can only be asked about.
+  const readOnly = pr.role === "reviewer";
+  const [mode, setMode] = useState<RunMode>(readOnly ? "ask" : "change");
+  const home = pr.home ?? pr.head;
   // Kept for the same text, so a retry after a lost answer can't start Claude twice.
   const request = useRef({ text: "", key: "" });
 
@@ -42,7 +45,7 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
   const toggle = (a: Attachment) => onAttached(has(a.id) ? attached.filter((x) => x.id !== a.id) : [...attached, a]);
 
   const checks = attachChecks(pr.checks);
-  const quick = [checks, pr.badges.includes("conflict") ? CONFLICT : null].filter((a) => a !== null);
+  const quick = readOnly ? [] : [checks, pr.badges.includes("conflict") ? CONFLICT : null].filter((a) => a !== null);
   const comments = conversations
     .flatMap((c) => {
       const attachment = attachConversation(c);
@@ -86,7 +89,7 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
           {error}
         </Text>
       )}
-      <ModeChoice mode={mode} onMode={setMode} />
+      {!readOnly && <ModeChoice mode={mode} onMode={setMode} />}
       <View style={[styles.box, { backgroundColor: theme.card, borderColor: theme.accent }]}>
         <TextInput
           accessibilityLabel={mode === "ask" ? "What do you want to know?" : "What should Claude do?"}
@@ -127,7 +130,7 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
         <Icon name="shield-check" color={theme.muted} />
         <Text style={[text.small, styles.grow, { color: theme.muted }]}>
           {mode === "ask"
-            ? `Claude only reads and changes nothing. Anyone who can see ${pr.head.owner}/${pr.head.repo} can read the answer in the run's log.`
+            ? `Claude only reads and changes nothing. Anyone who can see ${home.owner}/${home.repo} can read the answer in the run's log.`
             : `Runs in ${pr.head.owner}/${pr.head.repo}. You review the change before it reaches the PR.`}
         </Text>
       </View>

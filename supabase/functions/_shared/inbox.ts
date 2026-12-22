@@ -16,6 +16,7 @@ import {
 } from "./badges.ts";
 import { ApiError } from "./errors.ts";
 import { offerForPull, type OneCommit, type OneCommitReads } from "./one-commit.ts";
+import { type Home, readingHome } from "./home.ts";
 import { viewOf, type RunStore, type RunView } from "./runs.ts";
 
 export interface PrRow {
@@ -80,6 +81,7 @@ export type InboxGitHub = ForkInspector & OneCommitReads &
     | "findGuides"
     | "listFolder"
     | "compare"
+    | "findFork"
   >;
 
 export interface InboxDeps {
@@ -126,7 +128,10 @@ export interface PrDetail extends PrSummary {
   head: { owner: string; repo: string; branch: string };
   threads: Omit<PullComment, "reviewState">[];
   checks: Check[];
+  /** Whether Claude can run in `home`. */
   setup: SetupReport;
+  /** Where Claude runs. Missing when the user has no fork of someone else's project yet. */
+  home?: Home;
   oneCommit?: OneCommit;
 }
 
@@ -351,6 +356,19 @@ export async function listPrs(
   };
 }
 
+/** On someone else's PR Claude only reads, from the user's own copy of the project. */
+async function setupAt(github: InboxGitHub, row: PrRow, pull: PullDetail, login: string): Promise<{ setup: SetupReport; home: Home | null }> {
+  if (row.role !== "reviewer") return { setup: await setupFor(github, pull.head), home: pull.head && { owner: pull.head.owner, repo: pull.head.repo } };
+  let home: Home | null;
+  try {
+    home = await readingHome(github, row, login);
+  } catch (error) {
+    if (!(error instanceof GitHubError) || error.rateLimited || error.status === 401) throw error;
+    home = null;
+  }
+  return { home, setup: home ? await setupFor(github, { ...home, branch: "" }) : { ready: false, checks: [] } };
+}
+
 async function setupFor(github: InboxGitHub, head: PullDetail["head"]): Promise<SetupReport> {
   const unavailable = (status: "missing" | "unknown", message: string): SetupReport => ({
     ready: status !== "missing",
@@ -403,10 +421,9 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
   const github = await deps.github();
   const pull = await livePull(deps, user, github, row);
   const read = readAll(github, row, pull, user.login);
-  const [{ facts, comments, checks, reviews }, setup, run, behindBy, conversations, oneCommit, question] = await Promise.all([
+  const [{ facts, comments, checks, reviews }, { setup, home }, run, behindBy, conversations, oneCommit, question] = await Promise.all([
     read,
-    // Claude can't work on someone else's branch, so there is nothing to set up.
-    row.role === "reviewer" ? { ready: false, checks: [] } : setupFor(github, pull.head),
+    setupAt(github, row, pull, user.login),
     deps.runs?.latestFor(user.id, row.id, "change"),
     pull.head && pull.baseBranch ? github.behindBy(row, pull.baseBranch, pull.head) : null,
     conversationsFor(github, row),
@@ -441,6 +458,7 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
       .map(({ reviewState: _, ...c }) => ({ ...c, body: c.body.slice(0, MAX_BODY) })),
     checks,
     setup,
+    ...(home ? { home } : {}),
     ...(oneCommit ? { oneCommit } : {}),
   };
 }

@@ -39,6 +39,8 @@ export interface RunHandle {
   /** Commit the agent started from, when that was not `beforeSha`. */
   startSha?: string;
   mode?: RunMode;
+  /** Someone else's PR that was only read, as owner/repo#number. `beforeSha` is the commit read. */
+  pull?: string;
   url?: string;
 }
 
@@ -160,6 +162,22 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
       ...(mode === "ask" ? { mode } : { stagingBranch: stagingBranchFor(runId) }),
       ...(start ? { startSha: start.sha } : {}),
     };
+  }
+
+  /** Answers a question about someone else's PR. Runs in `home`, a repository of the user, and can write nowhere. */
+  async read({ pr, home, sha, instruction }: { pr: PrRef; home: { owner: string; repo: string }; sha: string; instruction: string }): Promise<RunHandle> {
+    const text = cleanInstruction(instruction);
+    const branch = await this.github.getDefaultBranch(home.owner, home.repo);
+    const runId = this.newId();
+    const pull = `${pr.owner}/${pr.repo}#${pr.number}`;
+    await this.github.startWorkflow({
+      ...home,
+      workflow: FIX_WORKFLOW,
+      ref: branch,
+      // `branch` is required, but only names the queue here.
+      inputs: { branch: pull, instruction: text, request_id: runId, mode: "ask", pull, commit: sha },
+    });
+    return { adapter: this.name, runId, head: { ...home, branch }, beforeSha: sha, mode: "ask", pull };
   }
 
   async status(run: RunHandle): Promise<RunStatus> {

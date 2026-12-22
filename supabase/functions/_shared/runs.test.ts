@@ -36,6 +36,8 @@ function setup() {
     inputs: {} as Record<string, string>,
     workflow: WORKFLOW,
     id: ID,
+    role: "author" as "author" | "reviewer",
+    fork: { owner: "me", repo: "r" } as null | { owner: string; repo: string },
     run: null as null | { status: string; conclusion: string | null; url: string },
     secrets: ["CLAUDE_CODE_OAUTH_TOKEN"],
     startError: null as null | Error,
@@ -53,6 +55,7 @@ function setup() {
   const github = {
     getPull: async () => ({ open: true, headSha: "a1", baseBranch: "dev", head: { owner: "me", repo: "r", branch: world.prBranch } }),
     getLogin: async () => "me",
+    findFork: async () => world.fork,
     listChecks: async () => [],
     branchCommits: async () => ({
       mergeBase: "d1",
@@ -101,6 +104,7 @@ function setup() {
   const deps: RunDeps = {
     store,
     pr: async (user) => (user === "u" ? { owner: "up", repo: "r", number: 1 } : null),
+    anyPr: async (user) => (user === "u" ? { owner: "up", repo: "r", number: 1, role: world.role } : null),
     github: async () => github as never,
     now: () => now,
     newId: () => world.id,
@@ -381,4 +385,27 @@ test("a follow-up can't reach another user's run", async () => {
   const { deps } = await reported();
   await assert.rejects(startRun(deps, "u", PR, { ...next, follows: SECOND }), { code: "not_found" });
   await assert.rejects(startRun(deps, "u", PR, { ...next, mode: "other" }), { code: "invalid_request" });
+});
+
+test("a question about someone else's PR runs in the user's own fork, for the commit shown", async () => {
+  const { deps, world } = setup();
+  world.workflow = `# ${WORKFLOW_VERSION}\n${WORKFLOW}`;
+  world.role = "reviewer";
+  deps.pr = async () => { throw new Error("work on the branch must not be offered"); };
+  const ask = { ...body, mode: "ask" };
+  const run = await startRun(deps, "u", PR, ask);
+  assert.deepEqual([run.mode, run.readSha], ["ask", "a1"]);
+  assert.deepEqual([world.inputs.pull, world.inputs.commit, world.inputs.mode], ["up/r#1", "a1", "ask"]);
+  world.note = "It renames a button.";
+  world.run = { status: "completed", conclusion: "success", url: "https://github.com/me/r/actions/runs/1" };
+  assert.equal((await getRun(deps, "u", ID)).answer, "It renames a button.");
+  await assert.rejects(startRun(deps, "u", PR, { ...next, mode: "change" }), /must not be offered/);
+});
+
+test("without a fork there is nowhere to read", async () => {
+  const { deps, world } = setup();
+  world.role = "reviewer";
+  world.fork = null;
+  await assert.rejects(startRun(deps, "u", PR, { ...body, mode: "ask" }), { code: "setup_incomplete", message: /Fork up\/r/ });
+  assert.equal(world.started, 0);
 });

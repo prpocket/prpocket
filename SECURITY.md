@@ -32,10 +32,13 @@ These values are public on purpose, so finding them is not a problem: the Supaba
 
 **The workflow in your fork.** It runs only when started by hand or from the app, refuses the default branch, has a read-only workflow token, and allows Claude a short list of commands. Claude pushes with the access you gave the Claude GitHub App; the command list only lets it push the staging branch.
 
+**Reading a stranger's pull request.** Explaining someone else's pull request uses a separate job. Its GitHub token can only read. It installs and runs nothing from the project. Claude gets tools to read and search files, but no commands, no editing and no web. Links become plain text files, and files that could configure or instruct Claude are removed first, though changes to them stay visible in the diff.
+
 ## What we can't rule out
 
 - **Hidden instructions.** Text you send to Claude, or files in the project, may try to mislead it. The command list and your review reduce the harm but don't remove the risk. Read the change before you push it, above all files under `.github/workflows/`.
-- **Code that runs in your fork.** The workflow installs the project's dependencies and runs its tests, on a machine that also holds your Claude token. Only run it on branches you trust.
+- **A misleading explanation.** A pull request can be written to make Claude overlook something. Treat an explanation as a guide to reading the change, never as the review itself.
+- **Code that runs in your fork.** When Claude changes code, the workflow installs the project's dependencies and runs its tests, on a machine that also holds your Claude token. Only run it on branches you trust.
 - **Tools that change under us.** The workflow uses `actions/checkout` and `anthropics/claude-code-action` by version tag, not by exact commit.
 - **Public logs.** In a public fork, anyone can read the run's log, your instruction and Claude's closing message.
 

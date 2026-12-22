@@ -51,7 +51,7 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
           {error ?? `Too long by ${over} characters.`}
         </Text>
       )}
-      <ModeChoice mode={mode} onMode={setMode} />
+      {!run.readSha && <ModeChoice mode={mode} onMode={setMode} />}
       <TextInput
         accessibilityLabel="Your reply"
         autoFocus

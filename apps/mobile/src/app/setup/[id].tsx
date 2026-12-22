@@ -49,7 +49,8 @@ export default function SetupScreen() {
     );
   }
 
-  const repo = `${pr.head.owner}/${pr.head.repo}`;
+  const home = pr.home ?? pr.head;
+  const repo = `${home.owner}/${home.repo}`;
   const github = `https://github.com/${repo}`;
   const status = (name: string) => pr.setup.checks.find((c) => c.id === name)?.status;
   const access = status("app-access") !== "missing";

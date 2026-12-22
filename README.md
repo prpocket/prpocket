@@ -25,6 +25,7 @@ It is free for everyone, with no paid tier, and open source under the MIT licenc
 | Get a suggested next step for each one | Read the changes and the state of the checks |
 | Ask Claude to answer a review, fix a check or resolve a conflict | Approve, request changes or comment |
 | Read the change, then push it as your own commit | Know when there are new commits since your review |
+| Combine your commits into one when a project wants that | Have Claude explain a pull request and point out risks before you review it |
 
 Doing more for maintainers is a main goal. [Tell us what would help you](https://github.com/prpocket/prpocket/issues/new/choose).
 
@@ -50,6 +51,7 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 - Notifications when Claude finishes, a maintainer writes, a review is requested, a check fails, or there is a conflict or an approval.
 - Claude's report on each change: what is done, what isn't, and whether the tests passed.
 - Asking Claude a question without changing code, and replying to it to improve a change.
+- For someone else's pull request: Claude explains what it does, where to look first and what could go wrong. It only reads, and the review stays yours.
 
 **Planned, not started:** turning an issue into a pull request, comparing two AI agents on one task, and app store builds. See [the plan](docs/PLAN.md).
 

@@ -32,7 +32,7 @@ See `_shared/auth.ts` (backend) and `src/auth/` (app).
 
 A refresh searches GitHub for the user's open public pull requests and reads the ones that changed. It works out facts ("has a conflict", "a person is waiting"), stores those, and turns them into badges in `_shared/badges.ts`. Comments are not stored; opening a pull request reads it live.
 
-A refresh happens when the app asks, at most once a minute. Nothing runs in the background.
+A refresh happens when the app asks, at most once a minute. While notifications are on, a timer also looks for news.
 
 ## A Claude run
 
@@ -64,6 +64,10 @@ Details that matter:
 - **Commits are combined only when the user chooses it.** That is the one case where history is replaced, and it names the commit it expects to replace.
 - **A staging branch is deleted once its change is pushed or discarded.** Those of failed or abandoned runs stay.
 - **Notifications come from looking, not from webhooks.** A timer in the database calls `watch`, which compares each pull request with what was stored (`_shared/watch.ts`, `_shared/push.ts`).
+
+### Reading someone else's pull request
+
+A maintainer or reviewer can ask Claude to explain a pull request. That is a separate job, `read`, in the same workflow, because its code and text come from a stranger. It runs in the user's own repository or fork (`_shared/home.ts`), fetches the pull request as plain files, and lets Claude only read and search those. It has no staging branch and nothing to confirm. [SECURITY.md](../SECURITY.md) lists the safeguards.
 
 `packages/agents` also has a second way to start Claude, by posting an `@claude` comment. The backend doesn't use it.
 

@@ -183,3 +183,24 @@ test("the workflow template matches the adapter and keeps its safeguards", () =>
   assert.match(yml, /^      contents: read/m);
   assert.match(yml, /inputs\.branch == github\.event\.repository\.default_branch/);
 });
+
+test("reading a stranger's PR gives Claude no way to write, run code or reach the web", () => {
+  const yml = readFileSync(new URL(`../templates/${FIX_WORKFLOW}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const [fix, read] = yml.split(/^  read:$/m) as [string, string];
+  assert.ok(fix.includes("  fix:\n    if: inputs.pull == ''"));
+  assert.ok(read.includes("    if: inputs.pull != ''"));
+  // Read-only, and no id-token: with one, the action would fetch the Claude app's token, which can push.
+  assert.match(read, /^    permissions:\n      contents: read\n    steps:$/m);
+  assert.ok(!read.includes("id-token"));
+  assert.ok(read.includes("github_token: ${{ github.token }}"));
+  assert.match(read, /^            --tools "Read,Grep,Glob"$/m);
+  assert.match(read, /^            --permission-mode default$/m);
+  assert.match(read, /^            --setting-sources user$/m);
+  assert.match(read, /^            --strict-mcp-config$/m);
+  assert.match(read, /--disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,mcp__\*,/);
+  assert.ok(!read.includes("--allowedTools"));
+  assert.ok(!/npm |pnpm|yarn|mvnw/.test(read), "nothing from the project is installed or run");
+  // Inputs reach the script as variables, never as part of its text.
+  const script = read.slice(read.indexOf("        run: |"), read.indexOf("      - uses:"));
+  assert.ok(!script.includes("${{"));
+});

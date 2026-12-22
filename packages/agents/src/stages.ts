@@ -18,7 +18,7 @@ export interface Stage {
 
 const STAGES: [label: string, step: RegExp][] = [
   ["Starting a machine", /^set up job$/i],
-  ["Getting your code", /checkout|starting commit|original project/i],
+  ["Getting your code", /checkout|starting commit|original project|pull request's code/i],
   ["Preparing the project", /setup-(node|java)|install/i],
   ["Making the change", /claude-code-action/i],
   ["Checking the result", /closing message|reached the staging/i],

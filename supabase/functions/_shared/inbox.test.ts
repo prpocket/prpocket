@@ -68,6 +68,7 @@ function world(pulls: FoundPull[] = [found(1)]) {
     requestedTeams: [] as string[],
     headSha: "sha1",
     myReview: null as string | null,
+    fork: null as null | { owner: string; repo: string },
     open: true,
     mergeable: true as boolean | null,
     checks: ["passed"] as ("passed" | "failed" | "running")[],
@@ -93,6 +94,7 @@ function world(pulls: FoundPull[] = [found(1)]) {
           if (state.reviewSearchFails) throw state.reviewSearchFails;
           return { pulls: state.toReview, complete: state.reviewComplete };
         },
+        findFork: async () => state.fork,
         listFiles: async () => ({ files: [], truncated: false }),
         createReview: async () => "u",
         getPull: async (pr) => {
@@ -368,7 +370,7 @@ test("a request to the user's team counts, also when the detail was opened first
   assert.ok(!(await getPr(deps, me, item.id)).badges.includes("review_requested"));
 });
 
-test("the detail of someone else's PR has no setup, and names no author among the reviewers", async () => {
+test("the detail of someone else's PR has no setup without a fork, and names no author among the reviewers", async () => {
   const { deps, state } = world([]);
   state.toReview = [theirs(2, { author: "boss" })];
   state.comments = [{ id: "c9", author: "ann", isBot: false, body: "please look", url: "u", at: "2026-12-20T00:00:00Z" }];

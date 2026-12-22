@@ -12,6 +12,7 @@ import { ConversationCard } from "../../inbox/ConversationCard";
 import { Dock, DockBar } from "../../inbox/DockBar";
 import { ApiError } from "../../inbox/http";
 import { type Attachment, canUpdateBranch, CHECK_LABEL, isActive, plainText, REVIEW_LABEL, RUN_LABEL, runLabel, sortChecks, timeAgo } from "../../inbox/logic";
+import { ExplainCard } from "../../inbox/ExplainCard";
 import { LongText } from "../../inbox/LongText";
 import { type NextAction, nextStep } from "../../inbox/next";
 import { NextStep } from "../../inbox/NextStep";
@@ -225,7 +226,18 @@ export default function PrScreen() {
             onPress={() => router.push({ pathname: "/setup/[id]", params: { id: detail.id } })}
           />
         )}
-        {tab === "Overview" && <Overview pr={detail} run={mine ? run : null} question={mine ? question : null} checkup={checkup} onAsk={canAsk ? ask : undefined} />}
+        {tab === "Overview" && !mine && (
+          <ExplainCard
+            pr={detail}
+            question={question}
+            onStarted={(started) => {
+              setQuestion(started);
+              openRun(started.id, detail);
+            }}
+            onAsk={() => setAsking(true)}
+          />
+        )}
+        {tab === "Overview" && <Overview pr={detail} run={mine ? run : null} question={question} checkup={checkup} onAsk={canAsk ? ask : undefined} />}
         {tab === "Comments" && (
           <Comments
             all={conversations}
@@ -310,7 +322,7 @@ function Overview({ pr, run, question, checkup, onAsk }: { pr: PrDetail; run: Ru
         </Pressable>
       )}
 
-      {question && question.state !== "discarded" && (
+      {question && question.state !== "discarded" && pr.role !== "reviewer" && (
         <Pressable accessibilityRole="button" onPress={() => openRun(question.id, pr)}>
           <Card>
             <View style={styles.row}>

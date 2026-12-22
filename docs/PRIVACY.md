@@ -38,7 +38,7 @@ While notifications are on, the backend reads your pull requests from GitHub eve
 - **Supabase** hosts the backend and database. ([Privacy policy](https://supabase.com/privacy))
 - **GitHub** receives what you do through PRPocket: starting a run, pushing a change, posting a review. ([Privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement))
 - **Expo**, and then **Apple** or **Google**, deliver notifications if you turn them on. They receive your phone's address, the pull request's repository, number and title, and what happened, such as "A check failed". Never a comment or Claude's words. ([Expo's privacy policy](https://expo.dev/privacy))
-- **Anthropic** receives your instruction, the earlier request and result when you reply to Claude, and the project's code when Claude runs. This happens in GitHub Actions in **your own fork**, with **your own** Claude account. PRPocket's backend never contacts Anthropic. ([Privacy policy](https://www.anthropic.com/legal/privacy))
+- **Anthropic** receives your instruction, the earlier request and result when you reply to Claude, and the project's code when Claude runs. If you ask about someone else's pull request, that includes its description, commits and code. This happens in GitHub Actions in **your own fork**, with **your own** Claude account. PRPocket's backend never contacts Anthropic. ([Privacy policy](https://www.anthropic.com/legal/privacy))
 
 **In a public fork, a run is public.** Anyone may read its log, which includes your instruction and Claude's report or answer. A reply also repeats the earlier request and result there. Don't write anything private in an instruction.
 

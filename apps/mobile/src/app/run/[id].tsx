@@ -154,6 +154,9 @@ export default function RunScreen() {
             <Text selectable style={[text.body, { color: theme.text }]}>
               {plainText(run.answer)}
             </Text>
+            {run.readSha && (
+              <Text style={[text.small, { color: theme.muted }]}>Claude read commit {run.readSha.slice(0, 7)} and ran nothing. It can be wrong, so read the changes yourself before you decide.</Text>
+            )}
           </Card>
         )}
         {run?.report && <ReportCard report={run.report} />}
@@ -218,7 +221,7 @@ export default function RunScreen() {
       {ask && canReply && (
         <View style={[styles.dock, { backgroundColor: theme.background, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 12) }]}>
           <Button kind="quiet" icon="comment-discussion" label="Ask more" fill onPress={() => setReply({ mode: "ask", words: "" })} />
-          {run.state === "answered" && <Button icon="pencil" label="Do it" fill onPress={() => setReply({ mode: "change", words: "Make the change you described." })} />}
+          {run.state === "answered" && !run.readSha && <Button icon="pencil" label="Do it" fill onPress={() => setReply({ mode: "change", words: "Make the change you described." })} />}
         </View>
       )}
       {reply && run?.prId && (

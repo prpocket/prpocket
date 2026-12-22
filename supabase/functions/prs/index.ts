@@ -25,7 +25,7 @@ serve(async (request) => {
     if (to.name === "review") return json(await submitReview(inbox, user, to.id, await request.json().catch(() => ({}))));
     if (to.name === "squash") return json(await squash(runs, user.id, to.id, await request.json().catch(() => ({}))));
     if (to.name === "checkup") return json(await getCheckup(inbox, user, to.id));
-    if (to.name === "setup") return json(await openSetupPull({ pr: runs.pr, github }, user.id, to.id));
+    if (to.name === "setup") return json(await openSetupPull({ pr: runs.anyPr, github }, user.id, to.id));
     if (to.name === "updateBranch") return json(await updateBranch({ pr: runs.pr, store: runs.store, github }, user.id, to.id));
     if (to.name === "startRun") {
       return json(await startRun(runs, user.id, to.id, await request.json().catch(() => ({}))));

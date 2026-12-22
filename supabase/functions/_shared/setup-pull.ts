@@ -4,6 +4,7 @@ import { FIX_WORKFLOW, type HeadRef } from "../../../packages/agents/src/index.t
 import { detectTools, fixWorkflow } from "../../../packages/agents/src/workflow.ts";
 import { GitHubError, type GitHubRest } from "../../../packages/github/src/index.ts";
 import { ApiError } from "./errors.ts";
+import { readingHome } from "./home.ts";
 import type { RunDeps } from "./runs.ts";
 
 export const SETUP_BRANCH = "prpocket/setup";
@@ -11,23 +12,27 @@ const PATH = `.github/workflows/${FIX_WORKFLOW}`;
 
 export type SetupGitHub = Pick<
   GitHubRest,
-  "getPull" | "getDefaultBranch" | "getBranchSha" | "getFile" | "listRoot" | "createBranch" | "putFile" | "findOwnPull" | "openOwnPull"
+  "getPull" | "getDefaultBranch" | "getBranchSha" | "getFile" | "listRoot" | "createBranch" | "putFile" | "findOwnPull" | "openOwnPull" | "findFork" | "getLogin"
 >;
 
 const refused = (error: unknown): boolean =>
   error instanceof GitHubError && !error.rateLimited && (error.status === 403 || error.status === 404);
 
 export async function openSetupPull(
-  deps: { pr: RunDeps["pr"]; github: () => Promise<SetupGitHub> },
+  deps: { pr: RunDeps["anyPr"]; github: () => Promise<SetupGitHub> },
   userId: string,
   prId: string,
 ): Promise<{ url: string; check: string | null }> {
   const row = /^[0-9a-f-]{36}$/i.test(prId) ? await deps.pr(userId, prId) : null;
   if (!row) throw new ApiError("not_found", "no such pull request");
   const github = await deps.github();
-  const { head } = await github.getPull(row);
-  if (!head) throw new ApiError("setup_incomplete", "The repository this PR came from no longer exists.");
-  const { owner, repo } = head;
+  // Never in the repository of whoever opened the PR, unless that is the user.
+  const reading = row.role === "reviewer";
+  const home = reading ? await readingHome(github, row, await github.getLogin()) : (await github.getPull(row)).head;
+  if (!home) {
+    throw new ApiError("setup_incomplete", reading ? `Fork ${row.owner}/${row.repo} on GitHub first.` : "The repository this PR came from no longer exists.");
+  }
+  const { owner, repo } = home;
   const setup: HeadRef = { owner, repo, branch: SETUP_BRANCH };
 
   const [base, files, packageJson, open] = await Promise.all([

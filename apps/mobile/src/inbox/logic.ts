@@ -146,6 +146,16 @@ export const CONFLICT: Attachment = {
   text: "This branch conflicts with the original project. Merge the project's latest code and resolve the conflicts, keeping the intent of both sides.",
 };
 
+/** The first line is the title the question gets in the app. */
+export const EXPLAIN = `Explain this pull request
+
+Help me review it. Use these four short parts:
+1. What it does and why, for someone who doesn't know this part of the project.
+2. Where to look first: the two or three places that matter most.
+3. What could go wrong: bugs, missing tests, security, and changes the description doesn't mention.
+4. Questions worth asking the author.
+Leave out a part when there is nothing real to say.`;
+
 /** Exactly what Claude is told: the user's words, then what they attached. */
 export function buildInstruction(words: string, attachments: readonly Attachment[]): string {
   const task = words.trim() || (attachments.length > 0 ? "Fix the following on this branch." : "");

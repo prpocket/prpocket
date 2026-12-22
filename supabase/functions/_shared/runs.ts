@@ -7,6 +7,8 @@ import { checkForkSetup, type ForkInspector } from "../../../packages/agents/src
 import { GitHubError, type Comparison, type GitHubRest } from "../../../packages/github/src/index.ts";
 import { type ChangedFile, decidedFiles } from "../../../packages/github/src/staged.ts";
 import { ApiError } from "./errors.ts";
+import { readingHome } from "./home.ts";
+import type { PrRow } from "./inbox.ts";
 import { combine, offerForPush, type OneCommitGitHub } from "./one-commit.ts";
 
 export type RunState = "queued" | "running" | "unknown" | "staged" | "confirmed" | "failed" | "discarded" | "answered" | "replaced";
@@ -61,6 +63,8 @@ export interface RunView {
   answer?: string;
   /** The earlier change this one builds on. It comes back if this one is given up. */
   replaces?: string;
+  /** Set when Claude read someone else's PR: the commit it looked at. Nothing can be changed there. */
+  readSha?: string;
   logUrl?: string;
   /** Live progress, only while GitHub is being asked. */
   stages?: Stage[];
@@ -81,17 +85,20 @@ export const viewOf = (run: RunRow): RunView => ({
   ...(run.note && run.mode === "change" ? { report: readReport(run.note) } : {}),
   ...(run.note && run.mode === "ask" ? { answer: run.note } : {}),
   ...(run.follows && buildsOn(run) ? { replaces: run.follows } : {}),
+  ...(run.handle?.pull ? { readSha: run.handle.beforeSha } : {}),
   ...(run.logUrl ? { logUrl: run.logUrl } : {}),
   createdAt: new Date(run.createdAt).toISOString(),
 });
 
 export type RunGitHub = GitHubClient & ForkInspector & OneCommitGitHub &
-  Pick<GitHubRest, "compare" | "getFailures" | "commitsSince" | "treeOf" | "deleteBranch">;
+  Pick<GitHubRest, "compare" | "getFailures" | "commitsSince" | "treeOf" | "deleteBranch" | "findFork">;
 
 export interface RunDeps {
   store: RunStore;
   /** The user's cached PR, or null when it is not theirs. */
   pr: (userId: string, prId: string) => Promise<{ owner: string; repo: string; number: number } | null>;
+  /** The same, but also for PRs that other people opened. Only for reading. */
+  anyPr: (userId: string, prId: string) => Promise<Pick<PrRow, "owner" | "repo" | "number" | "role"> | null>;
   github: () => Promise<RunGitHub>;
   now: () => number;
   newId: () => string;
@@ -123,14 +130,18 @@ export async function startRun(
 
   const repeat = await deps.store.byRequestKey(userId, requestKey);
   if (repeat) return viewOf(repeat);
-  const row = UUID.test(prId) ? await deps.pr(userId, prId) : null;
+  const found = UUID.test(prId) && mode === "ask" ? await deps.anyPr(userId, prId) : null;
+  const reading = found?.role === "reviewer";
+  const row = reading ? found : UUID.test(prId) ? await deps.pr(userId, prId) : null;
   if (!row) throw new ApiError("not_found", "no such pull request");
 
   const github = await deps.github();
   const pull = await github.getPull(row);
   if (!pull.open) throw new ApiError("not_found", "This pull request is no longer open.");
-  if (!pull.head) throw new ApiError("setup_incomplete", "The repository this PR came from no longer exists.");
-  const setup = await checkForkSetup(github, pull.head.owner, pull.head.repo);
+  if (!pull.head && !reading) throw new ApiError("setup_incomplete", "The repository this PR came from no longer exists.");
+  const home = reading ? await readingHome(github, row, await github.getLogin()) : pull.head;
+  if (!home) throw new ApiError("setup_incomplete", `Claude reads in your own fork. Fork ${row.owner}/${row.repo} on GitHub first.`);
+  const setup = await checkForkSetup(github, home.owner, home.repo);
   if (!setup.ready) {
     const missing = setup.checks.filter((c) => c.status === "missing").map((c) => c.message);
     throw new ApiError("setup_incomplete", missing.join(" "));
@@ -139,7 +150,7 @@ export async function startRun(
   const earlier = body.follows === undefined ? null : await owned(deps, userId, body.follows);
   if (earlier && earlier.prId !== prId) throw noRun();
   const base = earlier && (await unpushed(deps, userId, earlier));
-  const start = base ? await startFrom(github, base, pull.head) : undefined;
+  const start = base && pull.head ? await startFrom(github, base, pull.head) : undefined;
   if (setup.outdated && (mode === "ask" || start)) {
     throw new ApiError("setup_incomplete", "Questions and follow-ups need the newer Claude workflow. On the pull request, tap \"A better Claude workflow is available\", merge it, then try again.");
   }
@@ -171,12 +182,13 @@ export async function startRun(
 
   let handle: RunHandle;
   try {
-    handle = await new ClaudeWorkflowAdapter(github, () => run.id).dispatch({
-      pr: row, head: pull.head, mode, start,
-      instruction: earlier ? instruction + contextOf(earlier) : instruction,
-    });
+    const adapter = new ClaudeWorkflowAdapter(github, () => run.id);
+    const task = earlier ? instruction + contextOf(earlier) : instruction;
+    handle = reading
+      ? await adapter.read({ pr: row, home: { owner: home.owner, repo: home.repo }, sha: pull.headSha, instruction: task })
+      : await adapter.dispatch({ pr: row, head: pull.head!, mode, start, instruction: task });
   } catch (error) {
-    const message = startFailure(error, `${pull.head.owner}/${pull.head.repo}`);
+    const message = startFailure(error, `${home.owner}/${home.repo}`);
     await deps.store.update(userId, run.id, { state: "failed", reason: message.message });
     await giveBack();
     throw message;

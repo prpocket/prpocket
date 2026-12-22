@@ -36,6 +36,7 @@ export const userGitHub = (db: Db, userId: string) => async (): Promise<GitHubRe
 export const runDeps = (db: Db, github: () => Promise<GitHubRest>): RunDeps => ({
   store: runStore(db),
   pr: (userId, prId) => inboxStore(db).getRow(userId, prId),
+  anyPr: (userId, prId) => inboxStore(db).getRow(userId, prId),
   github,
   now: Date.now,
   newId: () => crypto.randomUUID(),
