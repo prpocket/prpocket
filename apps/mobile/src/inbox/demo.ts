@@ -211,12 +211,12 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     return run;
   };
   const finished = (run: DemoRun): DemoRun => Object.assign(run, run.outcome.report ? { report: run.outcome.report, stagedSha: SHA } : {}, run.outcome.answer ? { answer: run.outcome.answer } : {}, run.outcome.check ? { check: run.outcome.check } : {});
-  finished(addRun({ id: "demo-run-1", prId: "demo-a", mode: "ask", state: "answered", instruction: "Why does the check fail on Windows only?", createdAt: at(5), outcome: { answer: "Because of the path in `scripts/copy.js`, line 14.\n\nIt joins folders with `/`, so the check on line 21 never matches on Windows." } }));
-  finished(addRun({ id: "demo-run-2", prId: "demo-a", mode: "change", state: "staged", instruction: "Do what hubot asked: rename the method and show an error.", createdAt: at(0.4), outcome: { report: REPORT, files: [SERVICE, DIALOG] } }));
   // Two AIs at the same task, ready to compare.
   const guide = "Say how to run a single test, and what to do when the dialog's test fails.";
   finished(addRun({ id: "demo-run-3", prId: "demo-e", mode: "change", state: "aside", instruction: guide, createdAt: at(30), outcome: { files: [DIALOG], report: { summary: "The dialog now says what went wrong, so a failing test is easier to read.", items: [{ status: "done", text: "Say what to do when the dialog's test fails" }, { status: "not_done", text: "Say how to run a single test" }], tests: { result: "failed", note: "npm test, 1 of 214 failed" }, unsure: ["Where should the part about a single test go?"] } } }));
   finished(addRun({ id: "demo-run-4", prId: "demo-e", mode: "change", state: "staged", agent: "codex", model: "stronger", instruction: guide, createdAt: at(29), outcome: { files: [DIALOG, TEST], report: { summary: "The dialog shows an error, and a new test is the example of how to run just one.", items: [{ status: "done", text: "Say what to do when the dialog's test fails" }, { status: "done", text: "Say how to run a single test" }], tests: { result: "passed", note: "npm test, 215 tests" }, unsure: [] } } }));
+  finished(addRun({ id: "demo-run-1", prId: "demo-a", mode: "ask", state: "answered", instruction: "Why does the check fail on Windows only?", createdAt: at(5), outcome: { answer: "Because of the path in `scripts/copy.js`, line 14.\n\nIt joins folders with `/`, so the check on line 21 never matches on Windows." } }));
+  finished(addRun({ id: "demo-run-2", prId: "demo-a", mode: "change", state: "staged", instruction: "Do what hubot asked: rename the method and show an error.", createdAt: at(0.4), outcome: { report: REPORT, files: [SERVICE, DIALOG] } }));
 
   const find = <T extends { id: string }>(list: T[], id: string, what: string): T => {
     const found = list.find((one) => one.id === id);
