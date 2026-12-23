@@ -223,7 +223,8 @@ test("one unreadable PR is skipped, but a rate limit stops the refresh", async (
   limited.state.fail = () => new GitHubError("slow down", 403, { retryAfter: 90 });
   await assert.rejects(() => refresh(limited.deps, me), (e: unknown) => e instanceof GitHubError && e.rateLimited);
   assert.equal(await limited.deps.store.getSyncedAt(me.id, "author"), null);
-  assert.ok(limited.state.calls.length <= 5, "no new work after the limit");
+  const started = new Set(limited.state.calls.filter((c) => c.includes(":")).map((c) => c.split(":")[1]));
+  assert.equal(started.size, 4, "no new work after the limit");
 });
 
 test("pages follow each other without gaps or repeats", async () => {
@@ -266,6 +267,35 @@ test("another user's PR, a bad id and a closed PR are all not found", async () =
   state.open = false;
   await assert.rejects(() => getPr(deps, me, item.id), code("not_found"));
   assert.equal(rows.has(item.id), false);
+});
+
+test("a PR whose repository is gone is not found, although its comments fail too", async () => {
+  const { deps, state, rows } = world();
+  await refresh(deps, me);
+  const [item] = (await listPrs(deps, me, null)).items;
+  state.fail = () => new GitHubError("gone", 404);
+  await assert.rejects(() => getPr(deps, me, item.id), code("not_found"));
+  assert.equal(rows.size, 0);
+});
+
+test("comments are asked for without waiting for the PR, and its checks as soon as it is there", async () => {
+  const { deps, state } = world();
+  await refresh(deps, me);
+  const [item] = (await listPrs(deps, me, null)).items;
+  const build = deps.github;
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  deps.github = async () => {
+    const github = await build();
+    return { ...github, getPull: async (pr) => (await held, github.getPull(pr)) };
+  };
+  state.calls.length = 0;
+  const reading = getPr(deps, me, item.id);
+  await new Promise((done) => setTimeout(done));
+  assert.deepEqual(state.calls.sort(), ["issue:1", "reviews:1"]);
+  release();
+  assert.equal((await reading).headSha, "sha1");
+  assert.ok(state.calls.includes("checks"));
 });
 
 const theirs = (n: number, extra: Partial<FoundPull> = {}): FoundPull => ({ ...found(n), author: "ann", ...extra });

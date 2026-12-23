@@ -48,8 +48,7 @@ export function checked({ owner, repo }: ProjectRef): ProjectRef {
 
 /** The user's projects with what is open in each, and a few they may want to add. */
 export async function listProjects(deps: ProjectDeps, user: User): Promise<{ items: ProjectView[]; suggestions: ProjectRef[] }> {
-  const [projects, reviewed] = await Promise.all([deps.store.list(user.id), deps.store.reviewed(user.id)]);
-  const github = await deps.github();
+  const mine = deps.store.list(user.id);
   // Both are extras: the list itself is still useful without them.
   const orNothing = <T>(what: string, read: Promise<T[]>): Promise<T[]> =>
     read.catch((error: unknown) => {
@@ -57,9 +56,11 @@ export async function listProjects(deps: ProjectDeps, user: User): Promise<{ ite
       console.error(`${what}:`, (error as Error).message);
       return [];
     });
-  const [counts, own] = await Promise.all([
-    orNothing("could not count what is open", github.countOpen(projects)),
-    orNothing("could not list the user's projects", github.listOwnProjects(user.login)),
+  const [projects, reviewed, counts, own] = await Promise.all([
+    mine,
+    deps.store.reviewed(user.id),
+    Promise.all([mine, deps.github()]).then(([list, github]) => orNothing("could not count what is open", github.countOpen(list))),
+    deps.github().then((github) => orNothing("could not list the user's projects", github.listOwnProjects(user.login))),
   ]);
   const countOf = new Map(counts.map((c) => [key(c), c]));
   const known = new Set(projects.map(key));

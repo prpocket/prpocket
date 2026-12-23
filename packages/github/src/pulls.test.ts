@@ -180,6 +180,23 @@ test("checks combine check runs, statuses and workflows awaiting approval", asyn
   assert.equal(checks[6].url, "");
 });
 
+test("a long list of check runs is read up to 300, and only as far as it goes", async () => {
+  const run = (n: number) => ({ name: `c${n}`, status: "completed", conclusion: "success", html_url: "https://x" });
+  const count = async (total: number) => {
+    const { urls, client } = fake((url) => {
+      if (!url.pathname.endsWith("/check-runs")) return { status: 404 };
+      const from = (Number(url.searchParams.get("page")) - 1) * 100;
+      return { json: { total_count: total, check_runs: Array.from({ length: Math.min(100, Math.max(0, total - from)) }, (_, i) => run(from + i)) } };
+    });
+    const names = (await client.listChecks("up", "app", "abc")).map((c) => c.name);
+    assert.equal(new Set(names).size, names.length);
+    return [names.length, urls.filter((u) => u.includes("/check-runs")).length];
+  };
+  assert.deepEqual(await count(100), [100, 1]);
+  assert.deepEqual(await count(150), [150, 2]);
+  assert.deepEqual(await count(700), [300, 3]);
+});
+
 test("statuses or workflows that may not be read are left out, but rate limits are not", async () => {
   const denied = fake((url) =>
     url.pathname.endsWith("/check-runs") ? { json: { check_runs: [] } } : { status: 403, json: { message: "Resource not accessible" } },

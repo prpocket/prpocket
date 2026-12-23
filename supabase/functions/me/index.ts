@@ -33,9 +33,11 @@ serve(async (request) => {
   }
   if (request.method !== "GET") throw new AuthError("invalid_request", "use GET or DELETE");
 
-  const profile = await db.from("profiles").select("login").eq("user_id", userId).maybeSingle();
+  const [profile, token] = await Promise.all([
+    db.from("profiles").select("login").eq("user_id", userId).maybeSingle(),
+    deps(db).then((auth) => githubTokenFor(auth, userId)),
+  ]);
   if (!profile.data) throw new AuthError("unauthenticated", "sign in with GitHub");
-  const token = await githubTokenFor(await deps(db), userId);
   const response = await fetch("https://api.github.com/user/installations?per_page=100", {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "PRPocket" },
   });

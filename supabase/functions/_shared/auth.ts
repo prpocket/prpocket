@@ -135,6 +135,16 @@ export async function redeemCode(deps: Deps, appCode: string, verifier: string):
   return found.userId;
 }
 
+/** Whose session this says it is. Nothing is checked here, so it decides nothing by itself. */
+export function claimedUser(session: string): string | null {
+  try {
+    const { sub } = JSON.parse(atob(session.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof sub === "string" && /^[0-9a-f-]{36}$/i.test(sub) ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A usable GitHub token for a user, refreshed when it is about to expire. */
 export async function githubTokenFor(deps: Deps, userId: string): Promise<string> {
   const row = await deps.store.getTokens(userId);

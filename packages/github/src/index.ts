@@ -810,15 +810,14 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   async listChecks(owner: string, repo: string, sha: string): Promise<Check[]> {
     const base = repoPath(owner, repo);
     const checks: Check[] = [];
-    for (let page = 1; page <= 3; page++) {
-      const data = await this.request("GET", `${base}/commits/${seg(sha)}/check-runs?per_page=100&page=${page}`);
-      const runs = list(data, "check_runs");
-      for (const run of runs) {
-        checks.push({ name: str(run, "name"), state: checkState(run), url: link(run, "html_url") });
-      }
-      if (runs.length < 100) break;
+    const [checkRuns, combined, workflows] = await Promise.all([
+      this.checkRuns(`${base}/commits/${seg(sha)}/check-runs`),
+      this.orNull(`${base}/commits/${seg(sha)}/status?per_page=100`, [403, 404]),
+      this.orNull(`${base}/actions/runs?head_sha=${seg(sha)}&per_page=100`, [403, 404]),
+    ]);
+    for (const run of checkRuns) {
+      checks.push({ name: str(run, "name"), state: checkState(run), url: link(run, "html_url") });
     }
-    const combined = await this.orNull(`${base}/commits/${seg(sha)}/status?per_page=100`, [403, 404]);
     for (const status of combined === null ? [] : list(combined, "statuses")) {
       const state = str(status, "state");
       checks.push({
@@ -827,7 +826,6 @@ export class GitHubRest implements GitHubClient, ForkInspector {
         url: link(status, "target_url"),
       });
     }
-    const workflows = await this.orNull(`${base}/actions/runs?head_sha=${seg(sha)}&per_page=100`, [403, 404]);
     for (const run of workflows === null ? [] : list(workflows, "workflow_runs")) {
       const { status, conclusion } = run as { status?: unknown; conclusion?: unknown };
       if (conclusion === "action_required" || status === "waiting") {
@@ -835,6 +833,18 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       }
     }
     return checks;
+  }
+
+  /** Up to 300 check runs. */
+  private async checkRuns(path: string): Promise<unknown[]> {
+    const read = async (page: number) => this.request("GET", `${path}?per_page=100&page=${page}`);
+    const first = await read(1);
+    const runs = list(first, "check_runs");
+    if (runs.length < 100) return runs;
+    const { total_count } = first as { total_count?: unknown };
+    const pages = Math.min(3, Math.ceil(Number(total_count ?? 300) / 100));
+    const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => read(i + 2)));
+    return [...runs, ...rest.flatMap((data) => list(data, "check_runs"))];
   }
 
   /**
@@ -850,9 +860,10 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     const first = await read(1);
     // Only the page number is taken from the header, so the token stays on baseUrl.
     const last = Number(/[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(first.headers.get("link") ?? "")?.[1] ?? 1);
-    const items = [...first.items];
-    for (let page = Math.max(2, last - maxPages + 2); page <= last; page++) items.push(...(await read(page)).items);
-    return items;
+    const pages: number[] = [];
+    for (let page = Math.max(2, last - maxPages + 2); page <= last; page++) pages.push(page);
+    const rest = await Promise.all(pages.map(read));
+    return [first, ...rest].flatMap(({ items }) => items);
   }
 
   /** A GET that answers null for the given statuses. Rate limits still throw. */

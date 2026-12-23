@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { makeSealer, sha256 } from "./crypto.ts";
-import { AuthError, finishSignIn, githubTokenFor, redeemCode, startSignIn, type Deps, type Store, type TokenRow } from "./auth.ts";
+import { AuthError, claimedUser, finishSignIn, githubTokenFor, redeemCode, startSignIn, type Deps, type Store, type TokenRow } from "./auth.ts";
 
 const KEY = randomBytes(32).toString("base64");
 
@@ -109,6 +109,13 @@ test("a dead refresh token asks for a new sign-in", async () => {
   state.refuse = true;
   await assert.rejects(() => githubTokenFor(deps, "user-7"), (e: unknown) => e instanceof AuthError && e.code === "unauthenticated");
   await assert.rejects(() => githubTokenFor(deps, "nobody"), /sign in/);
+});
+
+test("whose session it says it is comes from the token, and anything odd gives nobody", () => {
+  const id = "0b9a8c1e-1111-4222-8333-444455556666";
+  const token = (body: unknown) => `h.${Buffer.from(JSON.stringify(body)).toString("base64url")}.s`;
+  assert.equal(claimedUser(token({ sub: id, name: "ümlaut?>" })), id);
+  for (const each of ["", "a.b", "a.%%%.c", token(null), token({}), token({ sub: 7 }), token({ sub: "x,user_id.neq.y" })]) assert.equal(claimedUser(each), null, each);
 });
 
 test("a sealed value can't be moved to another user, and the key is checked", async () => {

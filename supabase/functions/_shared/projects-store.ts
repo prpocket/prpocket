@@ -32,8 +32,12 @@ export function projectStore(db: ReturnType<typeof admin>): ProjectStore {
         ),
       );
       const same = { user_id: userId, owner: p.owner, repo: p.repo, number: p.number };
-      must(await pulls().update({ visited_at }).match(same).not("visited_at", "is", null));
-      return must(await pulls().select("id").match(same).single())!.id;
+      const [visited, row] = await Promise.all([
+        pulls().update({ visited_at }).match(same).not("visited_at", "is", null),
+        pulls().select("id").match(same).single(),
+      ]);
+      must(visited);
+      return must(row)!.id;
     },
   };
 }

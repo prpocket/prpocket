@@ -1,6 +1,6 @@
 import { GitHubError } from "../../../packages/github/src/index.ts";
 import { AuthError } from "../_shared/auth.ts";
-import { requireUser, userGitHub } from "../_shared/context.ts";
+import { requireUser, startGitHub, userGitHub } from "../_shared/context.ts";
 import { toApiError } from "../_shared/inbox.ts";
 import { addProject, getBoard, listIssues, listProjects, openPull, type ProjectDeps, projectRoute, removeProject } from "../_shared/projects.ts";
 import { openIssue } from "../_shared/issues.ts";
@@ -17,6 +17,7 @@ serve(async (request) => {
   const issues = issueStore(db);
   const deps: ProjectDeps = { store: projectStore(db), github };
   const to = projectRoute(request.method, request.url);
+  if (to.name !== "remove") startGitHub(github);
   try {
     if (to.name === "list") {
       const [projects, started] = await Promise.all([listProjects(deps, user), issues.started(user.id)]);

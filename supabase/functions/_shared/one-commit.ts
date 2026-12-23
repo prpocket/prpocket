@@ -91,11 +91,10 @@ const DOES_NOT_ASK = /\b(not|never|no need|optional|automatically|maintainers?|w
 export const asksForOneCommit = (text: string): boolean =>
   text.slice(0, 200_000).replace(/```[\s\S]*?```/g, "").split(/\r?\n|[.!?](?=\s)/).some((s) => ASKS.test(s) && !DOES_NOT_ASK.test(s));
 
-async function isWanted(github: OneCommitReads, project: Repo, checks: readonly Check[]): Promise<boolean> {
-  if (checks.some((c) => CHECK_NAME.test(c.name))) return true;
+async function isWanted(github: OneCommitReads, project: Repo, reading: Promise<readonly Check[]>): Promise<boolean> {
   const files = ["CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md"];
-  const texts = await Promise.all(files.map((path) => github.getFile(project.owner, project.repo, path).catch(() => null)));
-  return texts.some((text) => text !== null && asksForOneCommit(text));
+  const [checks, ...texts] = await Promise.all([reading, ...files.map((path) => github.getFile(project.owner, project.repo, path).catch(() => null))]);
+  return checks.some((c) => CHECK_NAME.test(c.name)) || texts.some((text) => text !== null && asksForOneCommit(text));
 }
 
 /** The offer is an extra: when it can't be worked out, it is left out. */
@@ -117,7 +116,7 @@ export const offerForPull = (
     const plan = await planFor(github, project, pull.baseBranch, pull.headSha, login);
     const commits = plan?.commits.filter(isWork).length ?? 0;
     if (!plan || commits < 2) return undefined;
-    return { wanted: await isWanted(github, project, await checks()), commits, message: plan.message };
+    return { wanted: await isWanted(github, project, checks()), commits, message: plan.message };
   });
 
 /** What to offer when pushing Claude's staged work, where `before` is the PR's commit it builds on. */
@@ -128,7 +127,7 @@ export const offerForPush = (github: OneCommitGitHub, project: Repo & { number: 
     const plan = await planFor(github, project, pull.baseBranch, staged, login);
     const commits = plan ? countAfterPush(plan, before, staged) : 0;
     if (!plan || commits < 2) return undefined;
-    const checks = await github.listChecks(project.owner, project.repo, pull.headSha).catch(() => []);
+    const checks = github.listChecks(project.owner, project.repo, pull.headSha).catch(() => []);
     return { wanted: await isWanted(github, project, checks), commits, message: plan.message };
   });
 
