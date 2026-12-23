@@ -611,6 +611,22 @@ test("another try starts over next to the finished change, and the user keeps on
   await assert.rejects(keepRun(deps, "u", SECOND), { code: "invalid_request" });
 });
 
+test("another try can be by another agent, once that one has a key", async () => {
+  const { deps, world, state } = await reported();
+  world.workflow = `# ${WORKFLOW_VERSION}\n${WORKFLOW}`;
+  const another = { ...body, requestKey: SECOND, another: true, agent: "gemini" };
+  await assert.rejects(startRun(deps, "u", PR, another), { code: "setup_incomplete" });
+  assert.deepEqual(state(), ["staged"], "the first try stays as it was");
+  world.secrets = [...world.secrets, "GEMINI_API_KEY"];
+  assert.equal((await startRun(deps, "u", PR, another)).agent, "gemini");
+  assert.equal(world.inputs.agent, "gemini");
+  world.branches[`prpocket/fix-${SECOND}`] = "c3";
+  finish(world);
+  const second = await getRun(deps, "u", SECOND);
+  assert.deepEqual([second.state, second.other?.id, second.other?.agent], ["staged", ID, undefined]);
+  assert.equal((await getRun(deps, "u", ID)).other?.agent, "gemini");
+});
+
 test("the first try comes back when the second fails, is discarded or never starts", async () => {
   const failed = await twoTries();
   finish(failed.world, "failure");
