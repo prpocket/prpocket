@@ -51,6 +51,7 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 
 **New, still being tested**
 
+- **Assigned to you**: issues on GitHub and tickets in a public Jira that are assigned to you, in one list. One tap starts your AI on one.
 - **Start with a ticket and screenshots**: paste a link to a GitHub issue or a public Jira ticket, add up to six pictures and a screen recording, and send. Your AI works on it in your fork. The pictures are never put in the repository or its log, and are deleted when the run ends.
 - **Two modes, Contributing and Maintaining**: switch in one tap, and see what waits in the other.
 - **An inbox** of what happened on your pull requests and runs, to open, mark as read or clear.
