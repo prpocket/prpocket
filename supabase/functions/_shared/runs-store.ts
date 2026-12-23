@@ -20,6 +20,7 @@ const toRun = (r: Record<string, any>): RunRow => ({
   note: r.note,
   mode: r.mode,
   follows: r.follows,
+  model: r.model,
   logUrl: r.log_url,
   createdAt: r.created_at,
 });
@@ -32,7 +33,7 @@ export function runStore(db: ReturnType<typeof admin>): RunStore {
       const { error } = await rows().insert({
         id: run.id, user_id: userId, pr_id: run.prId, request_key: run.requestKey,
         instruction: run.instruction, state: "queued", created_at: run.createdAt,
-        mode: run.mode, follows: run.follows,
+        mode: run.mode, follows: run.follows, model: run.model,
       });
       if (!error) return "created";
       if (error.code !== "23505") throw new Error(`database: ${error.message}`);
