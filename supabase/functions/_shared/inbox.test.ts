@@ -158,6 +158,19 @@ test("the first list syncs, and later lists come from the store", async () => {
   assert.deepEqual(state.calls, []);
 });
 
+test("a change that its team still works on is not called ready", async () => {
+  const { deps } = world();
+  const { id } = (await listPrs(deps, me, null)).items[0];
+  const run = { id: "r", prId: id, state: "staged", stagedSha: "s", note: "SUMMARY: Done", mode: "change", instruction: "Fix it", teamId: "t", handle: null, createdAt: new Date(T0).toISOString() };
+  const shown = async (more: object) => {
+    const runs = { activeFor: async () => [{ ...run, ...more }], latestFor: async () => null } as never;
+    return (await listPrs({ ...deps, runs }, me, null)).items[0].activeRun;
+  };
+  const busy = await shown({ teamWorks: true });
+  assert.deepEqual([busy?.state, busy?.stagedSha, busy?.report], ["running", undefined, undefined]);
+  assert.deepEqual([(await shown({}))?.state, (await shown({}))?.stagedSha], ["staged", "s"]);
+});
+
 test("refresh is allowed once a minute", async () => {
   const { deps, state } = world();
   await refresh(deps, me);

@@ -20,7 +20,7 @@ const ME = "octocat";
 const SHA = "d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0";
 /** In the demo, everything is ready for every AI. */
 const SETUP: SetupReport = {
-  ready: true, version: 11, agents: ["claude", "codex", "gemini"],
+  ready: true, version: 12, agents: ["claude", "codex", "gemini"],
   checks: (["app-access", "workflow-file", "workflow-version", "actions", "secret"] as const).map((id) => ({ id, status: "ok", message: "" })),
 };
 /** How long the AI seems to work. Long enough to see the steps, short enough to wait for. */

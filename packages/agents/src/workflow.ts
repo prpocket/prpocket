@@ -55,7 +55,7 @@ function steps(tools: Tools): string {
       - name: Install dependencies in the background
         if: inputs.mode != 'ask'
         run: |
-          nohup bash -c '(${tools.kind === "npm" ? "" : "corepack enable && "}${INSTALL[tools.kind]}) > /tmp/prpocket-install.log 2>&1; echo $? > /tmp/prpocket-install.done' > /dev/null 2>&1 &
+          nohup bash -c '${NO_IDENTITY}; (${tools.kind === "npm" ? "" : "corepack enable && "}${INSTALL[tools.kind]}) > /tmp/prpocket-install.log 2>&1; echo $? > /tmp/prpocket-install.done' > /dev/null 2>&1 &
           cat > /tmp/prpocket-wait.sh <<'SH'
           while [ ! -f /tmp/prpocket-install.done ]; do sleep 1; done
           if [ "$(cat /tmp/prpocket-install.done)" != 0 ]; then
@@ -66,6 +66,7 @@ function steps(tools: Tools): string {
           SH
           cat > /tmp/prpocket-check.sh <<'SH'
           bash /tmp/prpocket-wait.sh || exit 1
+          ${NO_IDENTITY}
           ${tools.check ?? "true"}
           SH
 
@@ -107,7 +108,7 @@ const checkCommand = (tools: Tools): string | null =>
   tools.check && tools.install ? "bash /tmp/prpocket-check.sh" : tools.check;
 
 /** Raise when forks should be offered a new copy. */
-export const WORKFLOW_VERSION = "prpocket-workflow: 11";
+export const WORKFLOW_VERSION = "prpocket-workflow: 12";
 
 /** The first version that can fetch pictures the user sends along. */
 export const TAKES_REFERENCES = 9;

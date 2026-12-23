@@ -21,7 +21,7 @@ import { checkedReferences, type RunReferences } from "./references.ts";
 
 export type RunState = "queued" | "running" | "unknown" | "staged" | "confirmed" | "failed" | "discarded" | "answered" | "replaced" | "aside";
 export const ACTIVE: readonly RunState[] = ["queued", "running", "unknown", "staged"];
-const WORKING: readonly RunState[] = ["queued", "running", "unknown"];
+export const WORKING: readonly RunState[] = ["queued", "running", "unknown"];
 
 export interface RunRow {
   id: string;
@@ -48,6 +48,8 @@ export interface RunRow {
   references?: number;
   /** The team this run is a part of. */
   teamId?: string | null;
+  /** Finished, but its team still tests, reads or fixes it. Only `activeFor` says so. */
+  teamWorks?: boolean;
   /** What the project's own check said about the change. Only for a team's. */
   check?: CheckResult | null;
   createdAt: string;
