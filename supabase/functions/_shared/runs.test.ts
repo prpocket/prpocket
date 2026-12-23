@@ -20,7 +20,10 @@ function setup() {
     },
     byRequestKey: async (user, key) => rows.find((r) => r.user === user && r.requestKey === key) ?? null,
     get: async (user, id) => rows.find((r) => r.user === user && r.id === id) ?? null,
-    update: async (user, id, patch) => void Object.assign(rows.find((r) => r.user === user && r.id === id)!, patch),
+    async update(user, id, patch) {
+      const row = rows.find((r) => r.user === user && r.id === id)!;
+      if (ACTIVE.includes(row.state)) Object.assign(row, patch);
+    },
     async move(user, id, from, to) {
       const row = rows.find((r) => r.user === user && r.id === id && r.state === from);
       if (row) row.state = to;
@@ -179,6 +182,46 @@ test("a push whose answer was lost is recognised by its files", async () => {
   assert.equal((await getRun(deps, "u", ID)).state, "confirmed");
 });
 
+test("two phones confirm at once: one push, and both hear that it worked", async () => {
+  const { deps, world } = await staged();
+  world.trees = { b2: "tb", "own:a1:b2": "tb" };
+  const github = await deps.github();
+  let moves = 0;
+  const move = github.fastForwardBranch.bind(github);
+  github.fastForwardBranch = async (head, sha) => {
+    // The other phone's push arrives just before this one's.
+    if (moves++ === 0) await confirmRun(deps, "u", ID, { stagedSha: "b2" });
+    if (world.branches.fix !== "a1") throw new GitHubError("Update is not a fast forward", 422);
+    await move(head, sha);
+  };
+  assert.equal((await confirmRun(deps, "u", ID, { stagedSha: "b2" })).state, "confirmed");
+  assert.equal(world.branches.fix, "own:a1:b2");
+});
+
+test("a push without an answer is not called refused, and counts when it worked", async () => {
+  const { deps, world } = await staged();
+  const github = await deps.github();
+  github.fastForwardBranch = async () => { throw new GitHubError("GitHub did not answer", 0); };
+  await assert.rejects(confirmRun(deps, "u", ID, { stagedSha: "b2" }), /did not say whether/);
+  world.trees = { b2: "tb", own: "tb" };
+  github.fastForwardBranch = async () => {
+    world.branches.fix = "own";
+    throw new GitHubError("GitHub did not answer", 0);
+  };
+  assert.equal((await confirmRun(deps, "u", ID, { stagedSha: "b2" })).state, "confirmed");
+});
+
+test("a discard doesn't undo a push that finishes at the same moment", async () => {
+  const { deps, rows } = await staged();
+  const { move } = deps.store;
+  deps.store.move = async (...args) => {
+    rows[0].state = "confirmed";
+    return move(...args);
+  };
+  assert.equal((await discardRun(deps, "u", ID)).state, "confirmed");
+  assert.equal(rows[0].state, "confirmed");
+});
+
 test("the staging branch goes after a confirm or a discard, if it has not moved, and never fails either", async () => {
   const pushed = await staged();
   await confirmRun(pushed.deps, "u", ID, { stagedSha: "b2" });
@@ -269,6 +312,31 @@ test("a run GitHub never lists fails", async () => {
   assert.equal((await getRun(deps, "u", ID)).state, "failed");
 });
 
+test("a run that waits long for its turn is not given up", async () => {
+  const { deps, world, later } = setup();
+  await startRun(deps, "u", PR, body);
+  later(31 * 60_000);
+  world.run = { status: "queued", conclusion: null, url: "https://github.com/me/r/actions/runs/1" };
+  assert.equal((await getRun(deps, "u", ID)).state, "queued");
+});
+
+test("a finished change stays ready when its run is too old for GitHub's list", async () => {
+  const { deps, world, later } = await staged();
+  world.run = null;
+  later(3 * 86_400_000);
+  const run = await getRun(deps, "u", ID);
+  assert.deepEqual([run.state, run.stagedSha], ["staged", "b2"]);
+});
+
+test("a start without an answer is followed, so Claude isn't started twice", async () => {
+  const { deps, world, stage } = setup();
+  world.startError = new GitHubError("GitHub did not answer", 0);
+  assert.equal((await startRun(deps, "u", PR, body)).state, "queued");
+  await assert.rejects(startRun(deps, "u", PR, { ...body, requestKey: PR }), { code: "run_active" });
+  stage();
+  assert.equal((await getRun(deps, "u", ID)).state, "staged");
+});
+
 test("shows live stages, and says what to do about a rejected token", async () => {
   const { deps, world } = setup();
   await startRun(deps, "u", PR, body);
@@ -342,6 +410,19 @@ test("the earlier change comes back when its follow-up fails, is discarded or ne
   refused.world.startError = new GitHubError("no", 500);
   await assert.rejects(startRun(refused.deps, "u", PR, next), { code: "github_error" });
   assert.deepEqual(refused.state(), ["staged", "failed"]);
+});
+
+test("the earlier change also comes back when its follow-up was cut short while starting", async () => {
+  for (const end of [async (all: Awaited<ReturnType<typeof reported>>) => void (await discardRun(all.deps, "u", SECOND)), async (all: Awaited<ReturnType<typeof reported>>) => {
+    all.later(31 * 60_000);
+    await getRun(all.deps, "u", SECOND);
+  }]) {
+    const all = await reported();
+    await startRun(all.deps, "u", PR, next);
+    all.rows[1].handle = null;
+    await end(all);
+    assert.equal(all.state()[0], "staged");
+  }
 });
 
 test("a follow-up is refused when a branch moved, and leaves the change alone", async () => {

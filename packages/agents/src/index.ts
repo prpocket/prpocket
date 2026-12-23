@@ -142,7 +142,7 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     const beforeSha = await this.github.getBranchSha(head);
     if (!beforeSha) throw new Error(`branch ${branch} does not exist in ${owner}/${repo}`);
     const runId = this.newId();
-    await this.github.startWorkflow({
+    await this.start({
       owner,
       repo,
       workflow: FIX_WORKFLOW,
@@ -172,7 +172,7 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     const branch = await this.github.getDefaultBranch(home.owner, home.repo);
     const runId = this.newId();
     const pull = `${pr.owner}/${pr.repo}#${pr.number}`;
-    await this.github.startWorkflow({
+    await this.start({
       ...home,
       workflow: FIX_WORKFLOW,
       ref: branch,
@@ -180,6 +180,18 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
       inputs: { branch: pull, instruction: text, request_id: runId, mode: "ask", pull, commit: sha },
     });
     return { adapter: this.name, runId, head: { ...home, branch }, beforeSha: sha, mode: "ask", pull };
+  }
+
+  /**
+   * When GitHub gave no answer, the run may have started all the same. It is followed like any
+   * other, because calling it refused would make the user start Claude twice.
+   */
+  private async start(request: Parameters<GitHubClient["startWorkflow"]>[0]): Promise<void> {
+    try {
+      await this.github.startWorkflow(request);
+    } catch (error) {
+      if ((error as { status?: unknown } | null)?.status !== 0) throw error;
+    }
   }
 
   async status(run: RunHandle): Promise<RunStatus> {

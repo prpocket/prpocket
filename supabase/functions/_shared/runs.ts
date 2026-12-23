@@ -334,11 +334,19 @@ async function owned(deps: RunDeps, userId: string, id: string): Promise<RunRow>
 
 async function save(deps: RunDeps, userId: string, run: RunRow, patch: RunPatch): Promise<RunRow> {
   await deps.store.update(userId, run.id, patch);
-  // The change this one was building on is the current one again.
-  if ((patch.state === "failed" || patch.state === "discarded") && run.follows && buildsOn(run)) {
-    await deps.store.move(userId, run.follows, "replaced", "staged");
+  if (patch.state === "failed") {
+    // Another phone may have pushed or discarded it meanwhile. Then that stands.
+    const now = await deps.store.get(userId, run.id);
+    if (now && now.state !== "failed") return now;
+    await bringBack(deps, userId, run);
   }
   return { ...run, ...patch };
+}
+
+/** The change this one was building on is the current one again. */
+async function bringBack(deps: RunDeps, userId: string, run: RunRow): Promise<void> {
+  // Without a handle the start was cut short. Only a change that was replaced comes back, whatever this one followed.
+  if (run.mode === "change" && run.follows && (run.handle === null || buildsOn(run))) await deps.store.move(userId, run.follows, "replaced", "staged");
 }
 
 /** Asks GitHub where an active run stands. Finished runs are not asked about again. */
@@ -357,7 +365,10 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
   }
   const status = await new ClaudeWorkflowAdapter(github, () => run.id).status(run.handle);
   const steps: JobStep[] = "steps" in status && status.steps ? status.steps : [];
-  if (status.state === "queued" && tooOld) return viewOf(await save(deps, userId, run, never));
+  // GitHub looks through the newest runs only. An older one is no longer found, but its change is still there.
+  if (status.state === "queued" && run.state === "staged") return viewOf(run);
+  // One with an address was found. It waits for its turn, and will start.
+  if (status.state === "queued" && !status.url && tooOld) return viewOf(await save(deps, userId, run, never));
   const saved = await save(deps, userId, run, {
       state: status.state,
       logUrl: status.url ?? run.logUrl,
@@ -475,6 +486,11 @@ export async function confirmRun(deps: RunDeps, userId: string, id: string, body
   if (run.state !== "staged" || !run.handle) throw new ApiError("invalid_request", "There is no staged change to push.");
   if (!reviewed) throw new ApiError("invalid_request", "stagedSha is required");
   const github = await deps.github();
+  const pushed = async () => {
+    const confirmed = await save(deps, userId, run, { state: "confirmed", stagedSha: reviewed });
+    await cleanUpAll(deps, userId, run, reviewed);
+    return viewOf(confirmed);
+  };
   try {
     const adapter = new ClaudeWorkflowAdapter(github, () => run.id);
     if (body.oneCommit === true) {
@@ -484,6 +500,8 @@ export async function confirmRun(deps: RunDeps, userId: string, id: string, body
       await adapter.confirm(run.handle, reviewed);
     }
   } catch (error) {
+    // Another phone may have been faster, or only GitHub's answer was lost. The branch itself tells.
+    if (await isPushed(github, run.handle, reviewed).catch(() => false)) return pushed();
     if (error instanceof ApiError) throw error;
     if (error instanceof GitHubError) {
       if (error.rateLimited) throw new ApiError("rate_limited", "GitHub's rate limit was reached", error.retryAfter);
@@ -492,6 +510,9 @@ export async function confirmRun(deps: RunDeps, userId: string, id: string, body
         throw new ApiError("github_error", "This change edits workflow files, which PRPocket may not push. Push it from GitHub.");
       }
       if (error.status === 422) throw new ApiError("branch_moved", "The PR branch changed. Run Claude again.");
+      if (error.status === 0 || error.status >= 500) {
+        throw new ApiError("github_error", "GitHub did not say whether the push worked. Look at the branch on GitHub before you try again.");
+      }
       throw new ApiError("github_error", "GitHub refused the push.");
     }
     const message = error instanceof Error ? error.message : "";
@@ -499,9 +520,7 @@ export async function confirmRun(deps: RunDeps, userId: string, id: string, body
     if (message.includes("PR branch changed")) throw new ApiError("branch_moved", message);
     throw new ApiError("invalid_request", message || "could not push");
   }
-  const confirmed = await save(deps, userId, run, { state: "confirmed", stagedSha: reviewed });
-  await cleanUpAll(deps, userId, run, reviewed);
-  return viewOf(confirmed);
+  return pushed();
 }
 
 /** The reviewed files as the PR's only commit, in place of the branch's history. */
@@ -519,11 +538,18 @@ async function pushAsOne(deps: RunDeps, github: RunGitHub, userId: string, run: 
 
 /** Gives up on a run. The PR is untouched; a workflow still running only writes its staging branch. */
 export async function discardRun(deps: RunDeps, userId: string, id: string): Promise<RunView> {
-  const run = await owned(deps, userId, id);
-  if (!ACTIVE.includes(run.state)) return viewOf(run);
-  // While Claude is still working there is no finished branch to delete.
-  const finished = run.state === "staged" ? run.stagedSha : null;
-  const discarded = await save(deps, userId, run, { state: "discarded" });
-  if (finished) await cleanUp(deps, run, finished);
-  return viewOf(discarded);
+  let run = await owned(deps, userId, id);
+  // Only from the state that was read: it may be finishing, or being pushed from another phone.
+  for (let tries = 1; ACTIVE.includes(run.state); tries++) {
+    const { state } = run;
+    if (await deps.store.move(userId, id, state, "discarded")) {
+      await bringBack(deps, userId, run);
+      // While Claude is still working there is no finished branch to delete.
+      if (state === "staged" && run.stagedSha) await cleanUp(deps, run, run.stagedSha);
+      return viewOf({ ...run, state: "discarded" });
+    }
+    if (tries === 5) throw new ApiError("run_active", "This run is changing right now. Try again in a moment.");
+    run = await owned(deps, userId, id);
+  }
+  return viewOf(run);
 }
