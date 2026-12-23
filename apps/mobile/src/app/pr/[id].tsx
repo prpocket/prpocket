@@ -12,7 +12,8 @@ import { ConversationCard } from "../../inbox/ConversationCard";
 import { Dock, DockBar } from "../../inbox/DockBar";
 import { ApiError } from "../../inbox/http";
 import { type Attachment, canUpdateBranch, CHECK_LABEL, isActive, plainText, REVIEW_LABEL, RUN_LABEL, runLabel, sortChecks, timeAgo } from "../../inbox/logic";
-import { LabelsSheet } from "../../inbox/LabelsSheet";
+import { ItemFacts } from "../../inbox/ItemFacts";
+import { ManageSheet } from "../../inbox/ManageSheet";
 import { ExplainCard } from "../../inbox/ExplainCard";
 import { LongText } from "../../inbox/LongText";
 import { type NextAction, nextStep } from "../../inbox/next";
@@ -27,6 +28,7 @@ import { useLogin } from "../../inbox/useLogin";
 import { useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
 import { Chip, Segmented } from "../../Segmented";
+import { WaitingSheet } from "../../inbox/WaitingSheet";
 import { MONO, type Theme, useTheme } from "../../theme";
 import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton } from "../../ui";
 
@@ -43,7 +45,11 @@ export default function PrScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<Tab>("Overview");
   const [asking, setAsking] = useState(false);
-  const [labeling, setLabeling] = useState(false);
+  const [managing, setManaging] = useState(false);
+  const [goodbye, setGoodbye] = useState("");
+  /** The user closed it here. It can't be read again until it is reopened. */
+  const [closed, setClosed] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [words, setWords] = useState("");
   const [attached, setAttached] = useState<Attachment[]>([]);
@@ -108,6 +114,9 @@ export default function PrScreen() {
   const { detail, now } = pr;
   const failed = detail.checks.filter((c) => c.state === "failed").length;
   const mine = detail.role !== "reviewer";
+  // An older backend doesn't say, and the sheet does.
+  const canManage = detail.canTriage ?? !mine;
+  const waiting = detail.checks.some((c) => c.state === "waiting_approval");
   // One run at a time, so there is nothing to offer while one is going.
   const canAsk = mine && detail.setup.ready && !(run && isActive(run.state));
   const ask = (a: Attachment) => {
@@ -175,10 +184,16 @@ export default function PrScreen() {
           />
         }
       >
-        {error && (
+        {error && !closed && (
           <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
             {error}
           </Text>
+        )}
+        {closed && (
+          <Card>
+            <Text style={[text.strong, { color: theme.text }]}>You closed this pull request</Text>
+            <Text style={[text.small, { color: theme.muted }]}>It was not merged. To undo this, tap Manage before you leave this page. Later you can reopen it on GitHub.</Text>
+          </Card>
         )}
         <View style={styles.row}>
           <Avatar login={detail.owner} size={22} />
@@ -191,6 +206,8 @@ export default function PrScreen() {
           {detail.title}
         </Text>
         <Badges badges={detail.badges} />
+        <ItemFacts labels={detail.labels} assignees={detail.assignees} />
+        {canManage && <Button kind="quiet" icon="tools" label="Manage" onPress={() => setManaging(true)} />}
 
         <Segmented
           options={(["Overview", "Comments", "Checks"] as const).map((key) => {
@@ -228,7 +245,6 @@ export default function PrScreen() {
             onAsk={() => setAsking(true)}
           />
         )}
-        {tab === "Overview" && !mine && <TextButton icon="tag" label="Change labels" onPress={() => setLabeling(true)} />}
         {tab === "Overview" && <Overview pr={detail} run={mine ? run : null} question={question} checkup={checkup} onAsk={canAsk ? ask : undefined} />}
         {tab === "Comments" && (
           <Comments
@@ -242,11 +258,12 @@ export default function PrScreen() {
             onAsk={canAsk ? ask : undefined}
           />
         )}
+        {tab === "Checks" && waiting && detail.canTriage && !mine && !closed && <Button icon="hourglass" label="See what would run" onPress={() => setStarting(true)} />}
         {tab === "Checks" &&
           (detail.checks.length === 0 ? <Empty icon="checklist" label="No checks reported" /> : <Checks checks={detail.checks} />)}
       </PageScroll>
 
-      {!mine ? (
+      {closed ? null : !mine ? (
         <DockBar
           icon="code-review"
           label="Review"
@@ -258,7 +275,29 @@ export default function PrScreen() {
       ) : (
         <ClaudeBar pr={detail} run={run} onAsk={() => setAsking(true)} />
       )}
-      {labeling && <LabelsSheet item={detail} onClose={() => setLabeling(false)} onSaved={() => setLabeling(false)} />}
+      {managing && (
+        <ManageSheet
+          item={detail}
+          goodbye={{ words: goodbye, onWords: setGoodbye }}
+          onClose={(changed, change) => {
+            setManaging(false);
+            const isClosed = change ? change.state === "closed" : closed;
+            setClosed(isClosed);
+            if (change?.id && change.id !== detail.id) router.replace({ pathname: "/pr/[id]", params: { id: change.id } });
+            else if (changed && !isClosed) void load();
+          }}
+        />
+      )}
+      {starting && (
+        <WaitingSheet
+          item={detail}
+          onClose={() => setStarting(false)}
+          onStarted={() => {
+            setStarting(false);
+            void load();
+          }}
+        />
+      )}
       {asking && (
         <AskSheet
           pr={detail}

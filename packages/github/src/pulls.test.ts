@@ -112,6 +112,8 @@ test("PR detail keeps unknown mergeability and a deleted fork apart", async () =
   const asked = { ...data, requested_reviewers: [{ login: "ann" }], requested_teams: [{ name: "core" }] };
   const { requestedReviewers, requestedTeams } = await fake(() => ({ json: asked })).client.getPull(pr);
   assert.deepEqual([requestedReviewers, requestedTeams], [["ann", "core"], ["core"]]);
+  const sorted = await fake(() => ({ json: { ...data, labels: [{ name: "bug", color: "ff0000", id: 1 }], assignees: [{ login: "ann", id: 2 }] } })).client.getPull(pr);
+  assert.deepEqual([sorted.labels, sorted.assignees], [[{ name: "bug", color: "ff0000" }], ["ann"]]);
   assert.deepEqual(live.head, { owner: "octo", repo: "app", branch: "fix/x" });
   const closed = { ...data, mergeable: false, state: "closed", head: { sha: "abc", ref: "fix/x", repo: null } };
   const gone = await fake(() => ({ json: closed })).client.getPull(pr);

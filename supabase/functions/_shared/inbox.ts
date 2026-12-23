@@ -124,6 +124,10 @@ export interface PrDetail extends PrSummary {
   /** Commits on the base branch that this PR lacks. 0 when unknown. */
   behindBy: number;
   reviewers: Reviewer[];
+  labels: { name: string; color: string }[];
+  assignees: string[];
+  /** Whether the user is on the project's team. Missing when GitHub did not say. */
+  canTriage?: boolean;
   latestRun?: RunView;
   /** The last question about this PR, with Claude's answer once there is one. */
   latestQuestion?: RunView;
@@ -390,13 +394,13 @@ async function setupFor(github: InboxGitHub, head: PullDetail["head"]): Promise<
 }
 
 /** Which conversations are resolved is a nice extra: without it the comments are still shown. */
-async function conversationsFor(github: InboxGitHub, row: PrRow): Promise<Conversation[]> {
+async function conversationsFor(github: InboxGitHub, row: PrRow): Promise<{ conversations: Conversation[]; canTriage?: boolean }> {
   try {
-    return (await github.listConversations(row)).conversations;
+    return await github.listConversations(row);
   } catch (error) {
     if (error instanceof GitHubError && (error.rateLimited || error.status === 401)) throw error;
     console.error("conversations:", error instanceof Error ? error.message : "unknown error");
-    return [];
+    return { conversations: [] };
   }
 }
 
@@ -427,7 +431,7 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
   const github = await deps.github();
   const pull = await livePull(deps, user, github, row);
   const read = readAll(github, row, pull, user.login);
-  const [{ facts, comments, checks, reviews }, { setup, home }, run, behindBy, conversations, oneCommit, question] = await Promise.all([
+  const [{ facts, comments, checks, reviews }, { setup, home }, run, behindBy, { conversations, canTriage }, oneCommit, question] = await Promise.all([
     read,
     setupAt(github, row, pull, user.login),
     deps.runs?.latestFor(user.id, row.id, "change"),
@@ -453,6 +457,9 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     baseBranch: pull.baseBranch ?? "",
     behindBy: behindBy ?? 0,
     reviewers: reviewersFor(row.role === "reviewer" ? (row.author ?? "") : user.login, reviews, pull.requestedReviewers ?? []),
+    labels: pull.labels ?? [],
+    assignees: pull.assignees ?? [],
+    ...(canTriage === undefined ? {} : { canTriage }),
     ...(run ? { latestRun: viewOf(run) } : {}),
     ...(question ? { latestQuestion: viewOf(question) } : {}),
     head: pull.head ?? { owner: "", repo: "", branch: pull.branch },

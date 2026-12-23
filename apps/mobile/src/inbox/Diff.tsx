@@ -44,10 +44,10 @@ export function FileHeader({ file, open, onToggle }: { file: File; open: boolean
   );
 }
 
-export function DiffFile({ file, wrap }: { file: File; wrap: boolean }) {
+export function DiffFile({ file, wrap, closed = false }: { file: File; wrap: boolean; closed?: boolean }) {
   const theme = useTheme();
   const lines = useMemo(() => (file.patch === undefined ? null : parsePatch(file.patch)), [file.patch]);
-  const [open, setOpen] = useState(lines !== null && lines.length <= OPEN_LINES);
+  const [open, setOpen] = useState(!closed && lines !== null && lines.length <= OPEN_LINES);
 
   return (
     <View style={[styles.file, { backgroundColor: theme.card, borderColor: theme.border }]}>

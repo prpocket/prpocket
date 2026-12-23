@@ -87,7 +87,8 @@ export async function closeIssue(deps: TriageDeps, user: User, id: string, { rea
   }
 }
 
-function refusal(error: unknown, { owner, repo }: ProjectRef, what: string): unknown {
+/** GitHub's refusal of a write, in words the user can act on. */
+export function refusal(error: unknown, { owner, repo }: ProjectRef, what: string): unknown {
   if (!(error instanceof GitHubError) || error.rateLimited || error.status === 401) return error;
   console.error(`could not ${what}:`, error.message);
   if (error.status === 403 || error.status === 404) {

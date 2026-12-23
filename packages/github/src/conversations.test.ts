@@ -24,6 +24,7 @@ test("conversations are read page by page, up to a limit, without the user's dra
   const read = await client.listConversations(pr);
   assert.deepEqual(read.conversations.map((c) => [c.comment, c.resolved]), [["rc1", true], ["rc2", false]]);
   assert.equal(read.complete, true);
+  assert.equal(read.canTriage, false);
   assert.deepEqual(bodies.map((b) => b.variables.after), [null, "c1"]);
   assert.equal((await fake(page([node(1, true)], "c")).client.listConversations(pr, 2)).complete, false);
 });

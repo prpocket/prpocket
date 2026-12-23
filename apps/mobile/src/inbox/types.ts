@@ -1,4 +1,6 @@
 // Copied from docs/API.md section 3.
+import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
+
 export type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "approved" | "ci_waiting" | "stale"
   /** Only on pull requests someone else opened. */
   | "review_requested" | "new_commits";
@@ -157,6 +159,11 @@ export interface PrDetail extends PrSummary {
   /** Commits on the base branch that this PR lacks. */
   behindBy?: number;
   reviewers: Reviewer[];
+  /** These three are missing from an older backend. */
+  labels?: Label[];
+  assignees?: string[];
+  /** Whether the user is on the project's team. */
+  canTriage?: boolean;
   latestRun?: RunView;
   /** The last question about this PR, with Claude's answer once there is one. */
   latestQuestion?: RunView;
@@ -353,6 +360,16 @@ export interface PrSource {
   /** For issues and pull requests alike. */
   getLabels(project: ProjectRef, number: number): Promise<LabelChoice>;
   changeLabels(project: ProjectRef, number: number, change: { add: string[]; remove: string[] }): Promise<{ labels: Label[] }>;
+  /** What the user can set on an issue or pull request. */
+  getManage(project: ProjectRef, number: number): Promise<ManageView>;
+  /** People who can be assigned or asked to review. */
+  findPeople(project: ProjectRef, query: string): Promise<{ people: Person[] }>;
+  setPerson(project: ProjectRef, number: number, which: "assignees" | "reviewers", login: string, on: boolean): Promise<{ people: Person[] }>;
+  /** Closes a pull request without merging it, or reopens it or an issue. */
+  setState(project: ProjectRef, number: number, state: "open" | "closed", body?: string): Promise<StateChange>;
+  getWaiting(project: ProjectRef, number: number): Promise<WaitingChecks>;
+  /** Starts checks that wait for approval, which runs the pull request's code. Refused when it moved past `headSha`. */
+  startWaiting(project: ProjectRef, number: number, headSha: string, runs: number[]): Promise<{ started: number }>;
   me(): Promise<Me>;
   /** Removes everything PRPocket stores about the user, and their account. */
   deleteAccount(): Promise<void>;

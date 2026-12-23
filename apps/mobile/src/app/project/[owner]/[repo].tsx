@@ -4,10 +4,11 @@ import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleS
 
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
-import { addIssues, addPage, countOf, FILTERS, groupIssues, groupPulls, ISSUE_FILTERS, type PullFilter, sizeOf, usefulFilters } from "../../../inbox/board";
+import { addIssues, addPage, countOf, FILTERS, groupIssues, groupPulls, ISSUE_FILTERS, type PullFilter, searchBoard, sizeOf, usefulFilters, waitingLongest } from "../../../inbox/board";
 import { BoardRow } from "../../../inbox/BoardRow";
 import { ApiError } from "../../../inbox/http";
 import { timeAgo } from "../../../inbox/logic";
+import { SearchBox } from "../../../inbox/SearchBox";
 import { prSource } from "../../../inbox/source";
 import type { Board, BoardIssue, BoardPull, IssueFilter, IssuePage } from "../../../inbox/types";
 import { PageList, Screen } from "../../../page";
@@ -28,6 +29,7 @@ export default function ProjectScreen() {
   const [busy, setBusy] = useState<"refresh" | "more" | "filter" | "remove" | null>(null);
   const [opening, setOpening] = useState<number | null>(null);
   const [tab, setTab] = useState<"pulls" | "issues">("pulls");
+  const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<PullFilter | null>(null);
   const [wanted, setWanted] = useState<IssueFilter | null>(null);
   // Issues beyond the board's own, or those that fit the filter.
@@ -153,10 +155,11 @@ export default function ProjectScreen() {
   const filter = chosen && filters.includes(chosen) ? chosen : null;
   // Until a filter's own list is here, nothing of the full one is shown under it.
   const shown: IssuePage = found ?? (wanted || !board ? { total: 0, issues: [] } : { total: board.totalIssues, issues: board.issues, next: board.nextIssues });
+  const late = board && waitingLongest(board.pulls, !board.next, now);
   const sections: { title: string; data: Row[] }[] =
     tab === "pulls"
-      ? groupPulls(board?.pulls ?? [], filter).map(({ title, data }) => ({ title, data: data.map((pull) => ({ kind: "pull", pull })) }))
-      : groupIssues(shown.issues, wanted).map(({ title, data }) => ({ title, data: data.map((issue) => ({ kind: "issue", issue })) }));
+      ? groupPulls(searchBoard(board?.pulls ?? [], query), filter).map(({ title, data }) => ({ title, data: data.map((pull) => ({ kind: "pull", pull })) }))
+      : groupIssues(searchBoard(shown.issues, query), wanted).map(({ title, data }) => ({ title, data: data.map((issue) => ({ kind: "issue", issue })) }));
 
   return (
     <Screen>
@@ -189,6 +192,7 @@ export default function ProjectScreen() {
           sections={sections}
           stickySectionHeadersEnabled={false}
           contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={busy === "refresh"} onRefresh={() => void refresh()} tintColor={theme.accent} />}
           keyExtractor={(row) => (row.kind === "pull" ? `p${row.pull.number}` : `i${row.issue.number}`)}
           renderSectionHeader={({ section }) => <SectionTitle count={section.data.length}>{section.title}</SectionTitle>}
@@ -234,6 +238,13 @@ export default function ProjectScreen() {
                 value={tab}
                 onChange={setTab}
               />
+              {tab === "pulls" && late && (
+                <View style={[styles.late, { backgroundColor: theme.notice }]}>
+                  <Icon name="hourglass" color={theme.onNotice} />
+                  <Text style={[text.small, styles.grow, { color: theme.onNotice }]}>{late}</Text>
+                </View>
+              )}
+              {(tab === "pulls" ? board.totalPulls : board.totalIssues) > 0 && <SearchBox value={query} onChange={setQuery} placeholder="Title, author or number" />}
               {tab === "pulls" && filters.length > 0 && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
                   {filters.map((each) => (
@@ -260,7 +271,7 @@ export default function ProjectScreen() {
               <ActivityIndicator color={theme.accent} style={styles.none} accessibilityLabel="Loading the issues" />
             ) : (
               <Text style={[text.body, styles.middle, styles.none, { color: theme.muted }]}>
-                {tab === "pulls" ? "No open pull requests." : !wanted ? "No open issues." : error ? "" : shown.next ? "None in the newest ones." : "None right now."}
+                {query.trim() ? "Nothing loaded here matches." : tab === "pulls" ? "No open pull requests." : !wanted ? "No open issues." : error ? "" : shown.next ? "None in the newest ones." : "None right now."}
               </Text>
             )
           }
@@ -300,6 +311,8 @@ const styles = StyleSheet.create({
   none: { paddingVertical: 40 },
   list: { flexGrow: 1, padding: 14, gap: 10, paddingBottom: 28 },
   header: { gap: 8 },
+  late: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 18, padding: 14 },
+  grow: { flex: 1 },
   chips: { gap: 6 },
   wrap: { flexDirection: "row", flexWrap: "wrap" },
   footer: { gap: 10, paddingTop: 10 },

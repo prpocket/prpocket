@@ -9,9 +9,10 @@ import { DockBar } from "../../inbox/DockBar";
 import { ApiError } from "../../inbox/http";
 import { ownPull, takenBy } from "../../inbox/issue";
 import { IssueSheet } from "../../inbox/IssueSheet";
+import { ItemFacts } from "../../inbox/ItemFacts";
 import { isActive, plainText, runLabel, timeAgo } from "../../inbox/logic";
-import { LabelsSheet } from "../../inbox/LabelsSheet";
 import { LongText } from "../../inbox/LongText";
+import { ManageSheet } from "../../inbox/ManageSheet";
 import { prSource } from "../../inbox/source";
 import type { IssueView, RunView } from "../../inbox/types";
 import { useLogin } from "../../inbox/useLogin";
@@ -29,7 +30,7 @@ export default function IssueScreen() {
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
-  const [sheet, setSheet] = useState<"claude" | "answer" | "labels" | null>(null);
+  const [sheet, setSheet] = useState<"claude" | "answer" | "manage" | null>(null);
   const [draft, setDraft] = useState("");
   const [removing, setRemoving] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -149,10 +150,10 @@ export default function IssueScreen() {
         <Text accessibilityRole="header" style={[text.title, { color: theme.text }]}>
           {issue.title}
         </Text>
-        {issue.labels.length > 0 && <Text style={[text.small, { color: theme.muted }]}>{issue.labels.map((l) => l.name).join(" · ")}</Text>}
+        <ItemFacts labels={issue.labels} assignees={issue.assignees} />
         <View style={styles.row}>
           <Button kind="quiet" fill icon="comment" label="Answer" onPress={() => setSheet("answer")} />
-          {issue.canTriage && <Button kind="quiet" fill icon="tag" label="Labels" onPress={() => setSheet("labels")} />}
+          {(issue.canTriage || (issue.canClose && !issue.open)) && <Button kind="quiet" fill icon="tools" label="Manage" onPress={() => setSheet("manage")} />}
         </View>
 
         {taken && (
@@ -261,13 +262,12 @@ export default function IssueScreen() {
           }}
         />
       )}
-      {sheet === "labels" && (
-        <LabelsSheet
+      {sheet === "manage" && (
+        <ManageSheet
           item={issue}
-          onClose={() => setSheet(null)}
-          onSaved={(labels) => {
+          onClose={(changed) => {
             setSheet(null);
-            setIssue({ ...issue, labels });
+            if (changed) void load();
           }}
         />
       )}

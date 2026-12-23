@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addIssues, addPage, groupIssues, groupPulls, parseProject, sizeOf, usefulFilters } from "./board.ts";
+import { addIssues, addPage, groupIssues, groupPulls, parseProject, searchBoard, sizeOf, usefulFilters, waitingLongest } from "./board.ts";
 import type { Board, BoardPull } from "./types.ts";
 
 const pull = (number: number, more: Partial<BoardPull> = {}): BoardPull => ({
@@ -43,4 +43,19 @@ test("issues: unanswered first, and free means no assignee and no pull request",
   assert.deepEqual(numbers(groupIssues(all, "free")), [["No answer yet", [2]], ["Being discussed", [1]]]);
   const joined = addIssues({ total: 9, issues: [issue(1), issue(2)], next: "a" }, { total: 8, issues: [issue(2), issue(5)] });
   assert.deepEqual([joined.issues.map((i) => i.number), joined.next, joined.total], [[1, 2, 5], undefined, 8]);
+});
+
+test("search looks at the title, the author and the number", () => {
+  const pulls = [pull(1, { title: "Dark mode", author: "hubot" }), pull(12, { title: "Fix the dark icon" }), pull(3, { title: "Docs" })];
+  const numbers = (query: string) => searchBoard(pulls, query).map((p) => p.number);
+  assert.deepEqual([numbers(" DARK "), numbers("dark hubot"), numbers("#12"), numbers("ann"), numbers(""), numbers("none")], [[1, 12], [1], [12], [12, 3], [1, 12, 3], []]);
+});
+
+test("people who wait more than a week for a review are counted once, without bots", () => {
+  const now = Date.parse("2026-12-30T00:00:00Z");
+  const old = "2026-12-20T00:00:00Z";
+  const pulls = [pull(1, { since: old }), pull(2, { since: old }), pull(3, { since: old, isBot: true, author: "bot" }), pull(4, { since: old, stage: "author", author: "bob" }), pull(5, { since: "2026-12-29T00:00:00Z", author: "eve" })];
+  assert.equal(waitingLongest(pulls, true, now), "1 person has waited more than a week for a review");
+  assert.equal(waitingLongest([...pulls, pull(6, { since: old, author: "hubot" })], false, now), "At least 2 people have waited more than a week for a review");
+  assert.equal(waitingLongest([pull(5, { since: "2026-12-29T00:00:00Z" })], true, now), null);
 });

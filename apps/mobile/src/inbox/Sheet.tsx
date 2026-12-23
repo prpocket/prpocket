@@ -7,7 +7,7 @@ import { useTheme } from "../theme";
 import { Icon, text } from "../ui";
 
 /** A page that slides up over the screen, for writing something. */
-export function Sheet({ title, action, onClose, children }: { title: string; action?: ReactNode; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, action, close = "Cancel", onClose, children }: { title: string; action?: ReactNode; close?: string; onClose: () => void; children: ReactNode }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   // On iOS the sheet starts below the notch and the ScrollView makes room for the keyboard. On Android neither happens.
@@ -17,7 +17,7 @@ export function Sheet({ title, action, onClose, children }: { title: string; act
       <KeyboardAvoidingView behavior="padding" enabled={android} style={[styles.sheet, { backgroundColor: theme.background }]}>
         <View style={[styles.bar, android && { paddingTop: insets.top + 12 }]}>
           <View style={styles.side}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" hitSlop={8} onPress={onClose}>
+            <Pressable accessibilityRole="button" accessibilityLabel={close} hitSlop={8} onPress={onClose}>
               <Glass interactive style={styles.close}>
                 <Icon name="x" size={20} color={theme.text} />
               </Glass>
