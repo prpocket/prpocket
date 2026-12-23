@@ -67,6 +67,7 @@ If you change this key later, stored tokens can't be read and everyone must sign
 
 - `apps/mobile/src/config.ts`: `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (dashboard, **Project Settings → API Keys**). Both are public. Never put a secret key here. Set `SERVER_REGION` to your project's region (**Project Settings → General**): the server then runs next to the database, which makes every page much faster.
 - `supabase/config.toml`: `project_id`.
+- `packages/agents/src/workflow.ts`: `BACKEND`, only for the shipped template. The workflow your backend adds to a fork has your own address, from which a run fetches the pictures that go along with a task.
 - `apps/mobile/src/app/setup/[id].tsx`: the link to `github.com/apps/prpocket`, which should name your GitHub App.
 
 ## 5. Deploy

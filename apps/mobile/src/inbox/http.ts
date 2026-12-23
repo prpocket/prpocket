@@ -203,6 +203,14 @@ export function httpPrSource({ supabaseUrl, region, agent, getToken, onWrite, on
     },
     startRun: (prId, instruction, requestKey, { onIssue, ...options } = {}) =>
       run(`/${onIssue ? "issues" : "prs"}/${encodeURIComponent(prId)}/runs`, "POST", { instruction, requestKey, ...options, ...other() }),
+    async addReference(data, frame) {
+      const added = (await call("/references", "POST", { data, ...(frame ? { frame } : {}) }).catch((error: unknown) => {
+        // An older backend.
+        throw error instanceof ApiError && error.status === 404 ? new ApiError("not_found", 404, "PRPocket's server can't take pictures yet. Remove them, or try again later.") : error;
+      })) as { id: string } | null;
+      if (typeof added?.id !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return added;
+    },
     async openSetup(prId, onIssue) {
       const setup = (await call(`/${onIssue ? "issues" : "prs"}/${encodeURIComponent(prId)}/setup`, "POST")) as { url: string; check: string | null } | null;
       if (typeof setup?.url !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");

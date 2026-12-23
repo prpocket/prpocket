@@ -19,7 +19,7 @@ export async function readPull(known: Known, id: string, updatedAt?: string): Pr
   return detail;
 }
 
-async function readIssue(known: Known, id: string): Promise<IssueView> {
+export async function readIssue(known: Known, id: string): Promise<IssueView> {
   const seen = known.issues.get(id);
   const asked = Date.now();
   if (seen && seen.at > known.wroteAt && asked - seen.at < RECENT_MS) return seen.value;

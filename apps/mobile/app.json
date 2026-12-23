@@ -26,7 +26,15 @@
       "expo-web-browser",
       "expo-secure-store",
       "expo-font",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Pictures you choose can go along with a task for your AI.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
     ],
     "scheme": "prpocket",
     "extra": {

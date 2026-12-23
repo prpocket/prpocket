@@ -45,7 +45,7 @@ serve(async (request) => {
     if (to.name === "mute") return json(await mutePr(watchStore(db), inbox, user, to.id, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "checkup") return json(await getCheckup(inbox, user, to.id));
     if (to.name === "tickets") return json(await prTickets({ store: ticketStore(db), jira: publicJira(), github }, user, await storedPr(inbox, user, to.id)));
-    if (to.name === "setup") return json(await openSetupPull({ pr: runs.anyPr, github }, user.id, to.id));
+    if (to.name === "setup") return json(await openSetupPull({ pr: runs.anyPr, github, backend: Deno.env.get("SUPABASE_URL") }, user.id, to.id));
     if (to.name === "updateBranch") return json(await updateBranch({ pr: runs.pr, store: runs.store, github }, user.id, to.id));
     if (to.name === "startRun") {
       return json(await startRun(runs, user.id, to.id, (await request.json().catch(() => null)) ?? {}));

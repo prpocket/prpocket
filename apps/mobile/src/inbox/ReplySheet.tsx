@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Text } from "react-native";
 
 import type { Agent } from "../agents";
-import { useAgent } from "../agent";
+import { useAgent, useSetup } from "../agent";
 import { useTheme } from "../theme";
 import { text } from "../ui";
 import { Composer } from "./Composer";
@@ -11,8 +11,10 @@ import { useMode } from "./ModeChoice";
 import { useModel } from "./ModelChoice";
 import { type ModelPick, withModel } from "./models";
 import { MAX_INSTRUCTION, wantsAnswer } from "./logic";
+import { knownNow } from "./remember";
 import { Sheet } from "./Sheet";
 import type { RunMode, RunView } from "./types";
+import { useReferences } from "./useReferences";
 import { useSend } from "./useSend";
 
 interface Props {
@@ -33,7 +35,11 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
   const [words, setWords] = useState(start.words);
   // Another try is always at the same change.
   const { mode, setMode } = useMode(start.another ? "" : words, start.mode);
-  const { busy, error, send } = useSend();
+  const { busy, error, sending, send } = useSend();
+  const readOnly = run.readSha !== undefined;
+  // The page it is about was mostly read a moment ago. If not, the server says when the workflow is too old.
+  const [setup] = useState(() => (run.issue ? knownNow().issues : knownNow().prs).get(prId)?.value.setup);
+  const references = useReferences({ readOnly, setup: useSetup(setup), workId: prId, onIssue: run.issue !== undefined });
 
   const { another = false } = start;
   const again = another || start.again === true;
@@ -45,7 +51,7 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
       ...withModel(model),
       ...(another ? { another, includeFailures: freshChecks } : again ? { follows: run.follows, includeFailures: freshChecks } : { follows: run.id }),
       ...(run.issue ? { onIssue: true } : {}),
-    });
+    }, references.items);
     if (started) onStarted(started);
   };
 
@@ -68,10 +74,15 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
         onMode={run.readSha || another || (again && !(start.mode === "change" && wantsAnswer(words))) ? undefined : setMode}
         pick={model}
         onPick={setModel}
+        references={readOnly ? undefined : references}
+        sending={sending}
         busy={busy}
         send={{ ready: words.trim() !== "" && over <= 0, onSend: () => void answer() }}
       />
-      <Text style={[text.small, { color: theme.muted }]}>{another ? anotherHint(agent) : again ? hintAgain(ai, run, mode, freshChecks) : hint(ai, run, mode)}</Text>
+      <Text style={[text.small, { color: theme.muted }]}>
+        {another ? anotherHint(agent) : again ? hintAgain(ai, run, mode, freshChecks) : hint(ai, run, mode)}
+        {run.references ? " The pictures from last time are deleted, so add them again if they still matter." : ""}
+      </Text>
     </Sheet>
   );
 }

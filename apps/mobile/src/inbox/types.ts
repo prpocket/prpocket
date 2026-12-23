@@ -62,6 +62,8 @@ export interface RunView {
   branch?: string;
   /** The earlier run it continues, whether or not it replaces it. */
   follows?: string;
+  /** How many pictures went along. They are deleted when it ends. */
+  references?: number;
   instruction: string;
   stagedSha?: string;
   reason?: string;
@@ -463,6 +465,8 @@ export interface StartOptions {
   another?: boolean;
   /** The id is an issue's, not a pull request's. */
   onIssue?: boolean;
+  /** Ids from `addReference`. */
+  references?: string[];
 }
 
 export interface PrSource extends TicketSource, EditSource {
@@ -472,6 +476,8 @@ export interface PrSource extends TicketSource, EditSource {
   refresh(): Promise<void>;
   /** `requestKey` is reused on a retry, so Claude is never started twice. */
   startRun(prId: string, instruction: string, requestKey: string, options?: StartOptions): Promise<RunView>;
+  /** Keeps a JPEG, as base64, for the next run that names its id. `frame`: it is a moment of a video. */
+  addReference(data: string, frame: boolean): Promise<{ id: string }>;
   /** Opens a PR in the user's fork that adds the workflow Claude runs in. */
   openSetup(prId: string, onIssue?: boolean): Promise<{ url: string; check: string | null }>;
   /** Merges the original project's latest code into the PR's branch. False when it was already there. */

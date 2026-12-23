@@ -14,6 +14,7 @@ import { Sheet } from "./Sheet";
 import { workName } from "./tickets";
 import type { IssueView, RunView } from "./types";
 import { usePicks } from "./usePicks";
+import { useReferences } from "./useReferences";
 import { useSend } from "./useSend";
 
 interface Props {
@@ -27,9 +28,11 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
   const { name: ai } = useAgent();
   const theme = useTheme();
   const [words, setWords] = useState("");
-  const picks = usePicks(words, { setup: useSetup(issue.setup) });
+  const setup = useSetup(issue.setup);
+  const picks = usePicks(words, { setup });
   const { mode } = picks;
-  const { busy, error, send } = useSend();
+  const { busy, error, sending, send } = useSend();
+  const references = useReferences({ setup, workId: issue.id, onIssue: true });
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [reading, setReading] = useState(false);
 
@@ -44,7 +47,7 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
     setPicked(next);
   };
   const start = async () => {
-    const run = await send(issue.id, instruction, { mode, ...(picks.model ? { model: picks.model } : {}), onIssue: true });
+    const run = await send(issue.id, instruction, { mode, ...(picks.model ? { model: picks.model } : {}), onIssue: true }, references.items);
     if (run) onStarted(run);
   };
 
@@ -68,6 +71,8 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
         pick={picks.pick}
         onPick={picks.setPick}
         auto={picks.auto}
+        references={references}
+        sending={sending}
         busy={busy}
       />
       {words === "" && (
@@ -79,7 +84,7 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
           }}
         />
       )}
-      <Button icon="sparkle-fill" label={mode === "ask" ? `Ask ${ai}` : `Solve with ${ai}`} busy={busy} disabled={missing || over > 0} onPress={() => void start()} />
+      <Button icon="sparkle-fill" label={mode === "ask" ? `Ask ${ai}` : `Solve with ${ai}`} busy={busy} disabled={missing || over > 0 || !references.ready} onPress={() => void start()} />
       <Text style={[text.small, { color: theme.muted }]}>
         {mode === "ask"
           ? `${ai} works on a new branch in ${issue.home?.owner}/${issue.home?.repo}.`

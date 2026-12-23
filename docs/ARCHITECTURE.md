@@ -44,6 +44,8 @@ A page shows at once from what the app already knows, and is brought up to date 
 - **Between starts:** the first rows of My PRs, To review and the Inbox, the added projects and the issues the user started on, their GitHub name, and their own public profile. Expo Go has no file storage among this app's packages, so `saved.ts` cuts them into pieces that fit secure storage. Never a run, a comment, code or a token. Signing out clears it.
 - **The session:** the app opens with the saved one, even when it has expired. supabase-js alone would first try to renew it, and offline that ends in the sign-in page after 25 seconds.
 
+A link or a ticket's key that is pasted into the box of the AI's tab is opened the same way (`pointed.ts`), and the box is then about that.
+
 A pull request or issue opened from a project has no id yet. Its page opens with a stand-in (`pendingId`) and asks for the real one itself.
 
 ## Two modes
@@ -103,6 +105,7 @@ Details that matter:
 - **A failed check isn't always the code.** `packages/github/src/failures.ts` reads the log for a refused download, a lost connection or a machine that stopped, and says so only when nothing in the log points at the code. Many projects don't show their logs to PRPocket. Then the app says that instead of guessing.
 - **A run remembers what it was about.** The stored pull request is deleted when it closes, but its runs stay in the user's history (`_shared/history.ts`) until the user deletes them.
 - **The user's choice of model is a fixed word, not a model name.** The workflow turns it into one, and the backend only sends it to a copy that knows it (`version` in `setup.ts`).
+- **Pictures go around GitHub, not through it.** An input, an artifact or a commit would be public in a public fork. So the backend keeps them in a table (`_shared/references.ts`), and the job fetches them with a token that only GitHub can sign (`_shared/references-token.ts`). The step also stops the change if a picture ended up in it. [API.md](API.md#pictures-and-videos) has the steps.
 - **A second opinion is a question about the staged change.** It starts from the staging branch and can't edit. The run page shows it under the change.
 - **Dependencies are not cached.** For Claude they install while it reads, so nobody waits for them, but restoring a cache would delay its start. For Codex and Gemini they install first.
 - **A staging branch is deleted once its change is pushed or discarded.** Those of failed or abandoned runs stay.

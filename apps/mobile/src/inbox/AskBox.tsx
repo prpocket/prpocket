@@ -14,22 +14,26 @@ import { Composer } from "./Composer";
 import { IdeaRow } from "./IdeaRow";
 import { allIssueIdeas, allPrIdeas } from "./ideas";
 import { issueInstruction, tooLong } from "./issue";
+import { LinkSheet } from "./LinkSheet";
 import { type Attachment, buildInstruction, isActive } from "./logic";
 import { planOf } from "./plan";
+import { isBare, isWhole, type Pointed, pointedIn, without } from "./pointed";
 import { knownNow } from "./remember";
 import { groupComments, openConversations } from "./review";
 import type { PrSummary, RunView } from "./types";
 import { useSharedInbox } from "./useInbox";
 import { useLogin } from "./useLogin";
 import { offerOf, usePicks } from "./usePicks";
+import { usePointed } from "./usePointed";
+import { useReferences } from "./useReferences";
 import { useSend } from "./useSend";
 import { useWork } from "./useWork";
 import { WORK_ICON, WorkSheet } from "./WorkSheet";
 
 const workOf = (kind: Work["kind"]) => ({ id, owner, repo, number, title }: PrSummary): Work => ({ kind, id, owner, repo, number, title });
 
-/** Everything Claude can be asked about, what the mode is about and the most urgent first. */
-function useWorks(): Work[] {
+/** Everything the AI can be asked about, what the mode is about and the most urgent first. `opened`: what the user brought here with a link. */
+function useWorks(opened: readonly Work[]): Work[] {
   const { lists } = useSharedInbox();
   const [known] = useState(knownNow);
   const mode = useMode();
@@ -38,12 +42,13 @@ function useWorks(): Work[] {
   const issues = known.saved.projects?.issues;
   return useMemo(() => {
     const first = planOf(mine ?? []);
-    return worksFor(mode, [
+    const all = [
       ...[...first, ...(mine ?? []).filter((pr) => !first.includes(pr))].map(workOf("mine")),
       ...(review ?? []).map(workOf("review")),
       ...(issues ?? []).map((i): Work => ({ kind: "issue", ...i })),
-    ]);
-  }, [mode, mine, review, issues]);
+    ];
+    return worksFor(mode, [...all, ...opened.filter((o) => !all.some((w) => w.id === o.id))]);
+  }, [mode, mine, review, issues, opened]);
 }
 
 /** Ask Claude without looking for the page first. What it is about follows the words, until the user chooses. */
@@ -52,7 +57,8 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
   const merges = agentId === "claude";
   const theme = useTheme();
   const { open: openInbox } = useSharedInbox();
-  const works = useWorks();
+  const [opened, setOpened] = useState<Work[]>([]);
+  const works = useWorks(opened);
   const userMode = useMode();
   const login = useLogin();
   const [turn, setTurn] = useState(0);
@@ -63,7 +69,8 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
   /** What Claude was asked about last here. */
   const [last, setLast] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
-  const { busy, error, send, forgetError } = useSend();
+  const [linking, setLinking] = useState(false);
+  const { busy, error, sending, send, forgetError } = useSend();
   useFocusEffect(
     useCallback(() => {
       openInbox("author");
@@ -88,6 +95,33 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
   const setup = useSetup((pr ?? issue)?.setup);
   const picks = usePicks(words, { offer, attached: own, onAttached, readOnly, setup });
   const { mode, attached } = picks;
+  const references = useReferences({ readOnly, setup, workId: work?.id, onIssue: work?.kind === "issue" });
+
+  const forgetTask = () => {
+    setOwn([]);
+    picks.reset();
+  };
+  const look = usePointed((found, pointed) => {
+    setOpened((all) => [found, ...all.filter((w) => w.id !== found.id)]);
+    setPicked(found.id);
+    setWords((now) => without(now, pointed));
+    setLinking(false);
+    if (found.id !== work?.id) forgetTask();
+  });
+  const looking = look.busy === true;
+  const fromLink = () => {
+    look.forget();
+    setLinking(true);
+  };
+  const sheet = (linking || look.choose) && (
+    <LinkSheet
+      look={look}
+      onClose={() => {
+        setLinking(false);
+        look.forget();
+      }}
+    />
+  );
 
   if (!work) {
     return (
@@ -97,7 +131,9 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
             ? `${ai} can explain a pull request before you review it. Once one waits for you, you can ask about it here.`
             : `${ai} works on your pull requests and issues. Once you have one, you can ask about it here.`}
         </Text>
+        <TextButton icon="link" color={theme.agent} label="Start from a ticket or issue" onPress={fromLink} />
         <TextButton icon="repo" color={theme.agent} label={userMode === "maintaining" ? "Go to your projects" : "Find something to work on"} onPress={() => go("/projects")} />
+        {sheet}
       </View>
     );
   }
@@ -108,28 +144,47 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
   const instruction = issue ? issueInstruction(issue, words, [], mode) : buildInstruction(words, attached);
   const over = tooLong(instruction);
   const loaded = pr !== undefined || issue !== undefined;
-  const ready = loaded && setup?.ready === true && words.trim() !== "" && over === 0 && !blocked;
+  /** Someone who brought an issue here wants it solved, and needn't say so. */
+  const solves = issue !== undefined && mode === "change" && picked === work.id && opened.some((w) => w.id === work.id);
+  const ready = loaded && setup?.ready === true && (words.trim() !== "" || solves) && over === 0 && !blocked && !looking;
 
-  const forgetTask = () => {
-    setOwn([]);
-    picks.reset();
+  /** A link that was just pasted is what this is about. */
+  const follow = (next: string) => {
+    const known = knownNow();
+    const seen = [...known.ticketKeys, ...works.flatMap((w) => w.ticket ?? [])];
+    const pointed: Pointed | null = pointedIn(next, seen);
+    if (!pointed) return look.forget();
+    if (pointed.text === look.pointed?.text || !isWhole(pointed, words, next)) return;
+    // A key inside of a sentence may only be mentioned. It never takes the place of what the user chose.
+    if (isBare(pointed) && (picked !== null || works.some((w) => w.ticket === pointed.key))) return;
+    void look.open(pointed);
   };
   const start = async () => {
     const started = await send(work.id, instruction, {
       mode,
       ...(picks.model ? { model: picks.model } : {}),
       ...(issue ? { onIssue: true } : { includeFailures: attached.some((a) => a.id === "checks") }),
-    });
+    }, references.items);
     if (!started) return;
     setLast(work.id);
     setPicked(null);
     setWords("");
     forgetTask();
+    references.clear();
     onStarted(started);
   };
 
   return (
     <View style={styles.all}>
+      {look.error && !linking && !look.choose && look.pointed && (
+        <View>
+          <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
+            {look.error}
+          </Text>
+          {look.pointed.kind === "ticket" && <Text style={[text.small, { color: theme.muted }]}>You can add a picture of the ticket instead, and say what to do.</Text>}
+          <TextButton icon="sync" label="Look again" onPress={() => look.pointed && void look.open(look.pointed)} />
+        </View>
+      )}
       {(error || problem || over > 0) && (
         <View>
           <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
@@ -142,31 +197,32 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
         top={
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`About ${workLabel(work)}, ${work.title}. Change`}
-            disabled={busy}
+            accessibilityLabel={looking ? "Looking up your link" : `About ${workLabel(work)}, ${work.title}. Change`}
+            disabled={busy || looking}
             hitSlop={6}
             onPress={() => setChoosing(true)}
             style={[styles.about, { backgroundColor: theme.agentSoft }]}
           >
             <Icon name={WORK_ICON[work.kind]} size={14} color={theme.agent} />
             <Text numberOfLines={1} style={[text.small, styles.shrink, { color: theme.text }]}>
-              <Text style={{ fontWeight: "700", color: theme.agent }}>{workLabel(work)}</Text>
-              {`  ${work.title}`}
+              <Text style={{ fontWeight: "700", color: theme.agent }}>{looking ? "Looking up your link" : workLabel(work)}</Text>
+              {looking ? "" : `  ${work.title}`}
             </Text>
-            {loaded || problem ? <Icon name="chevron-down" size={14} color={theme.agent} /> : <ActivityIndicator size="small" color={theme.agent} />}
+            {(loaded || problem) && !looking ? <Icon name="chevron-down" size={14} color={theme.agent} /> : <ActivityIndicator size="small" color={theme.agent} />}
           </Pressable>
         }
         words={words}
         onWords={(next) => {
           setWords(next);
           forgetError();
+          follow(next);
           if (next !== "") return;
           // A clean start, still about the same one unless the next words name another.
           setLast(work.id);
           setPicked(null);
           forgetTask();
         }}
-        placeholder={readOnly ? "What do you want to know?" : "Ask something, or say what to change"}
+        placeholder={readOnly ? "What do you want to know?" : solves ? "Send to solve it, or say more first" : "Ask something, or say what to change"}
         mode={mode}
         onMode={readOnly ? undefined : picks.setMode}
         pick={picks.pick}
@@ -174,12 +230,14 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
         auto={picks.auto}
         attached={attached}
         onRemove={picks.toggle}
+        references={readOnly && references.items.length === 0 ? undefined : references}
+        sending={sending}
         busy={busy}
         send={{ ready, onSend: () => void start() }}
       />
       {loaded && !setup?.ready ? (
         <Button agent kind="quiet" icon="tools" label={`Set up ${ai} here first`} onPress={() => go({ pathname: "/setup/[id]", params: { id: work.id, ...(issue ? { issue: "1" } : {}) } })} />
-      ) : blocked && words !== "" ? (
+      ) : blocked && (words !== "" || solves) ? (
         <View style={[styles.note, { backgroundColor: theme.notice }]}>
           <Text style={[text.small, { color: theme.onNotice }]}>
             {holds?.state === "staged" ? `${ai}'s last change here waits for you. Read it, then push or discard it, before you ask for another.` : `${ai} is already changing something here. You can still ask a question.`}
@@ -197,6 +255,12 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
           }}
         />
       )}
+      {words === "" && !busy && (
+        <View style={styles.start}>
+          <TextButton icon="link" label="Start from a ticket or issue" color={theme.agent} onPress={fromLink} />
+        </View>
+      )}
+      {sheet}
       {choosing && (
         <WorkSheet
           works={works}
@@ -217,5 +281,6 @@ const styles = StyleSheet.create({
   all: { gap: 10 },
   about: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 7, borderRadius: 999, paddingHorizontal: 12, minHeight: 34, maxWidth: "100%" },
   shrink: { flexShrink: 1 },
+  start: { paddingHorizontal: 6, minHeight: 44, justifyContent: "center" },
   note: { borderRadius: 22, padding: 14, gap: 6 },
 });

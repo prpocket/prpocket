@@ -6,6 +6,8 @@ export type AgentId = "claude" | "codex" | "gemini";
 export interface Agent {
   id: AgentId;
   name: string;
+  /** Who runs its models. */
+  maker: string;
   /** What running it uses up, after "your". */
   limits: string;
   /** What a user needs, for choosing. */
@@ -18,15 +20,15 @@ export interface Agent {
 
 export const AGENTS: Record<AgentId, Agent> = {
   claude: {
-    id: "claude", name: "Claude", limits: "Claude limits", price: "Your Claude plan", secret: "CLAUDE_CODE_OAUTH_TOKEN",
+    id: "claude", name: "Claude", maker: "Anthropic", limits: "Claude limits", price: "Your Claude plan", secret: "CLAUDE_CODE_OAUTH_TOKEN",
     needs: "Works with a Claude Pro or Max plan, or with a key from Anthropic. It can also resolve merge conflicts.",
   },
   codex: {
-    id: "codex", name: "Codex", limits: "OpenAI credit", price: "Pay by use", secret: "OPENAI_API_KEY",
+    id: "codex", name: "Codex", maker: "OpenAI", limits: "OpenAI credit", price: "Pay by use", secret: "OPENAI_API_KEY",
     needs: "Works with a key from OpenAI, which you pay by use. A ChatGPT plan can't be used here.",
   },
   gemini: {
-    id: "gemini", name: "Gemini", limits: "Gemini limits", price: "Free to start", secret: "GEMINI_API_KEY",
+    id: "gemini", name: "Gemini", maker: "Google", limits: "Gemini limits", price: "Free to start", secret: "GEMINI_API_KEY",
     needs: "Works with a key from Google AI Studio. The free one has a daily limit and uses Google's faster models.",
   },
 };

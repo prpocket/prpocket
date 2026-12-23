@@ -59,6 +59,8 @@ function setup() {
     trees: {} as Record<string, string>,
     deleteError: null as null | Error,
     replaced: [] as unknown[],
+    /** The pictures on the server, with the run they belong to. */
+    pictures: {} as Record<string, string | null>,
   };
   const github = {
     getPull: async () => ({ open: true, title: "Fix dates", headSha: "a1", baseBranch: "dev", head: { owner: "me", repo: "r", branch: world.prBranch } }),
@@ -114,6 +116,16 @@ function setup() {
     pr: async (user) => (user === "u" ? { owner: "up", repo: "r", number: 1 } : null),
     anyPr: async (user) => (user === "u" ? { owner: "up", repo: "r", number: 1, role: world.role } : null),
     github: async () => github as never,
+    references: {
+      bind: async (user, run, place, ids) => {
+        assert.deepEqual([user, place], ["u", "me/r"]);
+        const free = ids.filter((id) => world.pictures[id] === null);
+        for (const id of free) world.pictures[id] = run;
+        return free.length === ids.length;
+      },
+      release: async (_user, run) => void Object.keys(world.pictures).forEach((id) => world.pictures[id] === run && (world.pictures[id] = null)),
+      drop: async (_user, run) => void Object.keys(world.pictures).forEach((id) => world.pictures[id] === run && delete world.pictures[id]),
+    },
     now: () => now,
     newId: () => world.id,
   };
@@ -669,4 +681,70 @@ test("a run by Claude names no agent, which older workflows would refuse", async
   const run = await startRun(deps, "u", PR, { instruction: "Fix it", requestKey: KEY, agent: "claude" });
   assert.equal("agent" in run, false);
   assert.equal("agent" in world.inputs, false);
+});
+
+const [ONE, TWO] = ["44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555"];
+const withPictures = () => {
+  const all = setup();
+  all.world.workflow = `# ${WORKFLOW_VERSION}\n${WORKFLOW}`;
+  all.world.pictures = { [ONE]: null, [TWO]: null };
+  return all;
+};
+const pictured = { ...body, references: [ONE, TWO] };
+
+test("pictures go along as a number, and are deleted once the run ended", async () => {
+  const { deps, world, stage } = withPictures();
+  assert.equal((await startRun(deps, "u", PR, pictured)).references, 2);
+  assert.equal(world.inputs.references, "2");
+  assert.ok(!JSON.stringify(world.inputs).includes(ONE));
+  world.run = { status: "in_progress", conclusion: null, url: "u" };
+  await getRun(deps, "u", ID);
+  assert.deepEqual(world.pictures, { [ONE]: ID, [TWO]: ID });
+  stage();
+  assert.equal((await getRun(deps, "u", ID)).references, 2, "the user still sees that there were some");
+  assert.deepEqual(world.pictures, {});
+});
+
+test("pictures are deleted when the run fails, never starts or is discarded", async () => {
+  for (const end of ["fails", "never", "discarded"]) {
+    const { deps, world, later } = withPictures();
+    await startRun(deps, "u", PR, pictured);
+    if (end === "fails") world.run = { status: "completed", conclusion: "failure", url: "u" };
+    if (end === "never") later(31 * 60_000);
+    const { state } = end === "discarded" ? await discardRun(deps, "u", ID) : await getRun(deps, "u", ID);
+    assert.equal(state, end === "discarded" ? "discarded" : "failed");
+    assert.deepEqual(world.pictures, {}, end);
+  }
+});
+
+test("a run starts with all of its pictures or not at all, and they can be used again", async () => {
+  const gone = withPictures();
+  delete gone.world.pictures[TWO];
+  await assert.rejects(startRun(gone.deps, "u", PR, pictured), { code: "invalid_request", message: /Add them again/ });
+  assert.equal(gone.world.started, 0);
+  assert.deepEqual(gone.world.pictures, { [ONE]: null });
+  assert.equal(gone.rows[0].state, "failed");
+
+  const refused = withPictures();
+  refused.world.startError = new GitHubError("down", 502);
+  await assert.rejects(startRun(refused.deps, "u", PR, pictured), { code: "github_error" });
+  assert.deepEqual(refused.world.pictures, { [ONE]: null, [TWO]: null });
+});
+
+test("pictures need the newer workflow, a pull request of the user's own, and sensible ids", async () => {
+  const old = withPictures();
+  old.world.workflow = `# prpocket-workflow: 8\n${WORKFLOW}`;
+  await assert.rejects(startRun(old.deps, "u", PR, pictured), { code: "setup_incomplete", message: /Adding pictures needs the newer/ });
+  assert.equal((await startRun(old.deps, "u", PR, body)).references, undefined, "without them it still runs");
+  assert.ok(!("references" in old.world.inputs));
+
+  const others = withPictures();
+  others.world.role = "reviewer";
+  await assert.rejects(startRun(others.deps, "u", PR, { ...pictured, mode: "ask" }), { code: "invalid_request" });
+
+  const id = (n: number) => `44444444-4444-4444-8444-${String(n).padStart(12, "0")}`;
+  for (const references of ["x", [1], ["nope"], [ONE, ONE], Array.from({ length: 15 }, (_, n) => id(n))]) {
+    await assert.rejects(startRun(others.deps, "u", PR, { ...body, references }), { code: "invalid_request" });
+  }
+  assert.equal(others.world.started, 0);
 });

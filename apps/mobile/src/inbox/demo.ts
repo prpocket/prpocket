@@ -14,7 +14,7 @@ const HOME = "https://github.com/prpocket/prpocket";
 const ME = "octocat";
 const SHA = "d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0";
 /** In the demo, everything is ready for every AI. */
-const SETUP: SetupReport = { ready: true, version: 8, agents: ["claude", "codex", "gemini"], checks: [] };
+const SETUP: SetupReport = { ready: true, version: 9, agents: ["claude", "codex", "gemini"], checks: [] };
 /** How long the AI seems to work. Long enough to see the steps, short enough to wait for. */
 export const DEMO_RUN_MS = 14_000;
 const STAGES: [string, number][] = [["Getting your code", 0.15], ["Preparing the project", 0.4], ["Working on the issue", 0.85], ["Checking the result", 1]];
@@ -132,7 +132,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       badges: ["ci_failing"], checks: [{ name: "lint", state: "passed", url: HOME }, { name: "build", state: "failed", url: HOME }],
       failure: { outside: "a download was refused, because its server had too many requests" },
     }),
-    pull("demo-e", "docs-site", 12, "Explain how to run the tests", 24 * 40, { badges: ["stale"] }),
+    pull("demo-e", "docs-site", 12, "Explain how to run the tests", 24 * 40, { badges: ["stale"], setup: { ...SETUP, version: 8, outdated: true } }),
     pull("demo-r1", "notes-app", 222, "Add filters to the notes list", 2, {
       role: "reviewer", author: "hubot", badges: ["review_requested"], reviewers: [{ login: ME, isBot: false, state: "requested" }], head: { owner: "hubot", repo: "notes-app", branch: "filters" },
       body: "Filter notes by label and by date. The choice stays when you come back to the list.",
@@ -317,7 +317,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       return { ...find(pulls, id, "pull request"), ...latestOf(id) };
     },
     async refresh() {},
-    async startRun(prId, instruction, requestKey, { mode = "change", model, follows, another = false } = {}) {
+    async startRun(prId, instruction, requestKey, { mode = "change", model, follows, another = false, references = [] } = {}) {
       advance();
       const id = `demo-run-${requestKey}`;
       const repeat = runs.find((r) => r.id === id);
@@ -330,10 +330,11 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       const reading = pulls.some((p) => p.id === prId && p.role === "reviewer");
       const run = addRun({
         id, prId, mode, instruction, state: "queued", createdAt: at(0), doneAt: now() + DEMO_RUN_MS, outcome: outcomeOf(instruction, mode, another),
-        ...(model ? { model } : {}), ...(agent() !== "claude" ? { agent: agent() } : {}), ...(follows ? { follows } : {}), ...(mode === "change" && active && !another ? { replaces: active.id } : {}), ...(reading ? { readSha: SHA } : {}),
+        ...(model ? { model } : {}), ...(agent() !== "claude" ? { agent: agent() } : {}), ...(follows ? { follows } : {}), ...(mode === "change" && active && !another ? { replaces: active.id } : {}), ...(reading ? { readSha: SHA } : {}), ...(references.length > 0 ? { references: references.length } : {}),
       });
       return view(run);
     },
+    addReference: async () => ({ id: `demo-picture-${count++}` }),
     openSetup: async () => ({ url: HOME, check: "npm test" }),
     async updateBranch(prId) {
       const found = find(pulls, prId, "pull request");

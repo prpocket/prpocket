@@ -1,15 +1,15 @@
-import * as Crypto from "expo-crypto";
-import { useRef, useState } from "react";
-import { Text } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { text } from "../ui";
 import { ModelChoice, useModel } from "./ModelChoice";
-import { type ModelPick, withModel } from "./models";
+import { withModel } from "./models";
+import { AddReferences, ReferenceNote, ReferenceStrip } from "./ReferenceStrip";
 import { Sheet } from "./Sheet";
-import { prSource } from "./source";
-import type { RunView, StartOptions } from "./types";
+import type { RunView, SetupReport, StartOptions } from "./types";
+import { useReferences } from "./useReferences";
+import { useSend } from "./useSend";
 
 interface Props {
   title: string;
@@ -19,29 +19,22 @@ interface Props {
   prId: string;
   instruction: string;
   options: StartOptions;
+  /** Given where pictures can go along: the report of the repository it runs in. */
+  pictures?: SetupReport;
   onClose: () => void;
   onStarted: (run: RunView) => void;
 }
 
 /** Before a ready-made question is sent: what happens, and with which model. */
-export function StartSheet({ title, about, action, prId, instruction, options, onClose, onStarted }: Props) {
+export function StartSheet({ title, about, action, prId, instruction, options, pictures, onClose, onStarted }: Props) {
   const theme = useTheme();
   const [model, setModel] = useModel();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Kept for the same request, so a retry after a lost answer can't start Claude twice.
-  const request = useRef<{ model: ModelPick | null; key: string }>({ model: null, key: "" });
+  const { busy, error, send } = useSend();
+  const references = useReferences({ setup: pictures, workId: prId, onIssue: options.onIssue });
 
   const start = async () => {
-    if (request.current.model !== model) request.current = { model, key: Crypto.randomUUID() };
-    setBusy(true);
-    setError(null);
-    try {
-      onStarted(await prSource.startRun(prId, instruction, request.current.key, { ...options, ...withModel(model) }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
-      setBusy(false);
-    }
+    const run = await send(prId, instruction, { ...options, ...withModel(model) }, references.items);
+    if (run) onStarted(run);
   };
 
   return (
@@ -53,7 +46,20 @@ export function StartSheet({ title, about, action, prId, instruction, options, o
       )}
       <Text style={[text.body, { color: theme.text }]}>{about}</Text>
       <ModelChoice model={model} onModel={setModel} disabled={busy} />
-      <Button icon="sparkle-fill" label={action} busy={busy} onPress={() => void start()} />
+      {pictures && (
+        <View style={styles.pictures}>
+          <AddReferences references={references} busy={busy} />
+          <Text style={[text.small, styles.grow, { color: theme.muted }]}>Add pictures if they help.</Text>
+        </View>
+      )}
+      <ReferenceStrip references={references} busy={busy} />
+      <ReferenceNote references={references} />
+      <Button icon="sparkle-fill" label={action} busy={busy} disabled={!references.ready} onPress={() => void start()} />
     </Sheet>
   );
 }
+
+const styles = StyleSheet.create({
+  pictures: { flexDirection: "row", alignItems: "center", gap: 10 },
+  grow: { flex: 1 },
+});

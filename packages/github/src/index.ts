@@ -417,6 +417,12 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     };
   }
 
+  /** What a workflow run is called, or null when there is no such run. */
+  async getWorkflowRunTitle(owner: string, repo: string, runId: string): Promise<string | null> {
+    const run = await this.orNull(`${repoPath(owner, repo)}/actions/runs/${seg(runId)}`, [403, 404]);
+    return run ? str(run, "display_title") : null;
+  }
+
   /** Names in the root folder of the default branch. */
   async listRoot(owner: string, repo: string): Promise<string[]> {
     const data = await this.request("GET", `${repoPath(owner, repo)}/contents/`);

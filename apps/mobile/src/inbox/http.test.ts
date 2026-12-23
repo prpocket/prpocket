@@ -33,6 +33,19 @@ test("asks for the push that runs checks again only when told to", async () => {
   await assert.rejects(source(() => Response.json({})).prs.rerunChecks("p", "a"), /unexpected/);
 });
 
+test("a picture is sent on its own, and a run only names it", async () => {
+  const { prs, calls } = source(() => Response.json({ id: "r1", state: "queued" }));
+  assert.equal((await prs.addReference("/9j/", true)).id, "r1");
+  await prs.addReference("/9j/", false);
+  await prs.startRun("p", "Fix it", "k", { references: ["r1"] });
+  assert.deepEqual(calls.map((c) => [c.url.split("/v1")[1], c.init?.body]), [
+    ["/references", '{"data":"/9j/","frame":true}'],
+    ["/references", '{"data":"/9j/"}'],
+    ["/prs/p/runs", '{"instruction":"Fix it","requestKey":"k","references":["r1"]}'],
+  ]);
+  await assert.rejects(source(fail(404, "NOT_FOUND")).prs.addReference("/9j/", false), /can't take pictures yet/);
+});
+
 test("asks for the server next to the database, and says how long it took", async () => {
   const lines: string[] = [];
   let sent: unknown;

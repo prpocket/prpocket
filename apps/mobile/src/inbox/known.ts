@@ -76,6 +76,8 @@ export class Known {
   readonly checkups = new Recent<CheckupItem[]>();
   /** The tickets a pull request is about, by its id, and the version of it that was read. */
   readonly tickets = new Recent<{ list: LinkedTicket[]; version: string }>();
+  /** Keys of tickets, one for each Jira project that was seen. */
+  readonly ticketKeys = new Set<string>();
   /** By `boardKey`. */
   readonly boards = new Recent<Board>();
   /** Other people's, by login in lower case. */
@@ -140,7 +142,7 @@ const FRESH_MS = 20_000;
 export const isFresh = (at: number | undefined, changedAt: number, now: number): boolean => at !== undefined && at > changedAt && now - at < FRESH_MS && now >= at;
 
 /** Requests that only open a page or ask GitHub for news change nothing that is on screen. */
-export const changesNothing = (path: string): boolean => /^\/prs\/refresh$|^\/me\/|^\/projects\/[^/]+\/[^/]+\/(pulls|issues)\/\d+$/.test(path);
+export const changesNothing = (path: string): boolean => /^\/prs\/refresh$|^\/references$|^\/me\/|^\/projects\/[^/]+\/[^/]+\/(pulls|issues)\/\d+$/.test(path);
 
 /** Stands in for the id of a project's pull request or issue until the server gives it one. */
 export const pendingId = ({ owner, repo }: ProjectRef, number: number): string => `${owner}~${repo}~${number}`;
