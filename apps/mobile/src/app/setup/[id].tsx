@@ -5,6 +5,7 @@ import { ActivityIndicator, Alert, AppState, StyleSheet, Text, View } from "reac
 import { Button } from "../../Button";
 import { Dock } from "../../inbox/DockBar";
 import { prSource } from "../../inbox/source";
+import { knownNow } from "../../inbox/remember";
 import type { ProjectRef, SetupReport } from "../../inbox/types";
 import { PageScroll, Screen } from "../../page";
 import { MONO, useTheme } from "../../theme";
@@ -16,10 +17,17 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "Something wen
 export default function SetupScreen() {
   const { id, issue } = useLocalSearchParams<{ id: string; issue?: string }>();
   const theme = useTheme();
-  const [pr, setPr] = useState<{ setup: SetupReport; home: ProjectRef } | null>(null);
+  // The page this was opened from has mostly just read it. It is read again behind that.
+  const [pr, setPr] = useState<{ setup: SetupReport; home: ProjectRef } | null>(() => {
+    const known = knownNow();
+    const pull = issue ? undefined : known.prs.get(id)?.value;
+    const seen = issue ? known.issues.get(id)?.value : pull;
+    const home = seen?.home ?? pull?.head;
+    return seen && home ? { setup: seen.setup, home } : null;
+  });
   const [added, setAdded] = useState<{ url: string; check: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"check" | "add" | null>(null);
+  const [busy, setBusy] = useState<"check" | "add" | null>(pr && "check");
   // A double tap can open the question twice, and both can be answered with yes.
   const adding = useRef(false);
 
@@ -35,7 +43,7 @@ export default function SetupScreen() {
     [id, issue],
   );
   useEffect(() => {
-    void load();
+    void load().finally(() => setBusy((now) => (now === "check" ? null : now)));
     // Every step happens on GitHub, so look again when the user comes back.
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") void load();
@@ -45,25 +53,27 @@ export default function SetupScreen() {
 
   if (!pr) {
     return (
-      <View style={[styles.center, { backgroundColor: theme.background }]}>
-        {error ? (
-          <>
-            <Text accessibilityRole="alert" style={[text.body, { color: theme.danger }]}>
-              {error}
-            </Text>
-            <Button
-              icon="sync"
-              label="Try again"
-              onPress={() => {
-                setError(null);
-                void load();
-              }}
-            />
-          </>
-        ) : (
-          <ActivityIndicator accessibilityLabel="Loading" size="large" color={theme.accent} />
-        )}
-      </View>
+      <Screen>
+        <View style={styles.center}>
+          {error ? (
+            <>
+              <Text accessibilityRole="alert" style={[text.body, { color: theme.danger }]}>
+                {error}
+              </Text>
+              <Button
+                icon="sync"
+                label="Try again"
+                onPress={() => {
+                  setError(null);
+                  void load();
+                }}
+              />
+            </>
+          ) : (
+            <ActivityIndicator accessibilityLabel="Loading" size="large" color={theme.accent} />
+          )}
+        </View>
+      </Screen>
     );
   }
 

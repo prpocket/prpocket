@@ -1,7 +1,7 @@
 // The small parts every screen shares.
 import Octicons from "@expo/vector-icons/Octicons";
 import { type ComponentProps, type ReactNode, useState } from "react";
-import { Image, Linking, Pressable, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
+import { Image, Linking, Pressable, StyleSheet, Switch, Text, type TextStyle, View, type ViewStyle } from "react-native";
 
 import { useTheme } from "./theme";
 
@@ -67,6 +67,12 @@ export function TextButton(props: { label: string; icon?: IconName; onPress: () 
   );
 }
 
+/** A switch that sits in the middle of its row. Left alone it sticks to the top on iOS. */
+export function Toggle({ label, ...props }: { label: string; value: boolean; onValueChange: (on: boolean) => void; disabled?: boolean }) {
+  const theme = useTheme();
+  return <Switch accessibilityLabel={label} trackColor={{ true: theme.accent }} style={styles.toggle} {...props} />;
+}
+
 export const text = {
   title: { fontSize: 24, fontWeight: "800", lineHeight: 30, letterSpacing: -0.4 },
   body: { fontSize: 16, lineHeight: 23 },
@@ -75,6 +81,7 @@ export const text = {
 } satisfies Record<string, TextStyle>;
 
 const styles = StyleSheet.create({
+  toggle: { alignSelf: "center" },
   center: { alignItems: "center", justifyContent: "center" },
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, padding: 18, gap: 12 },
   section: { flexDirection: "row", gap: 8, paddingTop: 16, paddingBottom: 2, paddingHorizontal: 8 },

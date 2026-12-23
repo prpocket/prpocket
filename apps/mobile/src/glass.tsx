@@ -30,7 +30,7 @@ export function Glass({ children, style, tint, interactive = false }: Props) {
   const theme = useTheme();
   if (LIQUID) {
     return (
-      <GlassView isInteractive={interactive} tintColor={tint} style={style}>
+      <GlassView isInteractive={interactive} tintColor={tint ?? theme.glassTint} style={style}>
         {children}
       </GlassView>
     );

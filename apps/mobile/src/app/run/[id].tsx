@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { go } from "../../go";
 import { Button } from "../../Button";
@@ -23,7 +23,7 @@ import { useElapsed, useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
 import { showHidden } from "../../inbox/visible";
 import { useTheme } from "../../theme";
-import { Card, Icon, openLink, text, TextButton } from "../../ui";
+import { Card, Icon, openLink, text, TextButton, Toggle } from "../../ui";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
@@ -265,7 +265,7 @@ function Run({ id, branch }: { id: string; branch?: string }) {
               <Card>
                 <View style={[styles.row, styles.tall]}>
                   <Text style={[text.strong, styles.grow, { color: theme.text }]}>Keep it to one commit</Text>
-                  <Switch accessibilityLabel="Keep it to one commit" value={combine} onValueChange={setCombine} disabled={busy} trackColor={{ true: theme.accent }} />
+                  <Toggle label="Keep it to one commit" value={combine} onValueChange={setCombine} disabled={busy} />
                 </View>
                 <Text style={[text.small, { color: theme.muted }]}>
                   {diff.oneCommit.wanted ? "This project asks for one commit per pull request." : "Optional."} A normal push would leave {diff.oneCommit.commits}.

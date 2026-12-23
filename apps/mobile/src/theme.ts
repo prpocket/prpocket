@@ -19,6 +19,8 @@ const light = {
   // See glass.tsx. The glow is the colour behind the page, which the glass picks up.
   glass: "rgba(255,255,255,0.62)",
   glassSolid: "rgba(252,252,255,0.96)",
+  /** In Apple's glass, so words on it stay readable over words behind it. */
+  glassTint: "rgba(255,255,255,0.7)",
   glassEdge: "rgba(255,255,255,0.9)",
   glassShadow: "0 10px 30px rgba(28,26,90,0.18), 0 1px 4px rgba(28,26,90,0.10), inset 0 1px 0 rgba(255,255,255,0.9)",
   glow: "radial-gradient(circle at 12% -4%, rgba(118,108,255,0.24), rgba(118,108,255,0) 46%), radial-gradient(circle at 100% 12%, rgba(64,190,255,0.18), rgba(64,190,255,0) 42%), radial-gradient(circle at 60% 104%, rgba(255,140,200,0.14), rgba(255,140,200,0) 44%)",
@@ -55,6 +57,7 @@ const dark: typeof light = {
   onAccent: "#12112e",
   glass: "rgba(38,40,58,0.55)",
   glassSolid: "rgba(33,36,50,0.97)",
+  glassTint: "rgba(22,24,36,0.7)",
   glassEdge: "rgba(255,255,255,0.16)",
   glassShadow: "0 12px 34px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.14)",
   glow: "radial-gradient(circle at 12% -4%, rgba(104,92,255,0.34), rgba(104,92,255,0) 46%), radial-gradient(circle at 100% 12%, rgba(30,140,220,0.22), rgba(30,140,220,0) 42%), radial-gradient(circle at 60% 104%, rgba(190,70,170,0.18), rgba(190,70,170,0) 44%)",

@@ -1,10 +1,10 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Alert, Linking, StyleSheet, Switch, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Linking, StyleSheet, Text, View } from "react-native";
 
 import { LoadNote } from "../inbox/LoadNote";
 import { useTheme } from "../theme";
-import { Card, text } from "../ui";
+import { Card, text, Toggle } from "../ui";
 import { shownChoices } from "./logic";
 import { pushIsOn, pushProblem, turnPushOff, turnPushOn } from "./push";
 import { useChoices } from "./useChoices";
@@ -50,7 +50,7 @@ export function PushCard() {
       <View style={styles.row}>
         <Text style={[text.strong, styles.grow, { color: theme.text }]}>Notify me</Text>
         {busy && <ActivityIndicator color={theme.accent} accessibilityLabel={going ? "Turning on" : "Turning off"} />}
-        <Switch accessibilityLabel="Notify me" value={going ?? on} onValueChange={(next) => void change(next)} disabled={busy || (problem !== null && !on)} trackColor={{ true: theme.accent }} />
+        <Toggle label="Notify me" value={going ?? on} onValueChange={(next) => void change(next)} disabled={busy || (problem !== null && !on)} />
       </View>
       <Text style={[text.small, { color: theme.muted }]}>
         {problem ?? (on && choices ? "News can take a few minutes to arrive. These choices count for all your phones." : "When Claude finishes, a maintainer writes, a review is requested, a check fails, or your pull request has a conflict or is approved. It can take a few minutes.")}
@@ -62,7 +62,7 @@ export function PushCard() {
           {shownChoices(choices).map(({ kind, label, on: wanted }) => (
             <View key={kind} style={styles.row}>
               <Text style={[text.body, styles.grow, { color: theme.text }]}>{label}</Text>
-              <Switch accessibilityLabel={`Tell me when: ${label}`} value={wanted} onValueChange={(next) => void choose(kind, next)} disabled={isSaving(kind)} trackColor={{ true: theme.accent }} />
+              <Toggle label={`Tell me when: ${label}`} value={wanted} onValueChange={(next) => void choose(kind, next)} disabled={isSaving(kind)} />
             </View>
           ))}
         </View>

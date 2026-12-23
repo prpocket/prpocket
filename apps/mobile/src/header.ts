@@ -12,7 +12,7 @@ export function useHeader() {
     ...(LIQUID
       ? {}
       : Platform.OS === "ios"
-        ? { headerTransparent: true, headerBlurEffect: "systemChromeMaterial" as const, headerLargeStyle: { backgroundColor: "transparent" } }
+        ? { headerTransparent: true, headerBlurEffect: "systemChromeMaterial" as const }
         : solidHeader(theme)),
   };
 }
