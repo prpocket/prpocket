@@ -495,6 +495,14 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     return null;
   }
 
+  /** The error that a failed workflow run left, or null when it left none. */
+  async getRunError(owner: string, repo: string, runId: number): Promise<string | null> {
+    const base = repoPath(owner, repo);
+    const data = await this.orNull(`${base}/actions/runs/${runId}/jobs`, [403, 404]);
+    const failed = (data === null ? [] : list(data, "jobs")).find((job) => (job as { conclusion?: unknown }).conclusion === "failure");
+    return failed ? this.notedErrors(base, num(failed, "id")) : null;
+  }
+
   /** What the failed checks of a commit reported, by check name. Null when GitHub shares nothing. */
   async getFailures(owner: string, repo: string, sha: string): Promise<{ name: string; error: string | null }[]> {
     const base = repoPath(owner, repo);

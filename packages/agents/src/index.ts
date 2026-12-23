@@ -117,6 +117,8 @@ export interface GitHubClient {
   getRunSteps(owner: string, repo: string, runId: number): Promise<JobStep[]>;
   /** What the agent said at the end of a run, or null when it left nothing. Another title finds another message. */
   getRunNote(owner: string, repo: string, runId: number, title?: string): Promise<string | null>;
+  /** The error a failed run left on GitHub, or null when it left none. */
+  getRunError(owner: string, repo: string, runId: number): Promise<string | null>;
 }
 
 /** Must match templates/prpocket-fix.yml. */
@@ -246,7 +248,9 @@ export class WorkflowAdapter implements AgentAdapter {
         this.github.getRunNote(head.owner, head.repo, found.id),
         this.github.getRunSteps(head.owner, head.repo, found.id),
       ]);
-      return { state: "failed", reason: note ? `${name} said: ${sayReport(note)}` : failureReason(found.conclusion, steps, name), url, steps };
+      if (note) return { state: "failed", reason: `${name} said: ${sayReport(note)}`, url, steps };
+      const logged = await this.github.getRunError(head.owner, head.repo, found.id);
+      return { state: "failed", reason: failureReason(found.conclusion, steps, name, { logged, ask: run.mode === "ask" }), url, steps };
     }
     const note = await this.github.getRunNote(head.owner, head.repo, found.id);
     if (run.mode === "ask") {

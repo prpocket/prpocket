@@ -132,7 +132,7 @@ The file has a job for each way of working:
 
 | Job | For | What it may do |
 |---|---|---|
-| `fix` | Claude | Commits and pushes the staging branch itself, through the Claude GitHub App. Can merge, so it can resolve conflicts |
+| `fix` | Claude | Commits and pushes the staging branch itself, with the run's own token. Can merge, so it can resolve conflicts |
 | `work` | Codex, Gemini | Edits files with a token that can only read. The edits leave as a patch |
 | `save` | After `work` | Applies the patch to a clean copy and pushes the staging branch. No AI, no key and none of the project's code |
 | `read` | All three | Reads someone else's pull request. Can write nowhere |

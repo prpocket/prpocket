@@ -22,20 +22,20 @@ test("a stored choice that isn't known counts as none", () => {
 });
 
 const setup = (more: Partial<SetupReport> = {}): SetupReport => ({
-  ready: true, version: TAKES_AGENT, agents: ["claude"], checks: [{ id: "workflow-file", status: "ok", message: "" }, { id: "secret", status: "ok", message: "" }, { id: "claude-app", status: "unknown", message: "" }], ...more,
+  ready: true, version: TAKES_AGENT, agents: ["claude"], checks: [{ id: "workflow-file", status: "ok", message: "" }, { id: "secret", status: "ok", message: "" }], ...more,
 });
 
 test("a repository is ready for an agent once its key is there and the workflow knows it", () => {
   const state = (s: SetupReport, id: "claude" | "codex" | "gemini") => {
     const { ready, outdated, checks } = setupFor(s, id);
-    return [ready, outdated ?? false, checks.find((c) => c.id === "secret")?.status, checks.some((c) => c.id === "claude-app")];
+    return [ready, outdated ?? false, checks.find((c) => c.id === "secret")?.status];
   };
-  assert.deepEqual(state(setup(), "claude"), [true, false, "ok", true]);
-  assert.deepEqual(state(setup(), "codex"), [false, false, "missing", false]);
-  assert.deepEqual(state(setup({ ready: false, agents: ["codex"] }), "codex"), [true, false, "ok", false]);
-  assert.deepEqual(state(setup({ agents: ["codex"], version: 7 }), "codex"), [false, true, "ok", false]);
+  assert.deepEqual(state(setup(), "claude"), [true, false, "ok"]);
+  assert.deepEqual(state(setup(), "codex"), [false, false, "missing"]);
+  assert.deepEqual(state(setup({ ready: false, agents: ["codex"] }), "codex"), [true, false, "ok"]);
+  assert.deepEqual(state(setup({ agents: ["codex"], version: 7 }), "codex"), [false, true, "ok"]);
   // An older backend says neither.
-  assert.deepEqual(state(setup({ agents: undefined, version: undefined }), "gemini"), [false, true, "unknown", false]);
+  assert.deepEqual(state(setup({ agents: undefined, version: undefined }), "gemini"), [false, true, "unknown"]);
   assert.equal(setupFor(setup({ agents: ["gemini"], checks: [{ id: "actions", status: "missing", message: "" }] }), "gemini").ready, false);
 });
 
@@ -43,6 +43,8 @@ test("a run is told about by whoever did it", () => {
   assert.equal(runLabel({ state: "running", mode: "change", agent: "codex" }), "Codex is working");
   assert.equal(runLabel({ state: "running", mode: "ask", agent: "gemini" }), "Gemini is reading the code");
   assert.equal(runLabel({ state: "staged", mode: "change" }), "Claude's change is ready");
+  const during = (label: string, state: "running" | "failed") => runLabel({ state: "running", mode: "ask", stages: [{ label: "Starting a machine", state: "done" }, { label, state }] });
+  assert.deepEqual([during("Getting your code", "running"), during("Reading the code", "running"), during("Reading the code", "failed")], ["Claude is getting ready", "Claude is reading the code", "Claude ran into a problem"]);
   assert.equal(saidOf("Gemini said: It can't be done."), "It can't be done.");
   assert.equal(saidOf("The run failed."), null);
   assert.equal(onlyAnswered({ state: "failed", mode: "change", instruction: "Why is this here?", reason: "Codex said: Because of X." }), true);

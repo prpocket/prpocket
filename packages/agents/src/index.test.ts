@@ -49,6 +49,7 @@ function fakeGitHub() {
       return state.run;
     },
     getRunNote: async (_owner, _repo, _id, title) => (title ? state.check : state.note),
+    getRunError: async () => null,
     getRunSteps: async () => [],
   };
   return { state, client };
@@ -248,12 +249,21 @@ test("a change isn't assumed to have a pull request, and asks for the project's 
   assert.match(fix, /Don't mention committing or pushing/);
 });
 
+test("Claude works with the workflow's own token, so a fork doesn't need the Claude GitHub App", () => {
+  const yml = readFileSync(new URL(`../templates/${FIX_WORKFLOW}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const uses = yml.split("uses: anthropics/claude-code-action@v1").slice(1);
+  assert.equal(uses.length, 3);
+  for (const step of uses) assert.match(step.slice(0, 200), /github_token: \$\{\{ github\.token \}\}/);
+  assert.match(yml, /^  fix:\n[\s\S]*?contents: write/m);
+  assert.ok(!/github\.com\/apps\/claude/.test(yml));
+});
+
 test("reading a stranger's PR gives Claude no way to write, run code or reach the web", () => {
   const yml = readFileSync(new URL(`../templates/${FIX_WORKFLOW}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const [fix, read] = yml.split(/^  read:$/m) as [string, string];
   assert.ok(fix.includes("  fix:\n    if: inputs.pull == ''"));
   assert.ok(read.includes("    if: inputs.pull != ''"));
-  // Read-only, and no id-token: with one, the action would fetch the Claude app's token, which can push.
+  // Read-only, and no id-token, which only the user's pictures need.
   assert.match(read, /^    permissions:\n      contents: read\n    steps:$/m);
   assert.ok(!read.includes("id-token"));
   assert.ok(read.includes("github_token: ${{ github.token }}"));

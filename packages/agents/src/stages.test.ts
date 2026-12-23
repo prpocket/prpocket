@@ -52,6 +52,9 @@ test("a failed run names its step, and suggests trying again only when Claude ha
   ]);
   assert.match(at("Fetch the original project's latest code"), /"Getting your code".*try again/);
   assert.match(at("Run anthropics/claude-code-action@v1"), /while making the change/);
+  const logged = (error: string, ask = false) => failureReason("failure", [{ name: "Run anthropics/claude-code-action@v1", status: "completed", conclusion: "failure", startedAt: null, completedAt: null }], "Claude", { logged: error, ask });
+  assert.equal(logged("Action failed with error: It broke\nmore", true), "Claude stopped with an error while looking for the answer. GitHub's log says: It broke");
+  assert.ok(logged("x".repeat(900)).length < 400);
   assert.match(at("Check that a new commit reached the staging branch"), /no change reached GitHub/);
   assert.match(at("Refuse the default branch"), /another branch/);
   assert.match(failureReason("failure", []), /did not say at which step/);

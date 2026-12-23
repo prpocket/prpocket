@@ -9,9 +9,11 @@ import { Button } from "../../Button";
 import { DiffFile } from "../../inbox/Diff";
 import { Bubble, EarlierTurns } from "../../inbox/EarlierTurns";
 import { againOf } from "../../inbox/history";
+import { isFresh } from "../../inbox/known";
 import { historyWarning, isActive, mergeNote, onlyAnswered, plainText, runLabel } from "../../inbox/logic";
-import { badKey, type ModelPick, modelLabel, strongerTry } from "../../inbox/models";
+import { badKey, type ModelPick, modelLabel, onSetupPage, strongerTry } from "../../inbox/models";
 import { OtherTry } from "../../inbox/OtherTry";
+import { knownNow } from "../../inbox/remember";
 import { ReplyPill } from "../../inbox/ReplyPill";
 import { ReplySheet } from "../../inbox/ReplySheet";
 import { ReportCard } from "../../inbox/ReportCard";
@@ -50,7 +52,10 @@ export default function RunScreen() {
 function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (agent?: AgentId) => void }) {
   const { name: ai } = useAgent();
   const theme = useTheme();
-  const [run, setRun] = useState<RunView | null>(null);
+  const [run, setRun] = useState<RunView | null>(() => {
+    const started = knownNow().started.get(id);
+    return started && isFresh(started.at, 0, Date.now()) ? started.value : null;
+  });
   const [diff, setDiff] = useState<RunDiff | null>(null);
   const [wrap, setWrap] = useState(true);
   const [seenOnGitHub, setSeenOnGitHub] = useState(false);
@@ -202,6 +207,9 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
             )}
             {run.logUrl && badKey(run) && (
               <TextButton link label="Replace the key" icon="key" onPress={() => openLink(`${run.logUrl!.split("/actions/")[0]}/settings/secrets/actions`)} />
+            )}
+            {run.state === "failed" && run.prId && onSetupPage(run) && (
+              <TextButton label="Open the setup page" icon="tools" onPress={() => go({ pathname: "/setup/[id]", params: { id: run.prId!, ...(run.issue ? { issue: "1" } : {}) } })} />
             )}
             {run.references !== undefined && (
               <Text style={[text.small, { color: theme.muted }]}>{working ? "Your pictures went along. PRPocket deletes them when this ends." : "Your pictures went along. PRPocket has deleted them."}</Text>

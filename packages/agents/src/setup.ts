@@ -13,7 +13,7 @@ export interface ForkInspector {
 }
 
 export interface SetupCheck {
-  id: "app-access" | "workflow-file" | "workflow-version" | "actions" | "secret" | "claude-app";
+  id: "app-access" | "workflow-file" | "workflow-version" | "actions" | "secret";
   status: "ok" | "missing" | "unknown";
   message: string;
 }
@@ -36,7 +36,7 @@ const SECRETS = AGENTS.claude.secrets;
 export function readyFor(setup: SetupReport, agent: AgentId): boolean {
   if (agent === "claude") return setup.ready;
   return (
-    setup.checks.every((c) => c.id === "secret" || c.id === "claude-app" || c.status !== "missing") &&
+    setup.checks.every((c) => c.id === "secret" || c.status !== "missing") &&
     (setup.version ?? 0) >= TAKES_AGENT && (setup.agents ?? []).includes(agent)
   );
 }
@@ -86,9 +86,6 @@ export async function checkForkSetup(github: ForkInspector, owner: string, repo:
   if (secrets === null) add("secret", "unknown", `Could not list secrets. Check that ${SECRETS.join(" or ")} is saved.`);
   else if (SECRETS.some((name) => secrets.includes(name))) add("secret", "ok", "A Claude credential is saved.");
   else add("secret", "missing", `Save ${SECRETS.join(" or ")} as an Actions secret on your fork.`);
-
-  // A user's token cannot ask whether a third-party app is installed.
-  add("claude-app", "unknown", "Make sure the Claude GitHub App has access to this fork: https://github.com/apps/claude");
 
   const outdated = file !== null && !file.includes(WORKFLOW_VERSION);
   const version = Number(/^# prpocket-workflow: (\d+)\s*$/m.exec(file ?? "")?.[1] ?? 0);

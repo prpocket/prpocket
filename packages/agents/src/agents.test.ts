@@ -43,7 +43,7 @@ test("the agent is only named when it is not Claude, because older workflows ref
     getDefaultBranch: async () => "main", getBranchSha: async () => "a".repeat(40),
     startWorkflow: async (r: { inputs: Record<string, string> }) => void sent.push(r.inputs),
     findWorkflowRun: async () => ({ id: 1, status: "completed", conclusion: "failure", url: "u" }),
-    getRunSteps: async () => [], getRunNote: async () => "It can't be done.",
+    getRunSteps: async () => [], getRunError: async () => null, getRunNote: async () => "It can't be done.",
   } as unknown as GitHubClient;
   const task = { pr: { owner: "o", repo: "r", number: 1 }, head: { owner: "me", repo: "r", branch: "b" }, instruction: "Fix it" };
   await new WorkflowAdapter(github, () => "id").dispatch(task);
@@ -98,4 +98,10 @@ test("a refused key says which one to replace", () => {
   assert.match(explainFailure("gemini", "Gemini said: You exceeded your current quota"), /limit/);
   assert.match(explainFailure("codex", failureReason("failure", [{ name: "Run openai/codex-action@v1", status: "completed", conclusion: "failure", startedAt: null, completedAt: null }], "Codex")), /OPENAI_API_KEY/);
   assert.equal(explainFailure("codex", "Codex said: The task is unclear."), "Codex said: The task is unclear.");
+});
+
+test("an older workflow without the Claude GitHub App says what to do", () => {
+  const logged = "Action failed with error: Claude Code is not installed on this repository. Please install the Claude Code GitHub App at https://github.com/apps/claude";
+  const reason = failureReason("failure", [{ name: "Run anthropics/claude-code-action@v1", status: "completed", conclusion: "failure", startedAt: null, completedAt: null }], "Claude", { logged, ask: true });
+  assert.match(explainFailure("claude", reason), /Update the workflow on the setup page/);
 });

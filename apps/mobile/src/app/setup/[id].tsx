@@ -10,6 +10,7 @@ import { Dock } from "../../inbox/DockBar";
 import { prSource } from "../../inbox/source";
 import { knownNow } from "../../inbox/remember";
 import type { ProjectRef, SetupReport } from "../../inbox/types";
+import { INSTALL_URL } from "../../inbox/useInstalled";
 import { PageScroll, Screen } from "../../page";
 import { MONO, useTheme } from "../../theme";
 import { Card, Icon, openLink, text, TextButton } from "../../ui";
@@ -132,7 +133,7 @@ export default function SetupScreen() {
     <Screen>
       <Stack.Screen options={{ title: `Set up ${ai}` }} />
       <PageScroll contentContainerStyle={styles.content}>
-        <Text style={[text.title, { color: theme.text }]}>{setup.ready ? "Ready to go" : "One-time setup"}</Text>
+        <Text style={[text.title, { color: theme.text }]}>{!setup.ready ? "One-time setup" : outdated ? "An update is ready" : "Ready to go"}</Text>
         <Text style={[text.body, { color: theme.muted }]}>
           {ai} runs in <Text style={{ color: theme.text, fontWeight: "600" }}>{repo}</Text>, on your account. The original project needs nothing.
         </Text>
@@ -144,7 +145,7 @@ export default function SetupScreen() {
         )}
 
         <Step number={1} title="Give PRPocket access" done={access} hint="Choose only the repositories you want.">
-          <TextButton link icon="link-external" label="Choose repositories" onPress={() => openLink("https://github.com/apps/prpocket/installations/new")} />
+          <TextButton link icon="link-external" label="Choose repositories" onPress={() => openLink(INSTALL_URL)} />
         </Step>
         <Step
           number={2}
@@ -156,7 +157,7 @@ export default function SetupScreen() {
                 ? `It runs "${added.check}" to check each change. Review and merge the pull request.`
                 : "No test command was found, so changes are made without a test. Review and merge the pull request."
               : outdated
-                ? "The new version can run Claude, Codex and Gemini, alone or as a team. If you edited the file, check your changes in the pull request."
+                ? "The new version can run Claude, Codex and Gemini, alone or as a team, and Claude no longer needs its own GitHub app. If you edited the file, check your changes in the pull request."
                 : "PRPocket opens a pull request in your fork, fitted to this project."
           }
         >
@@ -192,11 +193,6 @@ export default function SetupScreen() {
             CLAUDE_CODE_OAUTH_TOKEN
           </Text>
           <TextButton link icon="link-external" label="Add the secret" onPress={() => openLink(`${github}/settings/secrets/actions/new`)} />
-        </Step>
-        )}
-        {!key && (
-        <Step number={5} title="Install the Claude app" done={null} hint="It lets Claude push its work. PRPocket can't check this one.">
-          <TextButton link icon="link-external" label="Open the Claude app" onPress={() => openLink("https://github.com/apps/claude")} />
         </Step>
         )}
 

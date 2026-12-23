@@ -18,7 +18,7 @@ import { Sheet } from "./Sheet";
 import { prSource } from "./source";
 import { InOrder, withPerson } from "./soon";
 import { TextSheet } from "./TextSheet";
-import { useInstalled } from "./useInstalled";
+import { INSTALL_URL, useInstalled } from "./useInstalled";
 import type { Label, ProjectRef } from "./types";
 import { useLogin } from "./useLogin";
 
@@ -41,6 +41,9 @@ interface Props {
   goodbye?: { words: string; onWords: (words: string) => void };
   onClose: (managed: Managed) => void;
 }
+
+/** The account has PRPocket, but mostly not for this repository. */
+const noAccess = (e: unknown, installed: boolean | null): boolean => installed === true && e instanceof ApiError && e.code === "setup_incomplete";
 
 const confirm = ({ title, message, action }: Question, onYes: () => void) =>
   Alert.alert(title, message, [
@@ -73,7 +76,8 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
   /** The project's milestones, while the user is choosing one. */
   const [milestones, setMilestones] = useState<Milestone[] | null>(null);
   // GitHub refuses every change from here where PRPocket isn't installed, so those lead to its own page.
-  const outside = useInstalled(owner, true) === false;
+  const installed = useInstalled(owner, true);
+  const outside = installed === false;
   const onGitHub = () => openLink(item.url);
   // Labels and people show at once and are sent one after the other.
   const [queue] = useState(() => new InOrder());
@@ -81,9 +85,14 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
   const failed = useCallback(
     (e: unknown, writing: boolean) => {
       if (e instanceof ApiError && e.code === "unauthenticated") void signOut();
-      setError(explain(e, writing));
+      const said = explain(e, writing);
+      setError(said);
+      // The message is on top of the page, and most buttons are far below it.
+      if (writing) {
+        Alert.alert("That didn't work", said, [{ text: "OK", style: "cancel" }, noAccess(e, installed) ? { text: "Choose repositories", onPress: () => openLink(INSTALL_URL) } : { text: "Open on GitHub", onPress: () => openLink(item.url) }]);
+      }
     },
-    [signOut],
+    [signOut, installed, item.url],
   );
   const load = useCallback(() => {
     // An answer from before the user changed something must not hide the change.
@@ -123,7 +132,7 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
     queue.add(work, (e) => {
       undo();
       if (e instanceof ApiError && e.code === "unauthenticated") void signOut();
-      Alert.alert(problem, explain(e, true), [{ text: "OK", style: "cancel" }, { text: "Open on GitHub", onPress: () => openLink(item.url) }]);
+      Alert.alert(problem, explain(e, true), [{ text: "OK", style: "cancel" }, noAccess(e, installed) ? { text: "Choose repositories", onPress: () => openLink(INSTALL_URL) } : { text: "Open on GitHub", onPress: () => openLink(item.url) }]);
     });
   };
   const setPerson = (which: List, login: string, on: boolean) =>

@@ -84,6 +84,7 @@ function world() {
     },
     findWorkflowRun: async () => (state.finished ? { id: 1, status: "completed", conclusion: "success", url: "log" } : null),
     getRunNote: async () => "SUMMARY: Done",
+    getRunError: async () => null,
     treeOf: async () => null,
     commitAsUser: async (_h: unknown, base: string, staged: string) => `own:${base}:${staged}`,
     commitsSince: async () => [{ sha: "c1", tree: "t", parents: ["d1"], message: "m" }],

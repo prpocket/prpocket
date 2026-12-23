@@ -107,7 +107,7 @@ const checkCommand = (tools: Tools): string | null =>
   tools.check && tools.install ? "bash /tmp/prpocket-check.sh" : tools.check;
 
 /** Raise when forks should be offered a new copy. */
-export const WORKFLOW_VERSION = "prpocket-workflow: 10";
+export const WORKFLOW_VERSION = "prpocket-workflow: 11";
 
 /** The first version that can fetch pictures the user sends along. */
 export const TAKES_REFERENCES = 9;
@@ -355,7 +355,6 @@ export const fixWorkflow = (tools: Tools, backend: string = BACKEND): string => 
 #      Claude: CLAUDE_CODE_OAUTH_TOKEN (from "claude setup-token") or ANTHROPIC_API_KEY
 #      Codex:  OPENAI_API_KEY
 #      Gemini: GEMINI_API_KEY
-#   3. For Claude only: the Claude GitHub App (https://github.com/apps/claude), for this fork only.
 #
 # Start new PR branches from the original project, not from this fork's default branch,
 # or this file will show up in your pull requests.
@@ -415,8 +414,8 @@ jobs:
       BASH_DEFAULT_TIMEOUT_MS: 900000 # Test suites can take longer than Claude's usual two minutes
       BASH_MAX_TIMEOUT_MS: 900000
     permissions:
-      contents: read # Claude pushes with the Claude app's token, not this one
-      id-token: write
+      contents: write # Claude pushes the staging branch with this, so it doesn't need the Claude GitHub App
+      id-token: write # Only to fetch the user's pictures
     steps:
       - name: Refuse the default branch
         if: inputs.branch == github.event.repository.default_branch
@@ -426,7 +425,7 @@ jobs:
         with:
           ref: refs/heads/\${{ inputs.start || inputs.branch }}
           fetch-depth: 0
-          # Otherwise the read-only workflow token overrides the Claude app token on push.
+          # The action gives Claude the token itself, for as long as it works.
           persist-credentials: false
 
       - name: Record the starting commit and work on a staging branch
@@ -440,6 +439,7 @@ ${steps(tools)}      - uses: anthropics/claude-code-action@v1
         id: claude
         if: inputs.mode != 'ask'
         with:
+          github_token: \${{ github.token }}
           claude_code_oauth_token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: \${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
@@ -487,6 +487,7 @@ ${tools.install ? "            Dependencies are still installing. Before running
         id: ask
         if: inputs.mode == 'ask'
         with:
+          github_token: \${{ github.token }}
           claude_code_oauth_token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: \${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |

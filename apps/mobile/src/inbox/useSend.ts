@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 
 import { ApiError } from "./http";
 import type { Reference } from "./references";
+import { knownNow } from "./remember";
 import { prSource } from "./source";
 import type { TeamStart, TeamView } from "../team/team";
 import type { RunView, StartOptions } from "./types";
@@ -56,7 +57,12 @@ export function useSend() {
     }
   };
   const send = (id: string, instruction: string, options: StartOptions, references: readonly Reference[] = []): Promise<RunView | null> =>
-    deliver([id, instruction, options], references, (key, pictures) => prSource.startRun(id, instruction, key, { ...options, ...pictures }));
+    deliver([id, instruction, options], references, async (key, pictures) => {
+      const known = knownNow();
+      const run = await prSource.startRun(id, instruction, key, { ...options, ...pictures });
+      known.started.set(run.id, run, Date.now());
+      return run;
+    });
   const sendTeam = (start: Omit<TeamStart, "requestKey" | "references">, references: readonly Reference[] = []): Promise<TeamView | null> =>
     deliver(start, references, (requestKey, pictures) => prSource.startTeam({ ...start, requestKey, ...pictures }));
   return { busy, error, sending, send, sendTeam, forgetError: () => setError(null) };

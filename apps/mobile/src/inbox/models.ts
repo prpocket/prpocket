@@ -30,6 +30,9 @@ export const modelLabel = ({ model }: Pick<RunView, "model">): string | null => 
 /** Whether it failed because of the key saved on GitHub. */
 export const badKey = (run: Pick<RunView, "reason" | "agent">): boolean => run.reason?.includes(agentOf(run).secret) ?? false;
 
+/** The reason sends the user to the setup page. Another try would fail the same way. */
+export const onSetupPage = (run: Pick<RunView, "reason">): boolean => /on the setup page/i.test(run.reason ?? "");
+
 const OPINION = "Give a second opinion on your change";
 export const SECOND_OPINION = `${OPINION}
 
@@ -46,6 +49,6 @@ export function strongerTry(run: RunView): { mode: RunMode; words: string } | nu
   if (run.model === "stronger") return null;
   if (run.state === "staged") return { mode: "change", words: "Go over this change again. Check it against everything I asked for, and fix what is wrong or missing." };
   // A key that is refused is refused for every model.
-  if (run.state !== "failed" || badKey(run)) return null;
+  if (run.state !== "failed" || badKey(run) || onSetupPage(run)) return null;
   return run.mode === "ask" ? { mode: "ask", words: "Try again to answer what I asked before." } : { mode: "change", words: "Try again to do what I asked before." };
 }

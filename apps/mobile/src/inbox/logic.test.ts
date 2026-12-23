@@ -44,6 +44,7 @@ test("describes how long ago", () => {
   assert.equal(timeAgo("2026-12-22T11:15:00Z", now), "45 min ago");
   assert.equal(timeAgo("2026-12-22T09:00:00Z", now), "3 h ago");
   assert.equal(timeAgo("2026-12-19T12:00:00Z", now), "3 d ago");
+  assert.deepEqual(["2026-11-02T12:00:00Z", "2026-09-22T12:00:00Z", "2026-01-02T12:00:00Z", "2022-06-05T12:00:00Z"].map((t) => timeAgo(t, now)), ["50 d ago", "3 mo ago", "11 mo ago", "4 y ago"]);
   assert.equal(timeAgo("nonsense", now), "");
 });
 

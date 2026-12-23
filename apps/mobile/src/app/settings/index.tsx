@@ -17,6 +17,7 @@ import { forgetReplies } from "../../inbox/SavedReplies";
 import { prSource } from "../../inbox/source";
 import { forgetMode } from "../../mode";
 import { ModeSwitch } from "../../ModeSwitch";
+import { INSTALL_URL } from "../../inbox/useInstalled";
 import { PageScroll, Screen } from "../../page";
 import { PushCard } from "../../push/PushCard";
 import { forgetTeamPick } from "../../team/pick";
@@ -25,7 +26,6 @@ import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextBu
 import { forgetWelcome } from "../../welcome";
 
 const REPO_URL = "https://github.com/prpocket/prpocket";
-const INSTALL_URL = "https://github.com/apps/prpocket/installations/new";
 
 const factsOf = (ai: string): [IconName, string][] => [
   ["eye", "Shows your open pull requests, and the ones waiting for your review."],

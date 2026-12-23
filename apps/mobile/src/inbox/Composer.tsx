@@ -123,6 +123,11 @@ export function Composer(props: Props) {
           {sending.of === 1 ? "Sending the picture" : `Sending pictures, ${sending.at} of ${sending.of}`}
         </Text>
       )}
+      {busy && !sending && send && (
+        <Text accessibilityLiveRegion="polite" style={[text.small, styles.said, { color: theme.muted }]}>
+          {team ? "Starting the team" : `Starting ${ai}`}
+        </Text>
+      )}
       {references && !busy && <ReferenceNote references={references} />}
       {open === "mode" && onMode && (
         <ModeChoice

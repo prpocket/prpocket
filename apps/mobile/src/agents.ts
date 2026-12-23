@@ -48,7 +48,7 @@ const TAKES_AGENT = 8;
 export function setupFor(setup: SetupReport, agent: AgentId): SetupReport {
   if (agent === "claude") return setup;
   const { secret, name } = AGENTS[agent];
-  const place = setup.checks.filter((c) => c.id !== "secret" && c.id !== "claude-app");
+  const place = setup.checks.filter((c) => c.id !== "secret");
   const knows = (setup.version ?? 0) >= TAKES_AGENT;
   const key = setup.agents?.includes(agent) ?? false;
   return {

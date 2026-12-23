@@ -24,7 +24,6 @@ test("a fork set up with the shipped template is ready", async () => {
     "workflow-version": "ok",
     actions: "ok",
     secret: "ok",
-    "claude-app": "unknown",
   });
 });
 
@@ -39,7 +38,6 @@ test("a missing workflow stops at the file check", async () => {
     "app-access": "ok",
     "workflow-file": "missing",
     secret: "ok",
-    "claude-app": "unknown",
   });
 });
 

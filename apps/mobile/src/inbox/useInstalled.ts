@@ -3,6 +3,9 @@ import { useEffect, useState } from "react";
 import { knownNow } from "./remember";
 import { prSource } from "./source";
 
+/** Where GitHub asks which accounts and repositories PRPocket may work in. */
+export const INSTALL_URL = "https://github.com/apps/prpocket/installations/new";
+
 /**
  * Whether PRPocket's GitHub App is on this account's projects. Without it GitHub lets the app read there and
  * nothing else. Null until that is known. `ask`: a "no" from earlier is asked again, as it may be there by now.

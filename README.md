@@ -98,7 +98,7 @@ The AI you choose runs in **your own fork**, as a GitHub Actions workflow. Not o
 
 | | What you need | What it costs |
 |---|---|---|
-| **Claude** | A token from a Claude Pro or Max plan, or an Anthropic key, and the Claude GitHub App on the fork | Counts against your plan, or paid by use |
+| **Claude** | A token from a Claude Pro or Max plan, or an Anthropic key | Counts against your plan, or paid by use |
 | **Codex** | A key from OpenAI. A ChatGPT plan can't be used here | Paid by use |
 | **Gemini** | A key from Google AI Studio | Free with a daily limit, or paid by use |
 

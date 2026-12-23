@@ -6,7 +6,7 @@ import { News } from "./news.ts";
 import type { Saved } from "./saved.ts";
 import type { Profile } from "../profile/profile.ts";
 import type { LinkedTicket } from "./tickets.ts";
-import type { Badge, Board, CheckupItem, Choices, IssueView, Me, PrDetail, ProjectRef } from "./types.ts";
+import type { Badge, Board, CheckupItem, Choices, IssueView, Me, PrDetail, ProjectRef, RunView } from "./types.ts";
 
 /** Something read from the server. `at` is when it was asked for, in milliseconds. */
 export interface Seen<T> {
@@ -84,6 +84,8 @@ export class Known {
   /** Other people's, by login in lower case. */
   readonly profiles = new Recent<Profile>();
   readonly glimpses = new Recent<Glimpse>(300);
+  /** Runs this app has just started, so that their page doesn't open empty. */
+  readonly started = new Recent<RunView>(5);
   /** The user's inbox. */
   readonly news: News;
   /** The real id of a page that was opened by `pendingId`. */

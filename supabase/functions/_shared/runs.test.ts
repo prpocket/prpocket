@@ -49,6 +49,7 @@ function setup() {
     secrets: ["CLAUDE_CODE_OAUTH_TOKEN"],
     startError: null as null | Error,
     note: null as null | string,
+    error: null as null | string,
     merged: null as null | string,
     inProject: true,
     compared: {} as Record<string, unknown[]>,
@@ -96,6 +97,7 @@ function setup() {
     },
     findWorkflowRun: async () => world.run,
     getRunNote: async () => world.note,
+    getRunError: async () => world.error,
     getFailures: async () => {
       if (world.failures === null) throw new GitHubError("no", 502);
       return world.failures;

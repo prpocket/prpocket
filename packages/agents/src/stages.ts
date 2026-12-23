@@ -29,8 +29,13 @@ const TESTING: (typeof STAGES)[number] = ["Running the project's check", /the pr
 const FAILED = ["failure", "cancelled", "timed_out"];
 const isCleanUp = (step: JobStep): boolean => /^post /i.test(step.name);
 
-/** Why a run ended without a change, for when the agent left no message: which step failed, and whether to try again. */
-export function failureReason(conclusion: string | null, steps: readonly JobStep[], agent = "Claude"): string {
+const MAX_LOGGED = 240;
+
+/**
+ * Why a run ended without a result, for when the agent left no message: which step failed, and whether to try again.
+ * `logged`: the error that the run left on GitHub. `ask`: it was a question.
+ */
+export function failureReason(conclusion: string | null, steps: readonly JobStep[], agent = "Claude", { logged, ask = false }: { logged?: string | null; ask?: boolean } = {}): string {
   if (conclusion === "cancelled" || conclusion === "timed_out") {
     return "The run was stopped before it finished. Either someone cancelled it on GitHub, or it took too long.";
   }
@@ -43,8 +48,12 @@ export function failureReason(conclusion: string | null, steps: readonly JobStep
     return `The pictures you added could not be fetched, so ${agent} did not start and nothing was changed. PRPocket has deleted them. Add them again and try once more.`;
   }
   const [making, checking] = STAGES.slice(-2).map(([, pattern]) => pattern);
-  if (making.test(failed.name)) return `${agent} stopped with an error while making the change. The log on GitHub may say why.`;
-  if (checking.test(failed.name)) return `${agent} finished, but no change reached GitHub. The log on GitHub may say why.`;
+  if (making.test(failed.name)) {
+    const line = logged?.split("\n")[0].replace(/^Action failed with error:\s*/i, "").trim();
+    const stopped = `${agent} stopped with an error while ${ask ? "looking for the answer" : "making the change"}.`;
+    return line ? `${stopped} GitHub's log says: ${line.length > MAX_LOGGED ? `${line.slice(0, MAX_LOGGED)}…` : line}` : `${stopped} The log on GitHub may say why.`;
+  }
+  if (checking.test(failed.name)) return `${agent} finished, but no ${ask ? "answer" : "change"} reached GitHub. The log on GitHub may say why.`;
   const stage = STAGES.find(([, pattern]) => pattern.test(failed.name))?.[0] ?? "Getting ready";
   return `The run failed at "${stage}", in the step "${failed.name}". ${agent} had not started, and nothing was changed. This is often a brief problem on GitHub's side, so try again.`;
 }

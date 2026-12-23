@@ -23,6 +23,10 @@ export const TAKES_AGENT = 8;
 
 /** An agent's own error doesn't say what to do about it. */
 export function explainFailure(agent: AgentId, reason: string): string {
+  // Copies of the workflow before version 11 need it.
+  if (agent === "claude" && /not installed on this repository/i.test(reason)) {
+    return "Claude could not start, because the Claude GitHub App has no access to this fork. Update the workflow on the setup page: the newer one doesn't need that app. Nothing was changed.";
+  }
   if (agent === "claude" && /invalid bearer token|failed to authenticate|invalid x-api-key/i.test(reason)) {
     return "Claude didn't accept the token saved on GitHub. Run claude setup-token on your computer, copy the whole token as one line, and save it again as CLAUDE_CODE_OAUTH_TOKEN.";
   }
@@ -32,7 +36,7 @@ export function explainFailure(agent: AgentId, reason: string): string {
   if (agent === "gemini" && /quota|resource_exhausted|rate limit/i.test(reason)) {
     return "Your Gemini key has reached its limit. The free one allows a number of requests each day, and only the Flash models. Try again tomorrow, or choose the Automatic model.";
   }
-  if (agent === "codex" && /while making the change/i.test(reason)) {
+  if (agent === "codex" && /^Codex stopped with an error/.test(reason)) {
     return "Codex stopped with an error. Most often the key saved as OPENAI_API_KEY is wrong, or its OpenAI account has no credit left. The log on GitHub says which.";
   }
   return reason;

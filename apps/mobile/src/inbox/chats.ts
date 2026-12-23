@@ -51,6 +51,6 @@ export function filterChats(chats: readonly Chat[], query: string): Chat[] {
 }
 
 export function greeting(hour: number, login: string | null): string {
-  const time = hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 18 ? "Good afternoon" : "Good evening";
+  const time = hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 18 ? "Good afternoon" : hour < 5 ? "Working late" : "Good evening";
   return login ? `${time}, ${login}` : time;
 }

@@ -103,4 +103,4 @@ It walks you through signing in, then prints PASS lines and never prints a token
 
 ## Let an AI work in a fork
 
-The app guides you through this: open one of your pull requests and tap **Set up Claude**, or the AI you chose. It covers installing the GitHub App on the fork, merging the workflow file, turning Actions on and saving the AI's key as a secret. Claude also needs the [Claude GitHub App](https://github.com/apps/claude) on that fork.
+The app guides you through this: open one of your pull requests and tap **Set up Claude**, or the AI you chose. It covers installing the GitHub App on the fork, merging the workflow file, turning Actions on and saving the AI's key as a secret. Workflow files older than version 11 also need the [Claude GitHub App](https://github.com/apps/claude) on that fork; updating the file on the setup page ends that.

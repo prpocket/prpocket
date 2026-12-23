@@ -36,5 +36,5 @@ test("a result reads as Claude's own words", () => {
 });
 
 test("greets by the time of day", () => {
-  assert.deepEqual([greeting(2, "mona"), greeting(9, "mona"), greeting(13, null), greeting(20, "mona")], ["Good evening, mona", "Good morning, mona", "Good afternoon", "Good evening, mona"]);
+  assert.deepEqual([greeting(2, "mona"), greeting(9, "mona"), greeting(13, null), greeting(20, "mona")], ["Working late, mona", "Good morning, mona", "Good afternoon", "Good evening, mona"]);
 });

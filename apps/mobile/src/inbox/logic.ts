@@ -54,11 +54,16 @@ export const saidOf = (reason: string): string | null => /^(?:Claude|Codex|Gemin
 export const onlyAnswered = ({ state, mode, instruction = "", reason = "" }: Pick<RunView, "state" | "mode"> & Partial<Pick<RunView, "instruction" | "reason">>): boolean =>
   state === "failed" && mode !== "ask" && saidOf(reason) !== null && wantsAnswer(instruction.split("\n")[0]);
 
-export function runLabel(run: Pick<RunView, "state" | "mode"> & Partial<Pick<RunView, "instruction" | "reason" | "agent">>): string {
+/** The stages before the agent has anything to do. */
+const READYING = /^(Starting a machine|Getting your code|Preparing the project)$/;
+
+export function runLabel(run: Pick<RunView, "state" | "mode"> & Partial<Pick<RunView, "instruction" | "reason" | "agent" | "stages">>): string {
   const { state, mode } = run;
   const { name } = agentOf(run);
   if (state === "answered" || onlyAnswered(run)) return `${name} answered`;
   if (state === "queued") return `${name} is starting`;
+  if (state === "running" && run.stages?.some((s) => s.state === "failed")) return `${name} ran into a problem`;
+  if (state === "running" && run.stages?.some((s) => s.state === "running" && READYING.test(s.label))) return `${name} is getting ready`;
   if (state === "running") return mode === "ask" ? `${name} is reading the code` : `${name} is working`;
   if (state === "staged") return `${name}'s change is ready`;
   if (state === "failed" && mode === "ask") return "No answer";
@@ -312,7 +317,9 @@ export function timeAgo(iso: string, now: number): string {
   if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes} min ago`;
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
-  return `${Math.floor(minutes / (24 * 60))} d ago`;
+  const days = Math.floor(minutes / (24 * 60));
+  if (days < 60) return `${days} d ago`;
+  return days < 365 ? `${Math.floor(days / 30)} mo ago` : `${Math.floor(days / 365)} y ago`;
 }
 
 /** Why a merge of hundreds of files shows only a few. */

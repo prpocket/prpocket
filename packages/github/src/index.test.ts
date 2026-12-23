@@ -346,6 +346,16 @@ test("the agent's closing message is read from the run's annotations", async () 
   assert.equal(await fake(() => ({ status: 403, json: { message: "no" } })).client.getRunNote("me", "app", 5), null);
 });
 
+test("the error of a failed run comes from the job that failed", async () => {
+  const errors = [{ annotation_level: "failure", path: ".github", message: "Claude Code is not installed on this repository." }, { annotation_level: "failure", path: ".github", message: "Process completed with exit code 1." }];
+  const jobs = [{ id: 8, conclusion: "skipped" }, { id: 9, conclusion: "failure" }];
+  const { calls, client } = fake((c) => (c.url.endsWith("/jobs") ? { json: { jobs } } : { json: errors }));
+  assert.equal(await client.getRunError("me", "app", 5), "Claude Code is not installed on this repository.");
+  assert.match(calls[1].url, /check-runs\/9\//);
+  assert.equal(await fake(() => ({ json: { jobs: [{ id: 8, conclusion: "success" }] } })).client.getRunError("me", "app", 5), null);
+  assert.equal(await fake(() => ({ status: 403, json: { message: "no" } })).client.getRunError("me", "app", 5), null);
+});
+
 test("failures come from annotations, then from the log, and a refusal is not an error", async () => {
   const { client } = fake((c) => {
     if (c.url.includes("/actions/runs")) return { json: { workflow_runs: [] } };
