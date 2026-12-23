@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError } from "./http";
+import { knownNow } from "./remember";
 import { prSource } from "./source";
 import { addTickets, type TicketPage } from "./tickets";
 import type { ProjectRef } from "./types";
@@ -33,6 +34,7 @@ export function useTickets({ owner, repo }: ProjectRef): Tickets {
       const mine = ++turn.current;
       try {
         const next = await prSource.listTickets({ owner, repo }, { free: onlyFree, ...(shown?.next ? { after: shown.next } : {}) });
+        if (next.jira) knownNow().ticketKeys.add(`${next.jira.project}-1`);
         if (mine !== turn.current) return;
         setPage(shown ? addTickets(shown, next) : next);
         setFailure(null);
