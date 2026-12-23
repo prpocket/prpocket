@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, Text, TextInput } from "react-native";
 
 import { useAuth } from "../auth/AuthProvider";
@@ -85,18 +85,23 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
         setPicking(null);
       }),
     );
+  // A double tap can open the question twice, and both can be answered with yes. The message would be posted twice.
+  const moving = useRef(false);
   const setState = (state: "open" | "closed") => {
     if (!view) return;
     const words = state === "closed" ? (goodbye?.words.trim() ?? "") : "";
-    confirm(stateQuestion(view.kind, state, words, item), () =>
-      void write(async () => {
+    confirm(stateQuestion(view.kind, state, words, item), async () => {
+      if (moving.current) return;
+      moving.current = true;
+      await write(async () => {
         const next = await prSource.setState(item, number, state, words);
         setChange(next);
         setView({ ...view, state, canClose: state === "open", canReopen: state === "closed" });
         if (next.comment === "posted") goodbye?.onWords("");
         if (next.comment === "failed") setError("It is closed, but your message may not have been posted. It is still below, so you can copy it to GitHub.");
-      }),
-    );
+      });
+      moving.current = false;
+    });
   };
 
   const section = (which: List, title: string, people: ManageView["assignees"], none: string) => {

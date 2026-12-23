@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Share, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useAuth } from "../auth/AuthProvider";
@@ -123,8 +123,12 @@ function ConversationReply({ conversation, thread, pr, url, body, onBody, onClos
   const { path, line, comments } = conversation;
   const last = comments[comments.length - 1];
   const words = body.trim();
+  // A double tap can open the question twice, and both can be answered with yes.
+  const sending = useRef(false);
 
   const send = async () => {
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -136,6 +140,7 @@ function ConversationReply({ conversation, thread, pr, url, body, onBody, onClos
       const message = e instanceof Error ? e.message : "Something went wrong.";
       setError(code === "network" ? `${message} Your reply may have been posted all the same, so look on GitHub before you send it again.` : message);
       setBusy(false);
+      sending.current = false;
     }
   };
   const confirm = () =>
