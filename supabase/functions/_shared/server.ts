@@ -43,9 +43,11 @@ function supabaseStore(db: Db): Store {
         return existing.user_id;
       }
       const { data, error } = await db.auth.admin.createUser({ email: emailFor(id), email_confirm: true });
-      if (error || !data.user) throw new Error(`could not create the account: ${error?.message}`);
-      must(await db.from("profiles").insert({ user_id: data.user.id, github_id: id, login }));
-      return data.user.id;
+      // An earlier sign-in that stopped before the profile was stored leaves the account behind, which would lock this user out.
+      const user = data.user ?? (await db.auth.admin.generateLink({ type: "magiclink", email: emailFor(id) })).data.user;
+      if (!user) throw new Error(`could not create the account: ${error?.message}`);
+      must(await db.from("profiles").upsert({ user_id: user.id, github_id: id, login }));
+      return user.id;
     },
     async saveTokens(userId, row) {
       must(await db.from("github_tokens").upsert({ user_id: userId, ...row }));
