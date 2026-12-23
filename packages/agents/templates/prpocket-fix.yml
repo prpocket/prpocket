@@ -1,4 +1,4 @@
-# prpocket-workflow: 11
+# prpocket-workflow: 12
 # PRPocket: lives at .github/workflows/prpocket-fix.yml on the DEFAULT branch of your fork.
 #
 # The AI works on a staging branch (prpocket/fix-<id>). Your PR only moves when you confirm in the app.

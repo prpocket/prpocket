@@ -72,6 +72,10 @@ test("only the step that fetches pictures can prove which run this is, and readi
     assert.equal(running.length, 2);
     for (const step of running) assert.match(step, /run: \|\n\s+unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL\n/);
   }
+  // Claude's job installs in the background and checks with a script. Both run the project's code.
+  const none = "unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL";
+  assert.ok(job("fix").includes(`nohup bash -c '${none}; (npm ci)`));
+  assert.ok(job("fix").includes(`${none}\n          npm test\n`));
   assert.doesNotMatch(job("read"), /references|id-token/);
   assert.doesNotMatch(job("save"), /references|id-token/);
 });
