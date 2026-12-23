@@ -48,6 +48,7 @@ function setup() {
     merged: null as null | string,
     inProject: true,
     compared: {} as Record<string, unknown[]>,
+    compareFails: "",
     failures: null as null | { name: string; error: string | null }[],
     prBranch: "fix",
     author: "me",
@@ -98,10 +99,10 @@ function setup() {
     commitAsUser: async (_head: unknown, base: string, staged: string) => `own:${base}:${staged}`,
     commitsSince: async () => [{ sha: "b2", tree: "t", parents: world.merged ? ["a1", world.merged] : ["a1"], message: "m" }],
     contains: async () => world.inProject,
-    compare: async (_owner: string, _repo: string, base: string, tip: string) => ({
-      truncated: false,
-      files: world.compared[`${base}...${tip}`] ?? [{ path: "a.js", additions: 1, deletions: 0, status: "modified", sha: "s", patch: "+x" }],
-    }),
+    compare: async (_owner: string, _repo: string, base: string, tip: string) => {
+      if (base === world.compareFails) throw new GitHubError("took too long", 500);
+      return { truncated: false, files: world.compared[`${base}...${tip}`] ?? [{ path: "a.js", additions: 1, deletions: 0, status: "modified", sha: "s", patch: "+x" }] };
+    },
   };
   let now = Date.parse("2026-12-22T10:00:00Z");
   const deps: RunDeps = {
@@ -272,6 +273,10 @@ test("a merge shows only the files Claude decided on, and only if the project ha
   world.inProject = false;
   const all = await getDiff(deps, "u", ID);
   assert.deepEqual([all.files.length, all.merge], [3, undefined]);
+  world.inProject = true;
+  world.compareFails = "d9";
+  const unsure = await getDiff(deps, "u", ID);
+  assert.deepEqual([unsure.files.length, unsure.merge], [3, undefined], "what can't be told apart is shown whole");
 });
 
 test("refuses when the branch moved", async () => {

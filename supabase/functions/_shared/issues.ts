@@ -3,12 +3,11 @@
 // confirmed. The user opens the pull request on GitHub.
 import type { HeadRef } from "../../../packages/agents/src/index.ts";
 import type { ForkInspector, SetupReport } from "../../../packages/agents/src/setup.ts";
-import { checkForkSetup } from "../../../packages/agents/src/setup.ts";
 import { GitHubError, type GitHubRest } from "../../../packages/github/src/index.ts";
 import type { IssueDetail } from "../../../packages/github/src/issues.ts";
 import { ApiError } from "./errors.ts";
-import { type Home, readingHome } from "./home.ts";
-import type { User } from "./inbox.ts";
+import type { Home } from "./home.ts";
+import { readingSetup, type User } from "./inbox.ts";
 import { type Jira, numberOf, parseRef } from "./jira.ts";
 import { type RunStore, type RunView, viewOf } from "./runs.ts";
 import { readTicket, type TicketInfo } from "./tickets.ts";
@@ -106,11 +105,9 @@ export async function getIssue(deps: IssueDeps, user: User, id: string): Promise
   const row = await storedWork(deps.store, user.id, id);
   const { ticket } = row;
   const github = await deps.github();
-  const findingHome = readingHome(github, row, user.login);
-  const [issue, home, setup, run, question, tip] = await Promise.all([
+  const [issue, { home, setup }, run, question, tip] = await Promise.all([
     ticket ? readTicket(deps.jira, github, { ...row, ticket }, user.login) : github.getIssue(row.owner, row.repo, row.number!),
-    findingHome,
-    findingHome.then((home) => (home ? checkForkSetup(github, home.owner, home.repo) : { ready: false, checks: [] })),
+    readingSetup(github, row, user.login),
     deps.runs.latestFor(user.id, id, "change"),
     deps.runs.latestFor(user.id, id, "ask"),
     row.branch && github.getBranchSha(row.branch),
@@ -145,8 +142,9 @@ async function openPullUrl(github: IssueGitHub, issue: IssueDetail & { ticket?: 
 /** Stops working on it. A branch that holds pushed work is kept. */
 export async function forgetIssue(deps: IssueDeps, user: User, id: string): Promise<void> {
   const row = await storedWork(deps.store, user.id, id);
-  const run = await deps.runs.latestFor(user.id, id, "change");
-  if (run && ["queued", "running", "unknown", "staged"].includes(run.state)) throw new ApiError("run_active", `Claude has an open run on this ${row.ticket ? "ticket" : "issue"}. Discard it first.`);
+  // A question reads the branch too, so it can't go before the answer is there.
+  const runs = await Promise.all([deps.runs.latestFor(user.id, id, "change"), deps.runs.latestFor(user.id, id, "ask")]);
+  if (runs.some((run) => run && ["queued", "running", "unknown", "staged"].includes(run.state))) throw new ApiError("run_active", `Claude has an open run on this ${row.ticket ? "ticket" : "issue"}. Discard it first.`);
   if (row.branch) {
     try {
       await (await deps.github()).deleteBranch(row.branch, row.branch.baseSha);

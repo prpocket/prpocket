@@ -27,6 +27,7 @@ function world() {
     madeMeanwhile: false,
     moveFails: null as Error | null,
     startFails: null as Error | null,
+    setupFails: null as Error | null,
     inputs: [] as Record<string, string>[],
     finished: false,
     template: false,
@@ -70,7 +71,10 @@ function world() {
     },
     deleteBranch: async (h: { owner: string; branch: string }, sha: string) => state.branches[at(h)] === sha && delete state.branches[at(h)],
     getFile: async () => `${state.outdated ? "" : `# ${WORKFLOW_VERSION}\n`}git switch -c "prpocket/fix-\${{ inputs.request_id }}"\n          persist-credentials: false\n`,
-    getWorkflowState: async () => "active",
+    getWorkflowState: async () => {
+      if (state.setupFails) throw state.setupFails;
+      return "active";
+    },
     listSecretNames: async () => ["CLAUDE_CODE_OAUTH_TOKEN"],
     startWorkflow: async ({ owner, inputs }: { owner: string; inputs: Record<string, string> }) => {
       assert.equal(owner, "me");
@@ -231,6 +235,25 @@ test("issues belong to their user, private ones are not opened, and runs on a PR
   assert.deepEqual(await openIssue(issueDeps, me, { owner: "up", repo: "app" }, 12), { id: ISSUE });
   await start();
   await assert.rejects(forgetIssue(issueDeps, me, ISSUE), code("run_active"));
+});
+
+test("an issue is shown when its fork's setup can't be read, but not past a limit", async () => {
+  const { state, issueDeps } = world();
+  state.setupFails = new GitHubError("no", 403);
+  const { title, setup } = await getIssue(issueDeps, me, ISSUE);
+  assert.deepEqual([title, setup.ready, setup.checks[0].status], ["Dark mode", true, "unknown"]);
+  state.setupFails = new GitHubError("slow down", 403, { retryAfter: 5 });
+  await assert.rejects(getIssue(issueDeps, me, ISSUE), GitHubError);
+});
+
+test("an issue is kept while Claude is still answering a question on its branch", async () => {
+  const { state, rows, issueDeps, start } = world();
+  await start({ mode: "ask" });
+  await assert.rejects(forgetIssue(issueDeps, me, ISSUE), code("run_active"));
+  assert.equal(state.branches[`me:${NAME}`], "d1");
+  rows[0].state = "answered";
+  await forgetIssue(issueDeps, me, ISSUE);
+  assert.equal(state.removed, true);
 });
 
 test("forgetting an issue deletes its branch only while nothing was pushed to it", async () => {
