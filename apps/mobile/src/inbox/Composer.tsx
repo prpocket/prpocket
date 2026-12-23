@@ -81,7 +81,7 @@ export function Composer(props: Props) {
                 accessibilityRole="button"
                 accessibilityLabel={`${ai} sees: ${a.title}. Remove`}
                 disabled={busy}
-                hitSlop={4}
+                hitSlop={5}
                 onPress={() => props.onRemove?.(a)}
                 style={[styles.chip, { backgroundColor: theme.agentSoft }]}
               >

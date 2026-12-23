@@ -77,6 +77,7 @@ export function NewsList() {
               {problem}
             </Text>
             <Button label="Try again" onPress={load} />
+            {filter === "unread" && <TextButton label="Show all" onPress={() => setFilter("all")} />}
           </View>
         ) : (
           <PageScroll contentContainerStyle={styles.list}>
