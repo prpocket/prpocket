@@ -35,6 +35,7 @@ import { useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
 import { Chip, Segmented } from "../../Segmented";
 import { WaitingSheet } from "../../inbox/WaitingSheet";
+import { MuteRow } from "../../push/MuteRow";
 import { MONO, type Theme, useTheme } from "../../theme";
 import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton } from "../../ui";
 
@@ -225,6 +226,16 @@ export default function PrScreen() {
         </Text>
         <Badges badges={detail.badges} />
         <ItemFacts labels={detail.labels} assignees={detail.assignees} />
+        {!closed && (
+          <MuteRow
+            key={detail.id}
+            pr={detail}
+            onChanged={(muted) => {
+              const seen = known.prs.get(detail.id);
+              if (seen) known.prs.set(detail.id, { ...seen.value, muted }, seen.at);
+            }}
+          />
+        )}
         {canManage && <Button kind="quiet" icon="tools" label="Manage" onPress={() => setManaging(true)} />}
 
         <Segmented

@@ -2,6 +2,7 @@
 // Supabase here, so it is testable offline.
 import { type Badge, badgesFor } from "./badges.ts";
 import type { PrRow } from "./inbox.ts";
+import type { Choices, Kind } from "./notify.ts";
 import type { RunView } from "./runs.ts";
 
 export type NoticeKind = Badge | "run" | "several" | "signed_out" | "welcome";
@@ -21,25 +22,54 @@ const TITLES: Partial<Record<Badge, string>> = {
   conflict: "Merge conflict",
   approved: "Approved",
 };
+/** The user's choice that decides about each. */
+const KIND_OF: Partial<Record<Badge, Kind>> = {
+  needs_reply: "comments",
+  review_requested: "reviews",
+  new_commits: "reviews",
+  ci_failing: "checks",
+  conflict: "conflicts",
+  approved: "approvals",
+};
+/** GitHub works out a conflict only after it was asked, so the first answer can be about something this much older. */
+const PENDING_MS = 10 * 60_000;
 /** More than this at once becomes one notification. */
 const MAX_NOTICES = 3;
 
 const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 const nameOf = (pr: Pick<PrRow, "repo" | "number" | "title">): string => `${pr.repo} #${pr.number}: ${cut(pr.title, 110)}`;
 
-/** One notice for each PR that needs something it didn't need before. `reviewsKnown`: that list was read before. */
-export function prNotices(before: PrRow[], after: PrRow[], reviewsKnown: boolean, now: number): Notice[] {
+const unmutedAt = (row: PrRow): number => (row.unmutedAt ? Date.parse(row.unmutedAt) : 0);
+
+/** Whether a PR was last read before the user turned something on again. Until it is read once more, its news could be older than that. */
+export const readTooEarly = (choices: Choices, row: PrRow): boolean =>
+  Date.parse(row.checkedAt ?? "") < Math.max(unmutedAt(row), ...Object.values(choices).map((c) => c.since));
+
+/** Whether the user wants to hear this, and already did at `seenAt`, when it was not so yet. */
+function wanted(choices: Choices, row: PrRow, badge: Badge, seenAt: number): boolean {
+  const kind = KIND_OF[badge];
+  if (!kind || !choices[kind].on || row.muted) return false;
+  const from = Math.max(choices[kind].since, unmutedAt(row));
+  return from === 0 || seenAt >= from;
+}
+
+/** One notice for each PR that needs something it didn't need before. `reviewsAt`: when that list was last read. */
+export function prNotices(before: PrRow[], after: PrRow[], reviewsAt: string | null, now: number, choices: Choices): Notice[] {
   const known = new Map(before.map((r) => [r.id, r]));
   const notices: Notice[] = [];
   for (const row of after) {
     if (!row.facts) continue;
     const old = known.get(row.id);
     let had: Badge[];
+    let seenAt = Date.parse(old?.checkedAt ?? "");
     if (old?.facts && old.role === row.role) had = badgesFor(old.facts, old.updatedAt, now, old.role);
     // A PR seen for the first time is news only when it asks for a review.
-    else if (!old && row.role === "reviewer" && reviewsKnown) had = badgesFor({ ...row.facts, reviewRequested: false }, row.updatedAt, now, row.role);
-    else continue;
-    const badge = badgesFor(row.facts, row.updatedAt, now, row.role).find((b) => TITLES[b] && !had.includes(b));
+    else if (!old && row.role === "reviewer" && reviewsAt) {
+      had = badgesFor({ ...row.facts, reviewRequested: false }, row.updatedAt, now, row.role);
+      seenAt = Date.parse(reviewsAt);
+    } else continue;
+    const late = (b: Badge) => (b === "conflict" && old?.facts?.mergeablePending ? PENDING_MS : 0);
+    const badge = badgesFor(row.facts, row.updatedAt, now, row.role).find((b) => !had.includes(b) && wanted(choices, row, b, seenAt - late(b)));
     // On someone else's PR, only what is asked of the user matters.
     if (!badge || (row.role === "reviewer" && badge !== "review_requested" && badge !== "new_commits")) continue;
     notices.push({ title: TITLES[badge]!, body: nameOf(row), data: { kind: badge, prId: row.id } });

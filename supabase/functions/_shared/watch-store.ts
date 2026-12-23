@@ -1,4 +1,5 @@
 // The Supabase side of notifications. Deno only.
+import { choicesFrom, type NotifyStore } from "./notify.ts";
 import type { admin } from "./server.ts";
 import type { WatchStore } from "./watch.ts";
 
@@ -13,7 +14,7 @@ const must = <T>({ data, error }: { data: T; error: { message: string } | null }
 const TURN_MS = 100_000;
 const MAX_DEVICES = 10;
 
-export function watchStore(db: Db): WatchStore {
+export function watchStore(db: Db): WatchStore & NotifyStore {
   return {
     async takeUser(now) {
       const due = new Date(now - TURN_MS).toISOString();
@@ -38,6 +39,19 @@ export function watchStore(db: Db): WatchStore {
     async workingRuns(userId) {
       const rows = must(await db.from("runs").select("id").eq("user_id", userId).in("state", ["queued", "running", "unknown"]).order("created_at", { ascending: false }));
       return (rows ?? []).map((r) => r.id);
+    },
+    async choices(userId) {
+      return choicesFrom(must(await db.from("notification_choices").select("kind, enabled, enabled_at").eq("user_id", userId)) ?? []);
+    },
+    async choose(userId, kind, on, at) {
+      const rows = db.from("notification_choices");
+      if (!on) must(await rows.upsert({ user_id: userId, kind, enabled: false }));
+      else must(await rows.update({ enabled: true, enabled_at: new Date(at).toISOString() }).eq("user_id", userId).eq("kind", kind).eq("enabled", false));
+    },
+    async mute(userId, prId, muted, at) {
+      const rows = db.from("pull_requests");
+      if (muted) must(await rows.update({ muted }).eq("user_id", userId).eq("id", prId));
+      else must(await rows.update({ muted, unmuted_at: new Date(at).toISOString() }).eq("user_id", userId).eq("id", prId).eq("muted", true));
     },
   };
 }

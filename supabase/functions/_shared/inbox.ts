@@ -36,6 +36,10 @@ export interface PrRow {
   checkedAt: string | null;
   /** When the user last opened it from a project. Null when it is on one of their lists. */
   visitedAt: string | null;
+  /** The user wants no news of it. */
+  muted: boolean;
+  /** When the user last ended that. What came before is not told. */
+  unmutedAt: string | null;
 }
 
 export type RowUpdate = Partial<Pick<PrRow, "title" | "url" | "updatedAt" | "factsUpdatedAt">> & {
@@ -92,6 +96,8 @@ export interface InboxDeps {
   github: () => Promise<InboxGitHub>;
   runs?: Pick<RunStore, "activeFor" | "latestFor">;
   now: () => number;
+  /** PRs to read again in a refresh, although nothing says they changed. */
+  readAgain?: (row: PrRow) => boolean;
 }
 
 export type { Role };
@@ -114,6 +120,8 @@ export interface PrSummary {
   author?: string;
   updatedAt: string;
   activeRun?: RunView;
+  /** Missing on a PR that is on neither list: there is no news of those. */
+  muted?: boolean;
 }
 
 export interface PrDetail extends PrSummary {
@@ -165,6 +173,7 @@ const summary = (row: PrRow, now: number): PrSummary => ({
   role: row.role,
   ...(row.role === "reviewer" && row.author ? { author: row.author } : {}),
   updatedAt: new Date(row.updatedAt).toISOString(),
+  ...(row.visitedAt ? {} : { muted: row.muted }),
 });
 
 // Facts from before something was tracked, or read for the other role, are read again.
@@ -308,7 +317,7 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
     .filter(outdated)
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   const light = live
-    .filter((r) => !outdated(r) && unsettled(r, deps.now()))
+    .filter((r) => !outdated(r) && (unsettled(r, deps.now()) || deps.readAgain?.(r)))
     .sort((a, b) => Date.parse(a.checkedAt ?? a.updatedAt) - Date.parse(b.checkedAt ?? b.updatedAt));
 
   await pool([...share(full, MAX_FULL), ...share(light, MAX_LIGHT)], 4, async (row) => {
@@ -506,6 +515,7 @@ export type Route = { name: "list"; cursor: string | null; role: Role } | { name
   | { name: "review"; id: string }
   | { name: "reply" | "resolve"; id: string; thread: string }
   | { name: "checkup"; id: string }
+  | { name: "mute"; id: string }
   | { name: "tickets"; id: string }
   | { name: "squash"; id: string }
   | { name: "startRun"; id: string }
@@ -533,6 +543,7 @@ export function route(method: string, url: string): Route {
     if (method === "POST" && rest.length === 4 && rest[1] === "conversations" && (rest[3] === "reply" || rest[3] === "resolve")) {
       return { name: rest[3], id: rest[0], thread: rest[2] };
     }
+    if (method === "PUT" && rest.length === 2 && rest[1] === "mute") return { name: "mute", id: rest[0] };
     if (method === "GET" && rest.length === 2 && rest[1] === "tickets") return { name: "tickets", id: rest[0] };
     if (method === "GET" && rest.length === 1) return { name: "detail", id: rest[0] };
   }

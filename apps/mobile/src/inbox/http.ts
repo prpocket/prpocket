@@ -1,7 +1,7 @@
 // The real data source, following docs/API.md sections 4 and 5.
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
 import { ticketCalls } from "./ticketsHttp.ts";
-import type { Board, CheckupItem, IssuePage, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, PullDraft, ProjectRef, ProjectView, PrSource, RunDiff, RunHistory, RunView, StartedIssue } from "./types.ts";
+import type { Board, CheckupItem, Choices, IssuePage, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, PullDraft, ProjectRef, ProjectView, PrSource, RunDiff, RunHistory, RunView, StartedIssue } from "./types.ts";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -247,6 +247,19 @@ export function httpPrSource({ supabaseUrl, getToken, onWrite, onWritten, fetch:
     },
     async removePhone(expoToken) {
       await call("/me/push-token", "DELETE", { expoToken });
+    },
+    async getChoices() {
+      // An older backend answers this as it does GET /me.
+      const answer = (await call("/me/notifications", "GET")) as { kinds?: Choices } | null;
+      return answer?.kinds ?? null;
+    },
+    async setChoice(kind, on) {
+      const answer = (await call("/me/notifications", "PUT", { kind, on })) as { kinds?: Choices } | null;
+      if (answer?.kinds?.[kind] !== on) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+    },
+    async setMuted(prId, muted) {
+      const answer = (await call(`/prs/${encodeURIComponent(prId)}/mute`, "PUT", { muted })) as { muted?: boolean } | null;
+      if (answer?.muted !== muted) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
     },
     async list(cursor, role) {
       const params = [role === "reviewer" ? "role=reviewer" : "", cursor ? `cursor=${encodeURIComponent(cursor)}` : ""].filter(Boolean).join("&");

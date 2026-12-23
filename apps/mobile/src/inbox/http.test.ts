@@ -116,6 +116,19 @@ test("reads the history page by page, and deletes from it", async () => {
   await assert.rejects(source(() => Response.json({})).prs.listRuns({}), /unexpected/);
 });
 
+test("reads and saves what to be notified about, and notices a backend without choices", async () => {
+  const kinds = { checks: false };
+  const { prs, calls } = source(() => Response.json({ kinds, muted: true }));
+  assert.deepEqual(await prs.getChoices(), kinds);
+  await prs.setChoice("checks", false);
+  await prs.setMuted("a/b", true);
+  assert.deepEqual(calls.map((c) => [c.init?.method, c.url.split("/v1")[1], c.init?.body]), [
+    ["GET", "/me/notifications", undefined], ["PUT", "/me/notifications", '{"kind":"checks","on":false}'], ["PUT", "/prs/a%2Fb/mute", '{"muted":true}'],
+  ]);
+  await assert.rejects(prs.setChoice("checks", true), /unexpected/);
+  assert.equal(await source(() => Response.json({ login: "octocat", installations: [] })).prs.getChoices(), null);
+});
+
 test("starts and confirms runs with a JSON body", async () => {
   const view = { id: "r1", state: "queued", instruction: "fix", createdAt: "2026-12-22T00:00:00Z" };
   const { prs, calls } = source(() => Response.json(view));

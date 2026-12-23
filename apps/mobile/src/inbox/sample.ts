@@ -108,5 +108,8 @@ export const samplePrSource: PrSource = {
   deleteAccount: noDetails,
   addPhone: noDetails,
   removePhone: noDetails,
+  getChoices: async () => null,
+  setChoice: noDetails,
+  setMuted: noDetails,
   async refresh() {},
 };

@@ -1,3 +1,17 @@
+/** What can be turned off, in the words of Settings, and in its order. */
+const CHOICES: [kind: string, label: string][] = [
+  ["claude", "Claude finishes"],
+  ["comments", "Someone comments or asks for changes"],
+  ["reviews", "There is something for you to review"],
+  ["checks", "A check fails"],
+  ["conflicts", "There is a merge conflict"],
+  ["approvals", "Your pull request is approved"],
+];
+
+/** The switches to show: those that both this app and the backend know. */
+export const shownChoices = (choices: Record<string, boolean>) =>
+  CHOICES.filter(([kind]) => typeof choices[kind] === "boolean").map(([kind, label]) => ({ kind, label, on: choices[kind] }));
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The page a tapped notification opens. Ids are checked, so nothing else can be opened. */

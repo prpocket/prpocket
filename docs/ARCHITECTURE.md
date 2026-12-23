@@ -93,7 +93,7 @@ Details that matter:
 - **A second opinion is a question about the staged change.** It starts from the staging branch and can't edit. The run page shows it under the change.
 - **Dependencies are not cached.** They install while Claude reads, so nobody waits for them, but restoring a cache would delay Claude's start.
 - **A staging branch is deleted once its change is pushed or discarded.** Those of failed or abandoned runs stay.
-- **Notifications come from looking, not from webhooks.** A timer in the database calls `watch`, which compares each pull request with what was stored (`_shared/watch.ts`, `_shared/push.ts`).
+- **Notifications come from looking, not from webhooks.** A timer in the database calls `watch`, which compares each pull request with what was stored (`_shared/watch.ts`, `_shared/push.ts`). What the user turned off or muted (`_shared/notify.ts`) is still read and stored, only not told, so turning it on again brings no flood.
 
 ### Reading someone else's pull request
 

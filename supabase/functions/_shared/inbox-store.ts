@@ -22,6 +22,8 @@ const toRow = (r: Record<string, any>): PrRow => ({
   factsUpdatedAt: r.facts_updated_at,
   checkedAt: r.checked_at,
   visitedAt: r.visited_at,
+  muted: r.muted,
+  unmutedAt: r.unmuted_at,
 });
 
 const SYNCED = { author: "synced_at", reviewer: "reviews_synced_at" } as const;

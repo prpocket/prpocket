@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pathOf } from "./logic.ts";
+import { pathOf, shownChoices } from "./logic.ts";
+
+test("only what both the app and the backend know can be turned off", () => {
+  assert.deepEqual(shownChoices({ weather: true, checks: false, claude: true }), [
+    { kind: "claude", label: "Claude finishes", on: true },
+    { kind: "checks", label: "A check fails", on: false },
+  ]);
+});
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
