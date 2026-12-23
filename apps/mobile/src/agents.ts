@@ -44,6 +44,13 @@ export const agentOf = (run: { agent?: AgentId } | null | undefined): Agent => A
 /** The first workflow version that can run anything but Claude. */
 const TAKES_AGENT = 8;
 
+/** Who to offer first for another try: an AI that is ready there and didn't do the first one. While that isn't known, the user's own. */
+export function rivalOf(first: AgentId, chosen: AgentId, setup: SetupReport | undefined): AgentId {
+  if (!setup) return chosen;
+  const ready = [chosen, ...AGENT_LIST.map((a) => a.id)].filter((id) => setupFor(setup, id).ready);
+  return ready.find((id) => id !== first) ?? ready[0] ?? chosen;
+}
+
 /** The report of a repository as it is for this agent. The server's own verdict is about Claude. */
 export function setupFor(setup: SetupReport, agent: AgentId): SetupReport {
   if (agent === "claude") return setup;

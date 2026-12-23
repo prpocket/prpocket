@@ -243,7 +243,7 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
             <ReplyPill onPress={() => setReply({ mode: "change", words: "" })} />
           </ChosenScope>
         )}
-        {staged && !run.other && !diff?.merge && <TextButton icon="git-compare" label="Ask for another try and compare" onPress={() => void anotherTry(run)} />}
+        {staged && !run.other && diff && !diff.merge && <TextButton icon="git-compare" label="Ask for another try and compare" onPress={() => void anotherTry(run)} />}
         {stronger && <TextButton icon="zap" label="Try again with a stronger model" onPress={() => setReply({ ...stronger, model: "stronger" })} />}
 
         {run && (

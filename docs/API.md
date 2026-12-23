@@ -237,7 +237,7 @@ interface TeamView extends TeamLine {
 
 ### Questions and follow-ups
 
-- `another: true` starts the same task over, next to a finished change that was not pushed. That change becomes `aside`, and `RunView.other` on each names the other. At most two. Pushing one discards the other; when one fails or is discarded, the other is current again. Neither is told about the other.
+- `another: true` starts the same task over, next to a finished change that was not pushed. That change becomes `aside`, and `RunView.other` on each names the other. At most two. Pushing one discards the other; when one fails or is discarded, the other is current again. Neither is told about the other. The second can be by another agent than the first.
 - A question runs next to a change, one of each per PR. It never blocks updating or combining the branch.
 - A follow-up to a change that isn't pushed yet starts from that change's staging branch and takes its place (`replaced`). If the follow-up fails or is discarded, the earlier change is `staged` again. Its branch is deleted once the follow-up is pushed.
 - It is refused with `branch_moved` when the PR branch changed since that change, because the result could undo someone's commits.

@@ -171,6 +171,17 @@ test("the demo has a team in every state that waits for the user, and each can g
   assert.deepEqual([(await demo.stopTeam("demo-team-stuck")).why, (await demo.stopTeam("demo-team-plan")).state], ["user", "stopped"]);
 });
 
+test("two AIs can be compared at once, and another try can be by any of them", async () => {
+  const { demo, wait } = world();
+  const ready = await demo.getRun("demo-run-4");
+  assert.deepEqual([canCompare(ready), ready.agent, ready.other?.id, ready.other?.agent], [true, "codex", "demo-run-3", undefined]);
+  const second = await demo.startRun("demo-a", "Again", "k", { another: true, agent: "gemini" });
+  assert.equal(second.agent, "gemini");
+  wait();
+  assert.match((await demo.getRun(second.id)).report?.summary ?? "", /Gemini/);
+  assert.equal((await demo.getRun("demo-run-2")).other?.agent, "gemini");
+});
+
 test("two tries, follow-ups and answers behave like the real ones", async () => {
   const { demo, wait } = world();
   const second = await demo.startRun("demo-a", "Again", "k", { another: true });

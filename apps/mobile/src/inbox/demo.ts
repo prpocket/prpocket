@@ -18,7 +18,7 @@ import { demoNotes } from "./demo-notes.ts";
 const HOME = "https://github.com/prpocket/prpocket";
 const ME = "octocat";
 const SHA = "d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0";
-/** In the demo, everything is ready for every AI. */
+/** In the demo, everything is ready for every AI, except that one pull request has no key for Gemini. */
 const SETUP: SetupReport = {
   ready: true, version: 12, agents: ["claude", "codex", "gemini"],
   checks: (["app-access", "workflow-file", "workflow-version", "actions", "secret"] as const).map((id) => ({ id, status: "ok", message: "" })),
@@ -142,7 +142,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       badges: ["ci_failing"], checks: [{ name: "lint", state: "passed", url: HOME }, { name: "build", state: "failed", url: HOME }],
       failure: { outside: "a download was refused, because its server had too many requests" },
     }),
-    pull("demo-e", "docs-site", 12, "Explain how to run the tests", 24 * 40, { badges: ["stale"], setup: { ...SETUP, version: 8, outdated: true } }),
+    pull("demo-e", "docs-site", 12, "Explain how to run the tests", 24 * 40, { badges: ["stale"], setup: { ...SETUP, version: 8, outdated: true, agents: ["claude", "codex"] } }),
     pull("demo-r1", "notes-app", 222, "Add filters to the notes list", 2, {
       role: "reviewer", author: "hubot", badges: ["review_requested"], reviewers: [{ login: ME, isBot: false, state: "requested" }], head: { owner: "hubot", repo: "notes-app", branch: "filters" },
       body: "Filter notes by label and by date. The choice stays when you come back to the list.",
@@ -213,6 +213,10 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     return run;
   };
   const finished = (run: DemoRun): DemoRun => Object.assign(run, run.outcome.report ? { report: run.outcome.report, stagedSha: SHA } : {}, run.outcome.answer ? { answer: run.outcome.answer } : {}, run.outcome.check ? { check: run.outcome.check } : {});
+  // Two AIs at the same task, ready to compare.
+  const guide = "Say how to run a single test, and what to do when the dialog's test fails.";
+  finished(addRun({ id: "demo-run-3", prId: "demo-e", mode: "change", state: "aside", instruction: guide, createdAt: at(30), outcome: { files: [DIALOG], report: { summary: "The dialog now says what went wrong, so a failing test is easier to read.", items: [{ status: "done", text: "Say what to do when the dialog's test fails" }, { status: "not_done", text: "Say how to run a single test" }], tests: { result: "failed", note: "npm test, 1 of 214 failed" }, unsure: ["Where should the part about a single test go?"] } } }));
+  finished(addRun({ id: "demo-run-4", prId: "demo-e", mode: "change", state: "staged", agent: "codex", model: "stronger", instruction: guide, createdAt: at(29), outcome: { files: [DIALOG, TEST], report: { summary: "The dialog shows an error, and a new test is the example of how to run just one.", items: [{ status: "done", text: "Say what to do when the dialog's test fails" }, { status: "done", text: "Say how to run a single test" }], tests: { result: "passed", note: "npm test, 215 tests" }, unsure: [] } } }));
   finished(addRun({ id: "demo-run-1", prId: "demo-a", mode: "ask", state: "answered", instruction: "Why does the check fail on Windows only?", createdAt: at(5), outcome: { answer: "Because of the path in `scripts/copy.js`, line 14.\n\nIt joins folders with `/`, so the check on line 21 never matches on Windows." } }));
   finished(addRun({ id: "demo-run-2", prId: "demo-a", mode: "change", state: "staged", instruction: "Do what hubot asked: rename the method and show an error.", createdAt: at(0.4), outcome: { report: REPORT, files: [SERVICE, DIALOG] } }));
 
@@ -284,12 +288,12 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     return { latestRun: change && view(change), latestQuestion: question && view(question) };
   };
 
-  function outcomeOf(instruction: string, mode: "change" | "ask", another: boolean): DemoRun["outcome"] {
+  function outcomeOf(instruction: string, mode: "change" | "ask", another: boolean, by: AgentId): DemoRun["outcome"] {
     if (mode === "change") {
       return {
         files: another ? [SERVICE, DIALOG, TEST] : [SERVICE, DIALOG],
         report: {
-          summary: `This is the demo, so ${AGENTS[agent()].name} didn't really work on “${shorten(instruction)}”. With your account, what it did for you is here.`,
+          summary: `This is the demo, so ${AGENTS[by].name} didn't really work on “${shorten(instruction)}”. With your account, what it did for you is here.`,
           items: [{ status: "done", text: "The change below is an example" }, ...(another ? [{ status: "done" as const, text: "This second try also adds a test" }] : [])],
           tests: { result: "passed", note: "npm test, 214 tests" },
           unsure: [],
@@ -299,7 +303,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     if (isOpinion({ instruction })) return { answer: "**Fix one thing first.** (An example from the demo.)\n\n1. `src/share/share.service.ts`, line 14: `days` can be negative, which makes a link that has already expired. Refuse values below 1." };
     if (instruction.startsWith(EXPLAIN.split("\n")[0])) return { answer: "**What it does.** The notes list gets filters for label and date, and remembers them. (An example from the demo.)\n\n**Look here first.** `src/notes/filter.ts`, where both filters are combined.\n\n**What could go wrong.** An empty label hides every note, and there is no test for it.\n\n**Ask the author.** Should the filter also apply to search?" };
     if (instruction.startsWith("Write the title and description")) return { answer: "Title: Make the Export button work on small screens\n\nThe bottom bar covered the button, so taps never reached it. The button now sits above the bar.\n\nFixes #220" };
-    return { answer: `This is the demo, so ${AGENTS[agent()].name} didn't really look at “${shorten(instruction)}”.\n\nWith your account, the answer is here, with the files and lines it relies on.` };
+    return { answer: `This is the demo, so ${AGENTS[by].name} didn't really look at “${shorten(instruction)}”.\n\nWith your account, the answer is here, with the files and lines it relies on.` };
   }
 
   const summary = ({ id, owner, repo, number, title, url, badges, role, author, updatedAt, muted }: PrDetail): PrSummary => {
@@ -369,7 +373,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       return { ...find(pulls, id, "pull request"), ...latestOf(id) };
     },
     async refresh() {},
-    async startRun(prId, instruction, requestKey, { mode = "change", model, follows, another = false, references = [] } = {}) {
+    async startRun(prId, instruction, requestKey, { mode = "change", model, follows, another = false, agent: by = agent(), references = [] } = {}) {
       advance();
       const id = `demo-run-${requestKey}`;
       const repeat = runs.find((r) => r.id === id);
@@ -381,8 +385,8 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       else if (mode === "change" && active) active.state = "replaced";
       const reading = pulls.some((p) => p.id === prId && p.role === "reviewer");
       const run = addRun({
-        id, prId, mode, instruction, state: "queued", createdAt: at(0), doneAt: now() + DEMO_RUN_MS, outcome: outcomeOf(instruction, mode, another),
-        ...(model ? { model } : {}), ...(agent() !== "claude" ? { agent: agent() } : {}), ...(follows ? { follows } : {}), ...(mode === "change" && active && !another ? { replaces: active.id } : {}), ...(reading ? { readSha: SHA } : {}), ...(references.length > 0 ? { references: references.length } : {}),
+        id, prId, mode, instruction, state: "queued", createdAt: at(0), doneAt: now() + DEMO_RUN_MS, outcome: outcomeOf(instruction, mode, another, by),
+        ...(model ? { model } : {}), ...(by !== "claude" ? { agent: by } : {}), ...(follows ? { follows } : {}), ...(mode === "change" && active && !another ? { replaces: active.id } : {}), ...(reading ? { readSha: SHA } : {}), ...(references.length > 0 ? { references: references.length } : {}),
       });
       return view(run);
     },

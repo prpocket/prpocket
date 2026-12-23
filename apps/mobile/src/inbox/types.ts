@@ -486,6 +486,8 @@ export interface StartOptions {
   follows?: string;
   /** Starts over next to the finished change, which is set aside so the user can compare them. */
   another?: boolean;
+  /** Who does it, when that isn't the AI the user chose. */
+  agent?: AgentId;
   /** The id is an issue's, not a pull request's. */
   onIssue?: boolean;
   /** Ids from `addReference`. */

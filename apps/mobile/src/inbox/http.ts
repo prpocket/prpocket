@@ -97,8 +97,7 @@ export function httpPrSource({ supabaseUrl, region, agent, getToken, onWrite, on
     return view;
   };
   /** Claude goes without saying, which an older backend understands too. */
-  const other = (): { agent?: AgentId } => {
-    const id = agent?.();
+  const other = (id = agent?.()): { agent?: AgentId } => {
     return id && id !== "claude" ? { agent: id } : {};
   };
   const forAgent = (path: string): string => (other().agent ? `${path}?agent=${other().agent}` : path);
@@ -214,8 +213,8 @@ export function httpPrSource({ supabaseUrl, region, agent, getToken, onWrite, on
       if (typeof answer?.started !== "number") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return answer;
     },
-    startRun: (prId, instruction, requestKey, { onIssue, ...options } = {}) =>
-      run(`/${onIssue ? "issues" : "prs"}/${encodeURIComponent(prId)}/runs`, "POST", { instruction, requestKey, ...options, ...other() }),
+    startRun: (prId, instruction, requestKey, { onIssue, agent: by, ...options } = {}) =>
+      run(`/${onIssue ? "issues" : "prs"}/${encodeURIComponent(prId)}/runs`, "POST", { instruction, requestKey, ...options, ...other(by) }),
     async addReference(data, frame) {
       const added = (await call("/references", "POST", { data, ...(frame ? { frame } : {}) }).catch((error: unknown) => {
         // An older backend.
