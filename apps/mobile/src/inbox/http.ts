@@ -1,4 +1,5 @@
 // The real data source, following docs/API.md sections 4 and 5.
+import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
 import type { Board, CheckupItem, IssuePage, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, ProjectRef, ProjectView, PrSource, RunDiff, RunView, StartedIssue } from "./types.ts";
 
 export class ApiError extends Error {
@@ -125,6 +126,36 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
       const changed = (await call(projectPath(project, `/labels/${number}`), "POST", change)) as { labels: Label[] } | null;
       if (!Array.isArray(changed?.labels)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return changed;
+    },
+    async getManage(project, number) {
+      const view = (await call(projectPath(project, `/manage/${number}`), "GET")) as ManageView | null;
+      if (!Array.isArray(view?.assignees) || !Array.isArray(view.requested) || !Array.isArray(view.suggested)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return view;
+    },
+    async findPeople(project, query) {
+      const found = (await call(projectPath(project, `/people?q=${encodeURIComponent(query)}`), "GET")) as { people: Person[] } | null;
+      if (!Array.isArray(found?.people)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return found;
+    },
+    async setPerson(project, number, which, login, on) {
+      const list = (await call(projectPath(project, `/${which}/${number}`), "POST", { login, on })) as { people: Person[] } | null;
+      if (!Array.isArray(list?.people)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return list;
+    },
+    async setState(project, number, state, body) {
+      const change = (await call(projectPath(project, `/state/${number}`), "POST", { state, ...(body ? { body } : {}) })) as StateChange | null;
+      if (change?.state !== state) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return change;
+    },
+    async getWaiting(project, number) {
+      const waiting = (await call(projectPath(project, `/waiting/${number}`), "GET")) as WaitingChecks | null;
+      if (!Array.isArray(waiting?.runs) || !Array.isArray(waiting.files) || typeof waiting.headSha !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return waiting;
+    },
+    async startWaiting(project, number, headSha, runs) {
+      const answer = (await call(projectPath(project, `/waiting/${number}`), "POST", { headSha, runs })) as { started: number } | null;
+      if (typeof answer?.started !== "number") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return answer;
     },
     startRun: (prId, instruction, requestKey, { onIssue, ...options } = {}) =>
       run(`/${onIssue ? "issues" : "prs"}/${encodeURIComponent(prId)}/runs`, "POST", { instruction, requestKey, ...options }),
