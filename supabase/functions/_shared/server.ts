@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { AuthError, type Deps, type Store } from "./auth.ts";
 import { makeSealer } from "./crypto.ts";
 import { ApiError } from "./errors.ts";
+import { timed } from "./timing.ts";
 
 const env = (name: string): string => {
   const value = Deno.env.get(name);
@@ -89,7 +90,7 @@ export const json = (body: unknown, status = 200): Response => Response.json(bod
 
 /** Errors become the shape in docs/API.md. Unexpected ones are logged and not echoed. */
 export function serve(handler: (request: Request) => Promise<Response>): void {
-  Deno.serve(async (request) => {
+  const answer = async (request: Request): Promise<Response> => {
     try {
       return await handler(request);
     } catch (error) {
@@ -104,5 +105,9 @@ export function serve(handler: (request: Request) => Promise<Response>): void {
       console.error(error);
       return json({ error: { code: "internal", message: "something went wrong" } }, 500);
     }
+  };
+  Deno.serve(async (request) => {
+    const from = performance.now();
+    return timed(request, await answer(request), from);
   });
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ApiError, httpPrSource } from "./http.ts";
+import { ApiError, httpPrSource, timingLine } from "./http.ts";
 
 function source(respond: () => Response, token: string | null = "t") {
   const calls: { url: string; init?: RequestInit }[] = [];
@@ -23,6 +23,23 @@ test("lists with the session and an encoded cursor", async () => {
   assert.equal(calls[0].url, "https://x.test/functions/v1/prs?cursor=a%20b%26c");
   assert.equal(calls[0].init?.method, "GET");
   assert.deepEqual(calls[0].init?.headers, { Authorization: "Bearer t" });
+});
+
+test("asks for the server next to the database, and says how long it took", async () => {
+  const lines: string[] = [];
+  let sent: unknown;
+  const prs = httpPrSource({
+    supabaseUrl: "https://x.test",
+    region: "eu-west-1",
+    getToken: async () => "t",
+    onAnswer: (line) => lines.push(line),
+    fetch: (async (_: unknown, init?: RequestInit) => ((sent = init?.headers), Response.json({ items: [], syncedAt: "" }))) as unknown as typeof fetch,
+  });
+  await prs.list();
+  assert.deepEqual(sent, { Authorization: "Bearer t", "x-region": "eu-west-1" });
+  assert.match(lines[0], /^GET \/prs: \d+ ms$/);
+  const headers = new Headers({ "Server-Timing": "start;dur=1, user;dur=60, total;dur=420", "x-sb-edge-region": "eu-west-1" });
+  assert.equal(timingLine("GET", "/prs", 640.4, headers), "GET /prs: 640 ms, of which the server 420 ms (eu-west-1; knew who after 60 ms; had to start first)");
 });
 
 test("says when something is written, before and after, and not when something is read", async () => {

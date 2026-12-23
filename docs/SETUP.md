@@ -65,7 +65,7 @@ If you change this key later, stored tokens can't be read and everyone must sign
 
 ## 4. Point the code at your project
 
-- `apps/mobile/src/config.ts`: `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (dashboard, **Project Settings → API Keys**). Both are public. Never put a secret key here.
+- `apps/mobile/src/config.ts`: `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (dashboard, **Project Settings → API Keys**). Both are public. Never put a secret key here. Set `SERVER_REGION` to your project's region (**Project Settings → General**): the server then runs next to the database, which makes every page much faster.
 - `supabase/config.toml`: `project_id`.
 - `apps/mobile/src/app/setup/[id].tsx`: the link to `github.com/apps/prpocket`, which should name your GitHub App.
 

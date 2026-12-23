@@ -24,20 +24,27 @@ interface Found {
   step: NextStep;
 }
 
-/** The first pull request with something to do now. What the list says can turn out to be a wait. */
+/**
+ * The first pull request with something to do now. What the list says can turn out to be a wait.
+ * The others are read too, after it: they are what the user opens next, and then show at once.
+ */
 function useFirst(wanted: PrSummary[]) {
   const [known] = useState(knownNow);
   const [found, setFound] = useState<{ of: PrSummary[]; first: Found | null } | null>(null);
   useEffect(() => {
     let stopped = false;
     void (async () => {
+      let first: Found | null = null;
       for (const { id, updatedAt } of wanted.slice(0, LOOK_AT)) {
         const pr = await readPull(known, id, updatedAt).catch(() => null);
         if (stopped) return;
+        if (first) continue;
         const step = pr && nextStep(pr, pr.latestRun ?? null, known.checkups.get(id)?.value ?? null, Date.now());
-        if (pr && step?.tone === "act") return setFound({ of: wanted, first: { pr, step } });
+        if (!pr || step?.tone !== "act") continue;
+        first = { pr, step };
+        setFound({ of: wanted, first });
       }
-      setFound({ of: wanted, first: null });
+      if (!first) setFound({ of: wanted, first });
     })();
     return () => {
       stopped = true;

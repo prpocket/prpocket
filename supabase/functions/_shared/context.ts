@@ -6,6 +6,7 @@ import type { RunDeps } from "./runs.ts";
 import { ownPrOnly } from "./reviews.ts";
 import { runStore } from "./runs-store.ts";
 import { admin, deps } from "./server.ts";
+import { knewWho } from "./timing.ts";
 
 type Db = ReturnType<typeof admin>;
 
@@ -20,6 +21,7 @@ export async function requireUser(db: Db, request: Request): Promise<{ id: strin
   const profile = early && claimed === userId ? early : await readProfile(userId);
   if (profile.error) throw new Error(`database: ${profile.error.message}`);
   if (!profile.data) throw new AuthError("unauthenticated", "sign in with GitHub");
+  knewWho(request);
   return { id: userId, login: profile.data.login as string };
 }
 

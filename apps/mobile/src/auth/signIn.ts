@@ -1,7 +1,7 @@
 import * as Crypto from "expo-crypto";
 import * as WebBrowser from "expo-web-browser";
 
-import { SUPABASE_URL } from "../config";
+import { SERVER_REGION, SUPABASE_URL } from "../config";
 import { APP_REDIRECT, authStartUrl, codeFromRedirect, toBase64Url, verifierFrom } from "./flow";
 import { supabase } from "./supabase";
 
@@ -21,7 +21,7 @@ export async function signInWithGitHub(): Promise<void> {
 
   const response = await fetch(`${SUPABASE_URL}/functions/v1/auth-exchange`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-region": SERVER_REGION },
     body: JSON.stringify({ code, verifier }),
   });
   const body = await response.json().catch(() => null);

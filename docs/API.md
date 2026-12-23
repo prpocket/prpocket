@@ -245,6 +245,8 @@ Some projects turn GitHub's issues off and use a public Jira. PRPocket reads tho
 
 ## 4. Endpoints
 
+The app sends `x-region` with every request, so the functions run in the database's region and not near the phone: one page takes several questions to the database, and each would make the long trip. Every answer carries `Server-Timing`: `total`, `user` (when the session was checked) and `start` (only when the function had to start first), in milliseconds. While developing, the app prints them in the Expo window.
+
 All are Supabase edge functions under `/functions/v1`, JSON in and out.
 
 | Method and path | Body | Answers |

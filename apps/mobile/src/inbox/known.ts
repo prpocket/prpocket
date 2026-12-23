@@ -1,6 +1,7 @@
 // What the app has seen since it was opened, so a page can show at once and be brought up to
 // date behind it. In memory only. A new one is made for each user, so nothing passes between them.
 import type { Saved } from "./saved.ts";
+import type { LinkedTicket } from "./tickets.ts";
 import type { Badge, Board, CheckupItem, IssueView, Me, PrDetail, ProjectRef } from "./types.ts";
 
 /** Something read from the server. `at` is when it was asked for, in milliseconds. */
@@ -45,6 +46,8 @@ export class Known {
   readonly prs = new Recent<PrDetail>();
   readonly issues = new Recent<IssueView>();
   readonly checkups = new Recent<CheckupItem[]>();
+  /** The tickets a pull request is about, by its id. */
+  readonly tickets = new Recent<LinkedTicket[]>();
   /** By `boardKey`. */
   readonly boards = new Recent<Board>();
   readonly glimpses = new Recent<Glimpse>(300);
@@ -84,6 +87,7 @@ export class Known {
   lose(id: string): void {
     this.readAt = Date.now();
     this.prs.delete(id);
+    this.tickets.delete(id);
     this.issues.delete(id);
     for (const [pending, real] of this.ids) if (real === id) this.ids.delete(pending);
   }

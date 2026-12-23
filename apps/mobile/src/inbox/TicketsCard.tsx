@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useTheme } from "../theme";
 import { Card, Icon, type IconName, openLink, text, TextButton } from "../ui";
+import { knownNow } from "./remember";
 import { prSource } from "./source";
 import { type LinkedTicket, ticketFacts, type TicketInfo, type TicketState } from "./tickets";
 import type { PrDetail } from "./types";
@@ -13,14 +14,17 @@ function StateIcon({ state }: { state?: TicketState }) {
   return <Icon name={name} size={18} color={color} />;
 }
 
-/** The Jira tickets a pull request is about. Loaded after the page, and simply absent when there are none or it fails. */
+/** The Jira tickets a pull request is about: at once when they were read before. Absent when there are none or it fails. */
 export function TicketsCard({ pr: { id, headSha, updatedAt } }: { pr: Pick<PrDetail, "id" | "headSha" | "updatedAt"> }) {
   const theme = useTheme();
-  const [tickets, setTickets] = useState<LinkedTicket[]>([]);
+  const [known] = useState(knownNow);
+  const [tickets, setTickets] = useState<LinkedTicket[]>(() => known.tickets.get(id)?.value ?? []);
   useEffect(() => {
     let stopped = false;
+    const asked = Date.now();
     prSource.getPrTickets(id).then(
       (found) => {
+        known.tickets.set(id, found.tickets, asked);
         if (!stopped) setTickets(found.tickets);
       },
       () => {},
@@ -28,7 +32,7 @@ export function TicketsCard({ pr: { id, headSha, updatedAt } }: { pr: Pick<PrDet
     return () => {
       stopped = true;
     };
-  }, [id, headSha, updatedAt]);
+  }, [known, id, headSha, updatedAt]);
   if (tickets.length === 0) return null;
   return (
     <Card>

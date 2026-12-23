@@ -1,7 +1,7 @@
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 
 import { supabase } from "../auth/supabase";
-import { SUPABASE_URL } from "../config";
+import { SERVER_REGION, SUPABASE_URL } from "../config";
 import { feelDone } from "../haptics";
 import { createDemo } from "./demo";
 import { inDemo, setDemo } from "./demo-mode";
@@ -29,6 +29,9 @@ async function currentSession() {
 
 const real = httpPrSource({
       supabaseUrl: SUPABASE_URL,
+      region: SERVER_REGION,
+      // While developing: where the time goes, in the window that Expo runs in.
+      ...(__DEV__ ? { onAnswer: (line: string) => console.log(line) } : {}),
       onWrite: noteWrite,
       onWritten: (path) => {
         if (!changesNothing(path)) feelDone();

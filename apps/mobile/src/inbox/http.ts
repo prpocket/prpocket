@@ -16,13 +16,25 @@ export class ApiError extends Error {
 
 export interface HttpOptions {
   supabaseUrl: string;
+  /** Where the server should run. */
+  region?: string;
   /** The current Supabase access token, or null when signed out. */
   getToken(): Promise<string | null>;
   /** Told before and after every request that is not a read. */
   onWrite?(path: string): void;
   /** Told after one that worked. */
   onWritten?(path: string): void;
+  /** Told how long every answer took. */
+  onAnswer?(line: string): void;
   fetch?: typeof fetch;
+}
+
+/** "GET /prs: 640 ms, of which the server 420 ms (eu-west-1; knew who after 60 ms)" */
+export function timingLine(method: string, path: string, ms: number, headers: Headers): string {
+  const took = (name: string) => new RegExp(`(?:^|,\\s*)${name};dur=(\\d+)`).exec(headers.get("Server-Timing") ?? "")?.[1];
+  const [total, user] = [took("total"), took("user")];
+  const about = [headers.get("x-sb-edge-region"), user && `knew who after ${user} ms`, took("start") && "had to start first"].filter(Boolean).join("; ");
+  return `${method} ${path}: ${Math.round(ms)} ms${total ? `, of which the server ${total} ms` : ""}${about && ` (${about})`}`;
 }
 
 /** Reading gives up after this, so a lost connection never looks like loading forever. A first sync is the slowest. */
@@ -30,7 +42,7 @@ const READ_LIMIT_MS = 60_000;
 /** Longer than the server can work on anything, so by then the answer is lost, not late. */
 const WRITE_LIMIT_MS = 180_000;
 
-export function httpPrSource({ supabaseUrl, getToken, onWrite, onWritten, fetch: send = fetch }: HttpOptions): PrSource {
+export function httpPrSource({ supabaseUrl, region, getToken, onWrite, onWritten, onAnswer, fetch: send = fetch }: HttpOptions): PrSource {
   async function call(path: string, method: "GET" | "POST" | "PUT" | "DELETE", payload?: unknown): Promise<unknown> {
     const token = await getToken();
     if (!token) throw new ApiError("unauthenticated", 401, "Please sign in again.");
@@ -39,10 +51,11 @@ export function httpPrSource({ supabaseUrl, getToken, onWrite, onWritten, fetch:
     const limit = new AbortController();
     const timer = setTimeout(() => limit.abort(), reading ? READ_LIMIT_MS : WRITE_LIMIT_MS);
     if (!reading) onWrite?.(path);
+    const asked = Date.now();
     try {
       response = await send(`${supabaseUrl}/functions/v1${path}`, {
         method,
-        headers: { Authorization: `Bearer ${token}`, ...(payload === undefined ? {} : { "Content-Type": "application/json" }) },
+        headers: { Authorization: `Bearer ${token}`, ...(region ? { "x-region": region } : {}), ...(payload === undefined ? {} : { "Content-Type": "application/json" }) },
         ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
         signal: limit.signal,
       });
@@ -54,6 +67,7 @@ export function httpPrSource({ supabaseUrl, getToken, onWrite, onWritten, fetch:
       clearTimeout(timer);
       if (!reading) onWrite?.(path);
     }
+    onAnswer?.(timingLine(method, path, Date.now() - asked, response.headers));
     const body = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
     if (!response.ok) {
       const code = body?.error?.code ?? (response.status === 401 ? "unauthenticated" : "unknown");
