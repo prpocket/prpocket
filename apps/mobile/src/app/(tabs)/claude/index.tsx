@@ -10,7 +10,7 @@ import { type Chat, chatsOf, filterChats, greeting } from "../../../inbox/chats"
 import { byDay, weekStats } from "../../../inbox/history";
 import { timeAgo } from "../../../inbox/logic";
 import { SearchBox } from "../../../inbox/SearchBox";
-import type { HistoryFilter, RunHistory } from "../../../inbox/types";
+import type { HistoryFilter, RunHistory, RunLine } from "../../../inbox/types";
 import { useSharedActivity } from "../../../inbox/useActivity";
 import { useLogin } from "../../../inbox/useLogin";
 import { PageList, Screen } from "../../../page";
@@ -49,6 +49,8 @@ export default function ClaudeScreen() {
   });
 
   const [waits, works, ended] = chatsOf([waiting, working, items ?? []]).map((chats) => filterChats(chats, query));
+  // Claude is set up there, and the user probably goes on with it.
+  const newest = [...waiting, ...working, ...(items ?? [])].reduce<RunLine | undefined>((a, b) => (a && Date.parse(a.createdAt) >= Date.parse(b.createdAt) ? a : b), undefined);
   const empty = loaded && waiting.length + working.length === 0 && items?.length === 0 && filter === null;
   const sections: Section[] = [
     ...(works.length > 0 ? [{ key: "working", title: "Working now", count: works.length, data: works }] : []),
@@ -90,6 +92,7 @@ export default function ClaudeScreen() {
           <View style={styles.header}>
             <Text style={[styles.greeting, { color: theme.claude }]}>{greeting(new Date(now).getHours(), login)}</Text>
             <AskBox
+              recent={newest?.prId}
               onStarted={(run) => {
                 void load();
                 go({ pathname: "/run/[id]", params: { id: run.id } });

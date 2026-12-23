@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatsOf, filterChats, greeting, titleOf } from "./chats.ts";
+import { chatsOf, filterChats, greeting, resultOf, titleOf } from "./chats.ts";
 import type { RunLine } from "./types.ts";
 
 const run = (id: string, follows?: string, more: Partial<RunLine> = {}): RunLine => ({ id, state: "answered", mode: "ask", asked: `ask ${id}`, createdAt: "2026-12-22T10:00:00Z", ...(follows ? { follows } : {}), ...more });
@@ -27,6 +27,12 @@ test("searches what was asked, answered and where", () => {
   const chats = chatsOf([[run("a", undefined, { asked: "Why does it fail?", result: "Because of the path", about: { kind: "pr", owner: "o", repo: "notes-app", number: 12, title: "Share" } }), run("b")]])[0];
   assert.deepEqual(filterChats(chats, "notes-app PATH").map((c) => c.last.id), ["a"]);
   assert.equal(filterChats(chats, "").length, 2);
+});
+
+test("a result reads as Claude's own words", () => {
+  assert.equal(resultOf({ result: "Claude said: It **splits**\n\nthe total." }), "It splits the total.");
+  assert.equal(resultOf({ result: "GitHub did not start the workflow." }), "GitHub did not start the workflow.");
+  assert.equal(resultOf({}), "");
 });
 
 test("greets by the time of day", () => {

@@ -39,6 +39,9 @@ export function titleOf(asked: string): string {
   return sentence.replace(/\.$/, "");
 }
 
+/** What came of it, on one line. Whose words they are shows already. */
+export const resultOf = ({ result = "" }: Pick<RunLine, "result">): string => plainText(result).replace(/\s+/g, " ").trim().replace(/^Claude said: /, "");
+
 export function filterChats(chats: readonly Chat[], query: string): Chat[] {
   const parts = query.toLowerCase().split(/\s+/).filter(Boolean);
   return chats.filter(({ first, last }) => {

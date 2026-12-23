@@ -3,9 +3,9 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { go } from "../go";
 import { type Theme, useTheme } from "../theme";
 import { Icon, type IconName, text } from "../ui";
-import { type Chat, titleOf } from "./chats";
+import { type Chat, resultOf, titleOf } from "./chats";
 import { isWorking, saidIn, stateLabel, whereOf } from "./history";
-import { onlyAnswered, plainText } from "./logic";
+import { onlyAnswered } from "./logic";
 import type { RunLine, RunView } from "./types";
 
 const look = (run: RunLine, theme: Theme): [IconName, string] => {
@@ -26,7 +26,7 @@ export function ActivityRow({ chat, when }: { chat: Chat; when: string }) {
   const { first, messages } = chat;
   const run: RunLine & Pick<RunView, "stages"> = chat.last;
   const title = titleOf(first.asked);
-  const detail = plainText(run.result ?? (run === first ? "" : run.asked)).replace(/\s+/g, " ");
+  const detail = resultOf(run) || (run === first ? "" : titleOf(run.asked));
   const where = [whereOf(run), run.about?.title].filter(Boolean).join(" · ");
   const working = isWorking(run.state);
   const stage = run.stages?.find((s) => s.state === "running")?.label;

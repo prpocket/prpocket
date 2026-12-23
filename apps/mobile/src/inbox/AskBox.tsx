@@ -43,7 +43,7 @@ function useWorks(): Work[] {
 }
 
 /** Ask Claude without looking for the page first. What it is about follows the words, until the user chooses. */
-export function AskBox({ onStarted }: { onStarted: (run: RunView) => void }) {
+export function AskBox({ recent, onStarted }: { /** What the newest chat is about. */ recent?: string; onStarted: (run: RunView) => void }) {
   const theme = useTheme();
   const { open: openInbox } = useSharedInbox();
   const works = useWorks();
@@ -64,8 +64,8 @@ export function AskBox({ onStarted }: { onStarted: (run: RunView) => void }) {
     }, [openInbox]),
   );
 
-  const byId = (id: string | null) => works.find((w) => w.id === id);
-  const work = byId(picked) ?? workIn(words, works) ?? byId(last) ?? works[0] ?? null;
+  const byId = (id: string | null | undefined) => works.find((w) => w.id === id);
+  const work = byId(picked) ?? workIn(words, works) ?? byId(last) ?? byId(recent) ?? works[0] ?? null;
   const workId = work?.id ?? null;
   const { pr, issue, problem, retry } = useWork(work, turn);
   const open = useMemo(() => (pr ? openConversations(groupComments(pr.threads), login) : []), [pr, login]);
@@ -165,7 +165,7 @@ export function AskBox({ onStarted }: { onStarted: (run: RunView) => void }) {
         send={{ ready, onSend: () => void start() }}
       />
       {loaded && !setup?.ready ? (
-        <Button claude kind="quiet" icon="tools" label={`Set up Claude for ${work.repo}`} onPress={() => go({ pathname: "/setup/[id]", params: { id: work.id, ...(issue ? { issue: "1" } : {}) } })} />
+        <Button claude kind="quiet" icon="tools" label="Set up Claude here first" onPress={() => go({ pathname: "/setup/[id]", params: { id: work.id, ...(issue ? { issue: "1" } : {}) } })} />
       ) : blocked && words !== "" ? (
         <View style={[styles.note, { backgroundColor: theme.notice }]}>
           <Text style={[text.small, { color: theme.onNotice }]}>

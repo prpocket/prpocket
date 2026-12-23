@@ -121,7 +121,7 @@ function forAuthor(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | n
   }
 
   if (failed.length > 0) {
-    const what = failed.length === 1 ? `${failed[0].name} fails` : `${failed.length} checks fail`;
+    const what = failed.length === 1 ? `"${failed[0].name}" fails` : `${failed.length} checks fail`;
     if (behind > 0) {
       return { title: "Update the branch first", why: `${what}, and ${pr.baseBranch} has ${plural(behind, "newer commit")}. The fix may already be there, and updating runs the checks again.`, tone: "act", action: { kind: "update", label: "Update branch" } };
     }
@@ -295,7 +295,7 @@ function forReviewer(pr: PrDetail, now: number): NextStep | null {
 
   // The code is about to change, so a review now would be done twice.
   if (pr.badges.includes("conflict") || failed.length > 0) {
-    const problem = pr.badges.includes("conflict") ? `It conflicts with ${pr.baseBranch}` : failed.length === 1 ? `${failed[0].name} fails` : `${failed.length} checks fail`;
+    const problem = pr.badges.includes("conflict") ? `It conflicts with ${pr.baseBranch}` : failed.length === 1 ? `"${failed[0].name}" fails` : `${failed.length} checks fail`;
     return { title: `Wait for ${author}`, why: `${problem}, so the code will probably change.${requested ? " Your review was requested, but it is better spent after that." : ""}`, tone: "wait", ...((requested || fresh) && { action: { kind: "review", label: "Review anyway" } as const }) };
   }
   if (requested) {
