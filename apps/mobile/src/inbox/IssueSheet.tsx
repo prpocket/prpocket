@@ -12,6 +12,7 @@ import { ModelChoice, useModel } from "./ModelChoice";
 import { withModel } from "./models";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
+import { workName } from "./tickets";
 import type { IssueView, RunMode, RunView } from "./types";
 
 interface Props {
@@ -57,7 +58,7 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
   };
 
   return (
-    <Sheet title={`Issue #${issue.number}`} onClose={() => !busy && onClose()}>
+    <Sheet title={workName(issue)} onClose={() => !busy && onClose()}>
       {(error || over > 0) && (
         <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
           {error ?? `Too long by ${over} characters. Pick fewer comments.`}
@@ -80,7 +81,7 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
       <Text style={[text.small, { color: theme.muted }]}>
         {mode === "ask"
           ? `Claude only reads, on a new branch in ${issue.home?.owner}/${issue.home?.repo}.`
-          : `Claude works on a branch in ${issue.home?.owner}/${issue.home?.repo}. You read the change before anything is pushed, and you open the pull request yourself. Anyone can write an issue, so read it first.`}
+          : `Claude works on a branch in ${issue.home?.owner}/${issue.home?.repo}. You read the change before anything is pushed, and you open the pull request yourself. Anyone can write ${issue.ticket ? "a ticket" : "an issue"}, so read it first.`}
         {" In a public fork, anyone can read the run's log."}
       </Text>
       {comments.length > 0 && <SectionTitle>Add what Claude should see</SectionTitle>}

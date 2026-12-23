@@ -94,6 +94,10 @@ interface Board {             // read live, most recently updated pull requests 
   next?: string;              // send as `after` for the next page
 }
 
+type TicketState = "todo" | "doing" | "done"; // from the status category; the names of statuses are never used
+interface JiraView { host: string; project: string; url: string }
+interface TicketCard { key: string; url: string; title: string; state: TicketState; assignee?: string; createdAt: string } // assignee: a name in Jira, not a GitHub username
+
 interface IssueView {         // read live
   id: string; owner: string; repo: string; number: number; title: string; url: string;
   open: boolean; body: string; author: string; createdAt: string;
@@ -101,6 +105,7 @@ interface IssueView {         // read live
   labels: { name, color }[]; assignees: string[];
   pulls: { number, url, author }[];  // open pull requests that solve it
   comments: { author, isBot, body, at, url }[]; totalComments: number; // the newest ones, oldest first
+  ticket?: { key, host, state?: TicketState, assignee?, problem? }; // set when it is a ticket in Jira. problem: why only its title is here
   setup: SetupReport;         // describes `home`
   home?: { owner: string; repo: string }; // the user's fork, if there is one
   branch?: string;            // in `home`, once Claude started
@@ -129,7 +134,7 @@ interface WaitingChecks {     // read live
 interface RunView {
   id: string;
   prId: string;
-  issue?: string;             // "owner/repo#12" when it is about an issue; prId is then the issue's id
+  issue?: string;             // "owner/repo#12" when it is about an issue, "owner/repo WEB-12" for a ticket; prId is then the issue's id
   mode: "change" | "ask";     // "ask" answers a question and changes nothing
   // "answered" ends a question. "replaced" is a finished change that a follow-up is building on.
   state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded" | "answered" | "replaced";
@@ -223,6 +228,16 @@ These need a role on the project, which the backend reads from GitHub each time.
 
 Starting a run on an issue makes a branch in the user's fork at the project's latest commit, and the run then works like one on a pull request. `confirm` pushes to that branch. Nothing is opened on the project: the user does that at `openUrl`. Until something is pushed, each new change first moves the branch to the project's latest commit, unless a finished change is waiting.
 
+### Tickets in Jira
+
+Some projects turn GitHub's issues off and use a public Jira. PRPocket reads those without signing in, and never writes there.
+
+- Only `<name>.atlassian.net`, `<name>.jira.com` and `issues.apache.org` are contacted.
+- A project's Jira is found from the titles and links of its merged pull requests, at the first `GET /projects/:owner/:repo/tickets`, and stored with the project. The user can choose another one, or say there is none.
+- An opened ticket is an `IssueView` with `ticket` set. `number` is the number in its key, `body` and the comments are turned into Markdown, `labels` is empty, and `canTriage` and `canClose` are false. `pulls` are open pull requests that name its key; the user's own only when the title does.
+- Runs, setup and `DELETE /issues/:id` work as for an issue. The branch starts with the key (`WEB-12-dark-mode`), and so does the title in `openUrl`. Answering and closing are refused (`invalid_request`).
+- When Jira doesn't answer, a ticket the user opened before still has its title, branch and runs, and `ticket.problem` says what is missing.
+
 ## 4. Endpoints
 
 All are Supabase edge functions under `/functions/v1`, JSON in and out.
@@ -238,16 +253,21 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /prs/:id/conversations/:thread/reply` | `{ body }` | `{ url }`: posts a reply as the user. `not_found` when the conversation is not on this PR |
 | `POST /prs/:id/conversations/:thread/resolve` | `{ resolved: boolean }` | `{ resolved }`: resolves the conversation, or opens it again. Answers without a change when it is already so |
 | `GET /prs/:id/checkup` | | `{ items: { id, status: "ok" \| "warn" \| "unknown", title, detail, url?, ask? }[] }`: what the project expects of a PR, checked by rules, not AI |
+| `GET /prs/:id/tickets` | | `{ tickets: (Partial<TicketCard> & { key, url, main: boolean })[] }`: up to 5 Jira tickets that the description links to or the title names. `main`: the title names it. Only `key` and `url` when Jira could not say more |
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command Claude will run, or null |
 | `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while Claude has a run on the PR |
 | `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows?, model? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups). `model`: see [Choice of model](#choice-of-model) |
-| `GET /projects` | | `{ items: ProjectView[], suggestions: { owner, repo }[], issues: { id, owner, repo, number, title, url }[] }`: `issues` are those Claude started on |
+| `GET /projects` | | `{ items: ProjectView[], suggestions: { owner, repo }[], issues: { id, owner, repo, number, title, url }[] }`: `issues` are those Claude started on. A Jira ticket among them has its key in `ticket` |
 | `PUT /projects/:owner/:repo` | | `ProjectView`. `not_found` when it is private or doesn't exist |
 | `DELETE /projects/:owner/:repo` | | `204` |
 | `GET /projects/:owner/:repo?after=` | | `Board` |
 | `GET /projects/:owner/:repo/issues?after=&filter=` | | `{ total, issues, next? }`: 30 at a time, newest first. `filter=free` leaves out issues with an assignee, `filter=starter` keeps those labelled for newcomers |
 | `POST /projects/:owner/:repo/pulls/:number` | | `{ id }`: makes the pull request available under `/prs/:id`. Only for added projects |
 | `POST /projects/:owner/:repo/issues/:number` | | `{ id }`: makes the issue available under `/issues/:id`. Only for added projects |
+| `GET /projects/:owner/:repo/tickets?after=&filter=` | | `{ jira: JiraView \| null, tickets: TicketCard[], total?, next? }`: Jira tickets that aren't done, 30 at a time, newest first. `filter=free` keeps those nobody has. `jira` is null when none is known. Only for added projects, as are the next three |
+| `POST /projects/:owner/:repo/tickets/:key` | | `{ id }`: makes the ticket available under `/issues/:id` |
+| `PUT /projects/:owner/:repo/jira` | `{ url }`: a link to any ticket, board or project there | `{ jira: JiraView }`. `invalid_request` when it can't be read without signing in |
+| `DELETE /projects/:owner/:repo/jira` | | `204`: the project has no Jira, so don't look for one again |
 | `GET /projects/:owner/:repo/labels/:number` | | `{ canTriage, all: { name, color, description? }[], on: string[] }`: the project's labels, and the names of those this issue or pull request has |
 | `POST /projects/:owner/:repo/labels/:number` | `{ add?, remove? }`: names | `{ labels }`: what it has now. A name the project doesn't have is refused, never created |
 | `GET /projects/:owner/:repo/manage/:number` | | `ManageView` |
@@ -308,6 +328,7 @@ These writes, and the two on conversations, are sent to GitHub once and never re
 | `invalid_request` | 400 | Show the message |
 | `rate_limited` | 429 | Wait for `Retry-After` |
 | `github_error` | 502 | Offer to retry |
+| `jira_error` | 502 | Offer to retry. Only Jira is affected |
 
 Messages never contain tokens or keys.
 

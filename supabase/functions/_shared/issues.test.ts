@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { WORKFLOW_VERSION } from "../../../packages/agents/src/workflow.ts";
 import { GitHubError } from "../../../packages/github/src/index.ts";
 import { ApiError } from "./errors.ts";
-import { branchNameFor, forgetIssue, getIssue, type IssueBranch, type IssueDeps, type IssueRow, issueRoute, openIssue } from "./issues.ts";
+import type { Jira } from "./jira.ts";
+import { answerIssue } from "./triage.ts";
+import { branchNameFor, forgetIssue, getIssue, type IssueBranch, type IssueDeps, type IssueRow, issueRoute, openIssue, startedView } from "./issues.ts";
 import { ACTIVE, confirmRun, getDiff, getRun, startIssueRun, startRun, type RunDeps, type RunRow, type RunStore } from "./runs.ts";
 
 const ISSUE = "44444444-4444-4444-8444-444444444444";
@@ -81,6 +83,7 @@ function world() {
     commitAsUser: async (_h: unknown, base: string, staged: string) => `own:${base}:${staged}`,
     commitsSince: async () => [{ sha: "c1", tree: "t", parents: ["d1"], message: "m" }],
     compare: async () => ({ truncated: false, files: [{ path: "a.js", additions: 1, deletions: 0, status: "modified", patch: "+x" }] }),
+    findMentions: async () => [],
     findGuides: async () => ({ guide: null, template: state.template ? { owner: "up", repo: "app", path: "t", url: "u" } : null }),
     getIssue: async () => ({ ...issue, isPrivate: state.isPrivate, open: true, canTriage: false, canClose: false, body: "b", author: "ann", createdAt: "2026-12-01T00:00:00Z", labels: [], assignees: [], pulls: [], comments: [], totalComments: 0, defaultBranch: "dev" }),
   };
@@ -92,7 +95,8 @@ function world() {
     remove: async () => void (state.removed = true),
   };
   const deps: RunDeps = { store, pr: async () => null, anyPr: async () => null, github: async () => github as never, now: () => Date.parse("2026-12-22T10:00:00Z"), newId: () => id(state.next++) };
-  const issueDeps: IssueDeps = { store: issues, runs: store, github: async () => github as never };
+  const jira = { getTicket: async () => ({ key: "WEB-12", url: issue.url, title: "Dark mode", state: "todo", createdAt: "2026-12-01T00:00:00Z", body: "b", author: "Hubot", comments: [], totalComments: 0 }) } as unknown as Jira;
+  const issueDeps: IssueDeps = { store: issues, runs: store, github: async () => github as never, jira };
   let keys = 100;
   const start = (more: object = {}) => startIssueRun(deps, issues, "u", ISSUE, { instruction: "Solve it", requestKey: id(keys++), ...more });
   const finish = async (run: string, sha = "c1") => {
@@ -123,6 +127,23 @@ test("an issue is solved on a new branch from the project's latest code, and pus
   assert.equal(openUrl, `https://github.com/up/app/compare/dev...me:${NAME}?expand=1&title=Dark+mode&body=Fixes+%2312`);
   state.template = true;
   assert.ok(!(await getIssue(issueDeps, me, ISSUE)).openUrl!.includes("body="), "the project's own template is kept");
+});
+
+test("a Jira ticket is solved the same way, under its key, and nothing is written to Jira", async () => {
+  const { state, issue, deps, issueDeps, start, finish } = world();
+  Object.assign(issue, { number: null, ticket: "notes.atlassian.net/WEB-12", url: "https://notes.atlassian.net/browse/WEB-12" });
+  const run = await start();
+  assert.equal(run.issue, "up/app WEB-12");
+  assert.equal(issue.branch!.branch, "WEB-12-dark-mode");
+  await finish(run.id);
+  await confirmRun(deps, "u", run.id, { stagedSha: "c1" });
+  const view = await getIssue(issueDeps, me, ISSUE);
+  assert.deepEqual([view.number, view.ticket?.key, view.branch], [12, "WEB-12", "WEB-12-dark-mode"]);
+  assert.equal(view.openUrl, "https://github.com/up/app/compare/dev...me:WEB-12-dark-mode?expand=1&title=WEB-12%3A+Dark+mode&body=https%3A%2F%2Fnotes.atlassian.net%2Fbrowse%2FWEB-12");
+  state.template = true;
+  assert.ok(!(await getIssue(issueDeps, me, ISSUE)).openUrl!.includes("body="));
+  await assert.rejects(answerIssue({ issues: { get: async () => issue }, github: async () => assert.fail() }, me, ISSUE, { body: "Hi" }), code("invalid_request"));
+  assert.deepEqual(startedView(issue), { id: ISSUE, owner: "up", repo: "app", number: 12, ticket: "WEB-12", title: "Dark mode", url: issue.url });
 });
 
 test("an unused branch follows the project, a used one is left where it is", async () => {
@@ -227,6 +248,7 @@ test("forgetting an issue deletes its branch only while nothing was pushed to it
 test("branch names and routes", () => {
   assert.equal(branchNameFor(7, "  Café: don't crash!  "), "issue-7-cafe-don-t-crash");
   assert.equal(branchNameFor(7, "देखें"), "issue-7");
+  assert.equal(branchNameFor("WEB-7", "[Notes] Don't crash"), "WEB-7-notes-don-t-crash");
   assert.ok(branchNameFor(7, "x".repeat(200)).length <= 48);
   const base = "https://x.test/functions/v1/issues";
   assert.deepEqual(issueRoute("GET", `${base}/a`), { name: "detail", id: "a" });

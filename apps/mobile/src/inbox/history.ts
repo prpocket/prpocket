@@ -20,6 +20,7 @@ export const takeTurns = (ids: readonly string[], turn: number): string[] =>
 /** "notes-app #12", or the branch when the pull request is no longer known. */
 export function whereOf({ about, branch }: Pick<RunView, "about" | "branch">): string {
   if (!about) return "A pull request";
+  if (about.ticket) return `${about.repo} ${about.ticket}`;
   return about.number === undefined ? [about.repo, branch].filter(Boolean).join(" · ") : `${about.repo} #${about.number}`;
 }
 

@@ -10,7 +10,7 @@ import { placeOf, type RunAbout } from "./about.ts";
 import { ApiError } from "./errors.ts";
 import { readingHome } from "./home.ts";
 import type { PrRow } from "./inbox.ts";
-import { type BranchGitHub, type IssueStore, prepareBranch, storedIssue } from "./issues.ts";
+import { type BranchGitHub, type IssueStore, nameOf, prepareBranch, storedWork } from "./issues.ts";
 import { combine, offerForPush, type OneCommitGitHub } from "./one-commit.ts";
 
 export type RunState = "queued" | "running" | "unknown" | "staged" | "confirmed" | "failed" | "discarded" | "answered" | "replaced";
@@ -75,7 +75,7 @@ export interface RunView {
   replaces?: string;
   /** Set when Claude read someone else's PR: the commit it looked at. Nothing can be changed there. */
   readSha?: string;
-  /** Set when an issue is being solved: owner/repo#number. `prId` is then the issue's id. */
+  /** Set when an issue or a ticket is being solved: owner/repo#number, or owner/repo KEY-12. `prId` is then the issue's id. */
   issue?: string;
   /** What it is about, also after the pull request was closed. */
   about?: RunAbout;
@@ -218,19 +218,22 @@ export async function startIssueRun(deps: RunDeps, issues: Pick<IssueStore, "get
   const { mode } = request;
   const repeat = await deps.store.byRequestKey(userId, request.requestKey);
   if (repeat) return viewOf(repeat);
-  const issue = await storedIssue(issues, userId, issueId);
+  const issue = await storedWork(issues, userId, issueId);
   const github = await deps.github();
   const home = await readingHome(github, issue, await github.getLogin());
   if (!home) throw new ApiError("setup_incomplete", `Claude works in your own fork. Fork ${issue.owner}/${issue.repo} on GitHub first.`);
   const setup = await checkSetup(github, home);
   const from = await continued(deps, github, userId, issueId, request.follows, issue.branch);
-  checkVersion(setup, request, from, 'On the issue, tap "Update the Claude workflow"');
-  const about: RunAbout = { kind: "issue", owner: issue.owner, repo: issue.repo, number: issue.number, title: issue.title };
+  checkVersion(setup, request, from, 'On its page, tap "Update the Claude workflow"');
+  const about: RunAbout = {
+    kind: "issue", owner: issue.owner, repo: issue.repo, title: issue.title,
+    ...(issue.ticket ? { ticket: issue.ticket.slice(issue.ticket.indexOf("/") + 1) } : { number: issue.number ?? undefined }),
+  };
   return begin(deps, userId, issueId, about, request, from, `${home.owner}/${home.repo}`, async (adapter, task) => {
     // Only now is it certain that no other change is waiting on this branch.
     const head = from.start && issue.branch ? { owner: issue.branch.owner, repo: issue.branch.repo, branch: issue.branch.branch } : await prepareBranch(github, issues, userId, issue, home, mode === "change");
-    const handle = await adapter.dispatch({ pr: issue, head, mode, start: from.start, instruction: task, model: request.model });
-    return { ...handle, issue: `${issue.owner}/${issue.repo}#${issue.number}` };
+    const handle = await adapter.dispatch({ pr: { owner: issue.owner, repo: issue.repo, number: issue.number ?? 0 }, head, mode, start: from.start, instruction: task, model: request.model });
+    return { ...handle, issue: nameOf(issue) };
   });
 }
 

@@ -1,5 +1,6 @@
 // Copied from docs/API.md section 3.
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
+import type { TicketInfo, TicketSource } from "./tickets.ts";
 
 export type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "approved" | "ci_waiting" | "stale"
   /** Only on pull requests someone else opened. */
@@ -70,6 +71,8 @@ export interface RunAbout {
   repo: string;
   /** Missing on an old run whose pull request is gone. `owner` and `repo` are then the user's fork. */
   number?: number;
+  /** The key of a Jira ticket, in place of a number. */
+  ticket?: string;
   title?: string;
 }
 
@@ -321,6 +324,8 @@ export interface IssueView extends ProjectRef {
   title: string;
   url: string;
   open: boolean;
+  /** Set when this is a ticket in Jira. `number` is then the one in its key. */
+  ticket?: TicketInfo;
   canTriage: boolean;
   canClose: boolean;
   body: string;
@@ -347,6 +352,8 @@ export interface IssueView extends ProjectRef {
 export interface StartedIssue extends ProjectRef {
   id: string;
   number: number;
+  /** A ticket's key, such as WEB-12. */
+  ticket?: string;
   title: string;
 }
 
@@ -380,7 +387,7 @@ export interface StartOptions {
   onIssue?: boolean;
 }
 
-export interface PrSource {
+export interface PrSource extends TicketSource {
   list(cursor?: string, role?: Role): Promise<PrPage>;
   get(id: string): Promise<PrDetail>;
   /** Asks the backend to fetch from GitHub again. */

@@ -16,12 +16,13 @@ export const openLink = (url: string) => {
   if (url.startsWith("https://")) void Linking.openURL(url);
 };
 
-export function Avatar({ login, size = 24 }: { login: string; size?: number }) {
+/** `letter`: the name isn't a GitHub username, so there is no picture to look for. */
+export function Avatar({ login, size = 24, letter = false }: { login: string; size?: number; letter?: boolean }) {
   const theme = useTheme();
   const [failed, setFailed] = useState(false);
   const name = login.replace(/\[bot\]$/, "");
   const shape = { width: size, height: size, borderRadius: size / 2, backgroundColor: theme.raised };
-  if (failed || !/^[a-z\d-]+$/i.test(name)) {
+  if (failed || letter || !/^[a-z\d-]+$/i.test(name)) {
     return (
       <View style={[shape, styles.center]}>
         <Text style={{ color: theme.muted, fontSize: size * 0.45, fontWeight: "700" }}>{(name[0] ?? "?").toUpperCase()}</Text>

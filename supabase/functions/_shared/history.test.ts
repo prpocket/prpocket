@@ -1,3 +1,4 @@
+import { placeOf } from "./about.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deleteRun, HISTORY_PAGE, type HistoryStore, listRuns } from "./history.ts";
@@ -99,4 +100,10 @@ test("an earlier change stays while one that builds on it could still be given u
   rows.find((r) => r.id === id(1))!.state = "confirmed";
   await deleteRun(store, "u", id(3));
   assert.deepEqual(ids(rows), [2, 1]);
+});
+
+test("a run on a Jira ticket says so, also when only its handle is left", () => {
+  const handle = { adapter: "claude-workflow", runId: "r", head: { owner: "me", repo: "app", branch: "WEB-12-x" }, beforeSha: "a", mode: "change" as const, issue: "acme/app WEB-12" };
+  assert.deepEqual(placeOf({ about: null, handle }), { about: { kind: "issue", owner: "acme", repo: "app", ticket: "WEB-12" }, issue: "acme/app WEB-12", branch: "WEB-12-x" });
+  assert.equal(placeOf({ about: { kind: "issue", owner: "acme", repo: "app", number: 7 }, handle: null }).issue, "acme/app#7");
 });

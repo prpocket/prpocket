@@ -7,10 +7,13 @@ import { Button } from "../../../Button";
 import { addIssues, addPage, countOf, FILTERS, groupIssues, groupPulls, ISSUE_FILTERS, type PullFilter, searchBoard, sizeOf, usefulFilters, waitingLongest } from "../../../inbox/board";
 import { BoardRow } from "../../../inbox/BoardRow";
 import { ApiError } from "../../../inbox/http";
+import { JiraSheet } from "../../../inbox/JiraSheet";
 import { timeAgo } from "../../../inbox/logic";
 import { SearchBox } from "../../../inbox/SearchBox";
 import { prSource } from "../../../inbox/source";
+import { TicketList } from "../../../inbox/TicketList";
 import type { Board, BoardIssue, BoardPull, IssueFilter, IssuePage } from "../../../inbox/types";
+import { useTickets } from "../../../inbox/useTickets";
 import { PageList, Screen } from "../../../page";
 import { Chip, Segmented } from "../../../Segmented";
 import { useTheme } from "../../../theme";
@@ -28,8 +31,10 @@ export default function ProjectScreen() {
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState<"refresh" | "more" | "filter" | "remove" | null>(null);
   const [opening, setOpening] = useState<number | null>(null);
-  const [tab, setTab] = useState<"pulls" | "issues">("pulls");
+  const [chosenTab, setTab] = useState<"pulls" | "issues" | "tickets">("pulls");
   const [query, setQuery] = useState("");
+  const tickets = useTickets({ owner, repo });
+  const [connecting, setConnecting] = useState(false);
   const [chosen, setChosen] = useState<PullFilter | null>(null);
   const [wanted, setWanted] = useState<IssueFilter | null>(null);
   // Issues beyond the board's own, or those that fit the filter.
@@ -94,6 +99,8 @@ export default function ProjectScreen() {
     paged.current = false;
     setBusy("refresh");
     const mine = issueTurn.current;
+    // Jira may be slow, and has its own place on the screen.
+    void tickets.reload();
     const [, page] = await Promise.all([load(), wanted ? readIssues(wanted) : null]);
     // A filter chosen meanwhile has its own list.
     if (page || (!wanted && mine === issueTurn.current)) setFound(page);
@@ -151,6 +158,9 @@ export default function ProjectScreen() {
       { text: "Remove", style: "destructive", onPress: () => void remove() },
     ]);
 
+  // With nothing in GitHub's issues, the Jira takes their place.
+  const onlyJira = tickets.hasJira && board?.totalIssues === 0;
+  const tab = chosenTab === "issues" && onlyJira ? "tickets" : chosenTab === "tickets" && !tickets.hasJira ? "issues" : chosenTab;
   const filters = usefulFilters(board?.pulls ?? []);
   const filter = chosen && filters.includes(chosen) ? chosen : null;
   // Until a filter's own list is here, nothing of the full one is shown under it.
@@ -159,7 +169,9 @@ export default function ProjectScreen() {
   const sections: { title: string; data: Row[] }[] =
     tab === "pulls"
       ? groupPulls(searchBoard(board?.pulls ?? [], query), filter).map(({ title, data }) => ({ title, data: data.map((pull) => ({ kind: "pull", pull })) }))
-      : groupIssues(searchBoard(shown.issues, query), wanted).map(({ title, data }) => ({ title, data: data.map((issue) => ({ kind: "issue", issue })) }));
+      : tab === "tickets"
+        ? []
+        : groupIssues(searchBoard(shown.issues, query), wanted).map(({ title, data }) => ({ title, data: data.map((issue) => ({ kind: "issue", issue })) }));
 
   return (
     <Screen>
@@ -232,8 +244,9 @@ export default function ProjectScreen() {
             <View style={styles.header}>
               <Segmented
                 options={[
-                  { key: "pulls", label: `Pull requests ${board.totalPulls}` },
-                  { key: "issues", label: `Issues ${board.totalIssues}` },
+                  { key: "pulls" as const, label: `${tickets.hasJira && !onlyJira ? "PRs" : "Pull requests"} ${board.totalPulls}` },
+                  ...(onlyJira ? [] : [{ key: "issues" as const, label: `Issues ${board.totalIssues}` }]),
+                  ...(tickets.hasJira ? [{ key: "tickets" as const, label: onlyJira ? "Jira tickets" : "Jira" }] : []),
                 ]}
                 value={tab}
                 onChange={setTab}
@@ -244,7 +257,7 @@ export default function ProjectScreen() {
                   <Text style={[text.small, styles.grow, { color: theme.onNotice }]}>{late}</Text>
                 </View>
               )}
-              {(tab === "pulls" ? board.totalPulls : board.totalIssues) > 0 && <SearchBox value={query} onChange={setQuery} placeholder="Title, author or number" />}
+              {(tab === "pulls" ? board.totalPulls : tab === "issues" ? board.totalIssues : 0) > 0 && <SearchBox value={query} onChange={setQuery} placeholder="Title, author or number" />}
               {tab === "pulls" && filters.length > 0 && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
                   {filters.map((each) => (
@@ -267,7 +280,9 @@ export default function ProjectScreen() {
             </View>
           }
           ListEmptyComponent={
-            tab === "issues" && busy === "filter" ? (
+            tab === "tickets" ? (
+              <TicketList project={{ owner, repo }} tickets={tickets} pulls={board.pulls} now={now} onChangeJira={() => setConnecting(true)} />
+            ) : tab === "issues" && busy === "filter" ? (
               <ActivityIndicator color={theme.accent} style={styles.none} accessibilityLabel="Loading the issues" />
             ) : (
               <Text style={[text.body, styles.middle, styles.none, { color: theme.muted }]}>
@@ -293,11 +308,28 @@ export default function ProjectScreen() {
                   <Button kind="quiet" label="Load more" busy={busy === "more"} disabled={busy !== null} onPress={() => void moreIssues(shown)} />
                 </>
               )}
+              {tab === "issues" && tickets.page?.jira === null && (
+                <View style={styles.remove}>
+                  <TextButton icon="plug" label="Tickets in a Jira? Show them here" onPress={() => setConnecting(true)} />
+                </View>
+              )}
               <View style={styles.remove}>
                 <TextButton icon="trash" color={theme.danger} label={busy === "remove" ? "Removing…" : "Remove from my projects"} disabled={busy !== null} onPress={confirmRemove} />
               </View>
             </View>
           }
+        />
+      )}
+      {connecting && (
+        <JiraSheet
+          project={{ owner, repo }}
+          connected={tickets.hasJira}
+          onClose={() => setConnecting(false)}
+          onChanged={() => {
+            setConnecting(false);
+            setTab("tickets");
+            void tickets.reload();
+          }}
         />
       )}
     </Screen>

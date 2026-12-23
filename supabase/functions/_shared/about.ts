@@ -7,13 +7,16 @@ export interface RunAbout {
   repo: string;
   /** Missing on an old run whose pull request is gone. `owner` and `repo` are then the user's fork. */
   number?: number;
+  /** The key of a Jira ticket, in place of a number. */
+  ticket?: string;
   title?: string;
 }
 
 function aboutOf({ about, handle }: Pick<RunRow, "about" | "handle">): RunAbout | undefined {
   if (about) return about;
   if (!handle) return undefined;
-  const [, owner, repo, number] = /^([^/#]+)\/([^/#]+)#(\d+)$/.exec(handle.issue ?? handle.pull ?? "") ?? [];
+  const [, owner, repo, number, ticket] = /^([^/# ]+)\/([^/# ]+)(?:#(\d+)| ([A-Z]\w*-\d+))$/.exec(handle.issue ?? handle.pull ?? "") ?? [];
+  if (ticket) return { kind: "issue", owner, repo, ticket };
   if (number) return { kind: handle.issue ? "issue" : "pr", owner, repo, number: Number(number) };
   return { kind: "pr", owner: handle.head.owner, repo: handle.head.repo };
 }
@@ -23,7 +26,7 @@ export function placeOf(run: Pick<RunRow, "about" | "handle">): { about?: RunAbo
   const about = aboutOf(run);
   return {
     ...(about ? { about } : {}),
-    ...(about?.kind === "issue" ? { issue: `${about.owner}/${about.repo}#${about.number}` } : {}),
+    ...(about?.kind === "issue" ? { issue: `${about.owner}/${about.repo}${about.ticket ? ` ${about.ticket}` : `#${about.number}`}` } : {}),
     ...(run.handle && !run.handle.pull ? { branch: run.handle.head.branch } : {}),
   };
 }

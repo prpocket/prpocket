@@ -1,10 +1,13 @@
 import { GitHubError } from "../../../packages/github/src/index.ts";
 import { AuthError } from "../_shared/auth.ts";
 import { branchDeps, requireUser, userGitHub } from "../_shared/context.ts";
-import { getPr, listPrs, refresh, route, toApiError, type InboxDeps } from "../_shared/inbox.ts";
+import { getPr, listPrs, refresh, route, storedPr, toApiError, type InboxDeps } from "../_shared/inbox.ts";
 import { inboxStore } from "../_shared/inbox-store.ts";
 import { getCheckup } from "../_shared/checkup.ts";
 import { replyToConversation, resolveConversation } from "../_shared/conversations.ts";
+import { publicJira } from "../_shared/jira.ts";
+import { prTickets } from "../_shared/tickets.ts";
+import { ticketStore } from "../_shared/tickets-store.ts";
 import { getFiles, submitReview } from "../_shared/reviews.ts";
 import { squash } from "../_shared/one-commit.ts";
 import { startRun } from "../_shared/runs.ts";
@@ -28,6 +31,7 @@ serve(async (request) => {
     if (to.name === "resolve") return json(await resolveConversation(inbox.store, github, user, to, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "squash") return json(await squash(runs, user.id, to.id, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "checkup") return json(await getCheckup(inbox, user, to.id));
+    if (to.name === "tickets") return json(await prTickets({ store: ticketStore(db), jira: publicJira(), github }, user, await storedPr(inbox, user, to.id)));
     if (to.name === "setup") return json(await openSetupPull({ pr: runs.anyPr, github }, user.id, to.id));
     if (to.name === "updateBranch") return json(await updateBranch({ pr: runs.pr, store: runs.store, github }, user.id, to.id));
     if (to.name === "startRun") {
