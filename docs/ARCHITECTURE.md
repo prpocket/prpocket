@@ -34,12 +34,14 @@ A refresh searches GitHub for the user's open public pull requests and reads the
 
 A refresh happens when the app asks, at most once a minute. While notifications are on, a timer also looks for news.
 
+What is new is also written down for the Inbox tab (`_shared/news.ts`), just before the new facts are saved. `newBadges` in `push.ts` decides for both what counts as new. The table holds which pull request or run it is about and what kind of news it is; the words are made when the list is read. Storing an event a second time does nothing, because its key names the reading it was compared with.
+
 ## What the app remembers
 
 A page shows at once from what the app already knows, and is brought up to date behind that (`apps/mobile/src/inbox/`).
 
 - **While the app is open:** `known.ts` holds the last pages, and what a list said about pages that haven't loaded. A page read less than 20 seconds ago isn't read again, unless the app changed something since (`noteWrite` in `remember.ts`).
-- **Between starts:** the first rows of My PRs and To review, the added projects and the issues the user started on, and their GitHub name. Expo Go has no file storage among this app's packages, so `saved.ts` cuts them into pieces that fit secure storage. Never a run, a comment, code or a token. Signing out clears it.
+- **Between starts:** the first rows of My PRs, To review and the Inbox, the added projects and the issues the user started on, and their GitHub name. Expo Go has no file storage among this app's packages, so `saved.ts` cuts them into pieces that fit secure storage. Never a run, a comment, code or a token. Signing out clears it.
 - **The session:** the app opens with the saved one, even when it has expired. supabase-js alone would first try to renew it, and offline that ends in the sign-in page after 25 seconds.
 
 A pull request or issue opened from a project has no id yet. Its page opens with a stand-in (`pendingId`) and asks for the real one itself.

@@ -7,6 +7,7 @@ import { getPr, listPrs, refresh, route, storedPr, toApiError, type InboxDeps } 
 import { inboxStore } from "../_shared/inbox-store.ts";
 import { getCheckup } from "../_shared/checkup.ts";
 import { replyToConversation, resolveConversation } from "../_shared/conversations.ts";
+import { newsStore } from "../_shared/news-store.ts";
 import { mutePr } from "../_shared/notify.ts";
 import { publicJira } from "../_shared/jira.ts";
 import { prTickets } from "../_shared/tickets.ts";
@@ -29,7 +30,7 @@ serve(async (request) => {
   const runs = branchDeps(db, github);
   const setups = setupStore(db);
   const agent = new URL(request.url).searchParams.get("agent");
-  const inbox: InboxDeps = { store: inboxStore(db), runs: runs.store, setups, now: Date.now, github, ...(isAgent(agent) ? { agent } : {}) };
+  const inbox: InboxDeps = { store: inboxStore(db), runs: runs.store, setups, news: newsStore(db), now: Date.now, github, ...(isAgent(agent) ? { agent } : {}) };
   const to = route(request.method, request.url);
   if (to.name === "detail" || to.name === "files" || to.name === "checkup" || to.name === "tickets") startGitHub(github);
   try {

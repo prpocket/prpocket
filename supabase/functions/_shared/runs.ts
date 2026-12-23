@@ -12,6 +12,7 @@ import { placeOf, type RunAbout } from "./about.ts";
 import { ApiError } from "./errors.ts";
 import { readingHome } from "./home.ts";
 import type { PrRow } from "./inbox.ts";
+import { noteRun, type NewsStore } from "./news.ts";
 import { type BranchGitHub, type IssueStore, nameOf, prepareBranch, storedWork } from "./issues.ts";
 import { combine, offerForPush, type OneCommitGitHub } from "./one-commit.ts";
 
@@ -132,6 +133,8 @@ export interface RunDeps {
   /** The same, but also for PRs that other people opened. Only for reading. */
   anyPr: (userId: string, prId: string) => Promise<Pick<PrRow, "owner" | "repo" | "number" | "role"> | null>;
   github: () => Promise<RunGitHub>;
+  /** The user's inbox. */
+  news?: NewsStore;
   now: () => number;
   newId: () => string;
 }
@@ -421,7 +424,9 @@ async function save(deps: RunDeps, userId: string, run: RunRow, patch: RunPatch)
     if (now && now.state !== "failed") return now;
     await bringBack(deps, userId, run);
   }
-  return { ...run, ...patch };
+  const saved = { ...run, ...patch };
+  if (run.state !== "staged") await noteRun(deps.news, userId, viewOf(saved), deps.now());
+  return saved;
 }
 
 /** The change this one was building on is the current one again, or else the other try. */

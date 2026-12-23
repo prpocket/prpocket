@@ -1,11 +1,13 @@
 // What deserves a notification, and sending it through Expo. No Deno and no
 // Supabase here, so it is testable offline.
-import { AGENTS } from "../../../packages/agents/src/agents.ts";
+import { type AgentId, AGENTS } from "../../../packages/agents/src/agents.ts";
 import { type Badge, badgesFor } from "./badges.ts";
 import type { PrRow } from "./inbox.ts";
 import type { Choices, Kind } from "./notify.ts";
 import type { RunView } from "./runs.ts";
 
+/** How a run ended, as the user's inbox names it. */
+export type Outcome = "change_ready" | "answered" | "no_change" | "no_answer";
 export type NoticeKind = Badge | "run" | "several" | "signed_out" | "welcome";
 
 /** Shown on a lock screen, so it never quotes a comment or what the AI said. */
@@ -46,49 +48,68 @@ const unmutedAt = (row: PrRow): number => (row.unmutedAt ? Date.parse(row.unmute
 export const readTooEarly = (choices: Choices, row: PrRow): boolean =>
   Date.parse(row.checkedAt ?? "") < Math.max(unmutedAt(row), ...Object.values(choices).map((c) => c.since));
 
-/** Whether the user wants to hear this, and already did at `seenAt`, when it was not so yet. */
-function wanted(choices: Choices, row: PrRow, badge: Badge, seenAt: number): boolean {
+/** Whether the user wants to hear this, and already did at `seenAt`, when it was not so yet. Without choices, only muting counts. */
+export function wanted(choices: Choices | null, row: PrRow, badge: Badge, seenAt: number): boolean {
   const kind = KIND_OF[badge];
-  if (!kind || !choices[kind].on || row.muted) return false;
-  const from = Math.max(choices[kind].since, unmutedAt(row));
+  if (!kind || row.muted || (choices && !choices[kind].on)) return false;
+  const from = Math.max(choices?.[kind].since ?? 0, unmutedAt(row));
   return from === 0 || seenAt >= from;
 }
 
-/** One notice for each PR that needs something it didn't need before. `reviewsAt`: when that list was last read. */
+/**
+ * What a PR needs that it didn't need before, most urgent first, and when it was last seen without it.
+ * `reviewsAt`: when the list of PRs to review was last read.
+ */
+export function newBadges(old: PrRow | undefined, row: PrRow, reviewsAt: string | null, now: number): { badge: Badge; seenAt: number }[] {
+  if (!row.facts) return [];
+  let had: Badge[];
+  let seenAt = Date.parse(old?.checkedAt ?? "");
+  if (old?.facts && old.role === row.role) had = badgesFor(old.facts, old.updatedAt, now, old.role);
+  // A PR seen for the first time is news only when it asks for a review.
+  else if (!old && row.role === "reviewer" && reviewsAt) {
+    had = badgesFor({ ...row.facts, reviewRequested: false }, row.updatedAt, now, row.role);
+    seenAt = Date.parse(reviewsAt);
+  } else return [];
+  // On someone else's PR, only what is asked of the user matters.
+  const matters = (b: Badge) => b in KIND_OF && (row.role !== "reviewer" || b === "review_requested" || b === "new_commits");
+  const late = (b: Badge) => (b === "conflict" && old?.facts?.mergeablePending ? PENDING_MS : 0);
+  return badgesFor(row.facts, row.updatedAt, now, row.role).filter((b) => matters(b) && !had.includes(b)).map((badge) => ({ badge, seenAt: seenAt - late(badge) }));
+}
+
+/** One notice for each PR that needs something it didn't need before. */
 export function prNotices(before: PrRow[], after: PrRow[], reviewsAt: string | null, now: number, choices: Choices): Notice[] {
   const known = new Map(before.map((r) => [r.id, r]));
   const notices: Notice[] = [];
   for (const row of after) {
-    if (!row.facts) continue;
-    const old = known.get(row.id);
-    let had: Badge[];
-    let seenAt = Date.parse(old?.checkedAt ?? "");
-    if (old?.facts && old.role === row.role) had = badgesFor(old.facts, old.updatedAt, now, old.role);
-    // A PR seen for the first time is news only when it asks for a review.
-    else if (!old && row.role === "reviewer" && reviewsAt) {
-      had = badgesFor({ ...row.facts, reviewRequested: false }, row.updatedAt, now, row.role);
-      seenAt = Date.parse(reviewsAt);
-    } else continue;
-    const late = (b: Badge) => (b === "conflict" && old?.facts?.mergeablePending ? PENDING_MS : 0);
-    const badge = badgesFor(row.facts, row.updatedAt, now, row.role).find((b) => !had.includes(b) && wanted(choices, row, b, seenAt - late(b)));
-    // On someone else's PR, only what is asked of the user matters.
-    if (!badge || (row.role === "reviewer" && badge !== "review_requested" && badge !== "new_commits")) continue;
-    notices.push({ title: TITLES[badge]!, body: nameOf(row), data: { kind: badge, prId: row.id } });
+    const found = newBadges(known.get(row.id), row, reviewsAt, now).find(({ badge, seenAt }) => wanted(choices, row, badge, seenAt));
+    if (found) notices.push({ title: newsTitle(found.badge), body: nameOf(row), data: { kind: found.badge, prId: row.id } });
   }
   if (notices.length <= MAX_NOTICES) return notices;
   return [{ title: `${notices.length} pull requests have news`, body: "Open PRPocket to see what each one needs.", data: { kind: "several" } }];
 }
 
+/** What came of a run, or null while it still goes on. */
+export const outcomeOf = ({ state, mode }: Pick<RunView, "state" | "mode">): Outcome | null =>
+  state === "staged" ? "change_ready"
+  : state === "answered" ? "answered"
+  : state === "failed" ? (mode === "ask" ? "no_answer" : "no_change")
+  : null;
+
+/** What happened, in one line. The same words in a notification and in the user's inbox. */
+export function newsTitle(kind: Badge | Outcome, agent: AgentId = "claude"): string {
+  const { name } = AGENTS[agent];
+  if (kind === "change_ready") return `${name}'s change is ready to read`;
+  if (kind === "answered") return `${name} answered your question`;
+  if (kind === "no_answer") return `${name} could not answer`;
+  if (kind === "no_change") return `${name} made no change`;
+  return TITLES[kind] ?? "Something changed";
+}
+
 /** A run that just ended, or null while it still goes on. */
 export function runNotice(run: RunView, pr: PrRow | null): Notice | null {
-  const { name } = AGENTS[run.agent ?? "claude"];
-  const title =
-    run.state === "staged" ? `${name}'s change is ready to read`
-    : run.state === "answered" ? `${name} answered your question`
-    : run.state === "failed" ? (run.mode === "ask" ? `${name} could not answer` : `${name} made no change`)
-    : null;
-  if (title === null) return null;
-  return { title, body: pr ? nameOf(pr) : run.issue ?? "Open the run to read more.", data: { kind: "run", prId: run.prId, runId: run.id } };
+  const outcome = outcomeOf(run);
+  if (outcome === null) return null;
+  return { title: newsTitle(outcome, run.agent), body: pr ? nameOf(pr) : run.issue ?? "Open the run to read more.", data: { kind: "run", prId: run.prId, runId: run.id } };
 }
 
 export const SIGNED_OUT: Notice = { title: "Sign in to GitHub again", body: "PRPocket can't look at your pull requests until you do.", data: { kind: "signed_out" } };

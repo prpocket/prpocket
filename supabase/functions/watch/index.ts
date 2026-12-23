@@ -1,5 +1,6 @@
 import { runDeps, userGitHub } from "../_shared/context.ts";
 import { inboxStore } from "../_shared/inbox-store.ts";
+import { newsStore } from "../_shared/news-store.ts";
 import { sendNotices } from "../_shared/push.ts";
 import { admin, json, serve } from "../_shared/server.ts";
 import { isTimer, watchStore } from "../_shared/watch-store.ts";
@@ -15,7 +16,7 @@ serve(async (request) => {
   }
   const work = watch({
     store: watchStore(db),
-    inbox: (user) => ({ store: inboxStore(db), github: userGitHub(db, user.id), now: Date.now }),
+    inbox: (user) => ({ store: inboxStore(db), news: newsStore(db), github: userGitHub(db, user.id), now: Date.now }),
     runs: (user) => runDeps(db, userGitHub(db, user.id)),
     send: (tokens, notices) => sendNotices(fetch, tokens, notices),
     now: Date.now,
