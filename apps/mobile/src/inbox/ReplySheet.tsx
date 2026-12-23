@@ -45,7 +45,8 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
 
   const over = words.trim().length - MAX_INSTRUCTION;
   return (
-    <Sheet title="Reply to Claude" onClose={onClose}>
+    // Stays open while sending, so the answer is never missed.
+    <Sheet title="Reply to Claude" onClose={() => !busy && onClose()}>
       {(error || over > 0) && (
         <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
           {error ?? `Too long by ${over} characters.`}

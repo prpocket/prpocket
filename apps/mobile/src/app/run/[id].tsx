@@ -13,6 +13,7 @@ import { CommitMessage } from "../../inbox/SquashBranch";
 import { Stages } from "../../inbox/Stages";
 import type { RunDiff, RunMode, RunView } from "../../inbox/types";
 import { useElapsed, useRun } from "../../inbox/useRun";
+import { showHidden } from "../../inbox/visible";
 import { useTheme } from "../../theme";
 import { Card, Icon, openLink, text, TextButton } from "../../ui";
 
@@ -77,7 +78,7 @@ export default function RunScreen() {
   };
   const push = (shown: RunDiff) => {
     const one = combine && shown.oneCommit !== undefined;
-    const target = branch ?? (run?.issue ? "its branch in your fork" : "the PR branch");
+    const target = (branch && showHidden(branch)) ?? (run?.issue ? "its branch in your fork" : "the PR branch");
     Alert.alert(
       one ? "Push as one commit?" : run?.issue ? "Push to your branch?" : "Push to the pull request?",
       `This goes to ${target} as you. ${run?.issue ? "You open the pull request after that." : "Maintainers will see it."}${one ? ` ${historyWarning(target)}` : ""}`,

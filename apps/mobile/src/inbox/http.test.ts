@@ -53,6 +53,27 @@ test("reports a network failure", async () => {
   await assert.rejects(prs.list(), { code: "network" });
 });
 
+test("a lost answer never waits forever, and a push gets longer than a read", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const prs = httpPrSource({
+    supabaseUrl: "https://x.test",
+    getToken: async () => "t",
+    fetch: ((_: unknown, init?: RequestInit) => new Promise((_done, fail) => init?.signal?.addEventListener("abort", () => fail(new Error("aborted"))))) as typeof fetch,
+  });
+  const ended: string[] = [];
+  const watch = (name: string, work: Promise<unknown>) => void work.catch((e: Error) => ended.push(`${name}: ${e.message}`));
+  const settle = () => new Promise((done) => setImmediate(done));
+  watch("read", prs.list());
+  watch("push", prs.confirmRun("r1", "b2"));
+  await settle();
+  t.mock.timers.tick(60_000);
+  await settle();
+  assert.deepEqual(ended, ["read: PRPocket took too long to answer. Try again."]);
+  t.mock.timers.tick(120_000);
+  await settle();
+  assert.match(ended[1] ?? "", /^push: PRPocket did not answer\. Check what happened/);
+});
+
 test("starts and confirms runs with a JSON body", async () => {
   const view = { id: "r1", state: "queued", instruction: "fix", createdAt: "2026-12-22T00:00:00Z" };
   const { prs, calls } = source(() => Response.json(view));
