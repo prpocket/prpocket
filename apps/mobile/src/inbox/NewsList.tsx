@@ -2,12 +2,16 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { AccessibilityInfo, Alert, RefreshControl, StyleSheet, Text, View } from "react-native";
 
+import { useAgent } from "../agent";
 import { Button } from "../Button";
 import { go } from "../go";
 import { PageList, PageScroll, Screen } from "../page";
+import { PushCard } from "../push/PushCard";
+import { pushIsOnNow, pushProblem } from "../push/push";
 import { Segmented } from "../Segmented";
 import { useTheme } from "../theme";
-import { openLink, text, TextButton } from "../ui";
+import { Card, Icon, openLink, text, TextButton } from "../ui";
+import { BADGE_ICON } from "./Badges";
 import { DemoNote } from "./DemoNote";
 import { byDay } from "./history";
 import { LoadNote } from "./LoadNote";
@@ -131,20 +135,45 @@ export function NewsList() {
   );
 }
 
+/** Whether this phone could have notifications and has none. */
+const canOfferPush = () => pushProblem() === null && !pushIsOnNow();
+
 function Nothing({ filter, onAll }: { filter: NewsFilter; onAll: () => void }) {
+  const { name: ai } = useAgent();
   const theme = useTheme();
-  return (
-    <View style={styles.center}>
-      <Text accessibilityRole="header" style={[text.strong, { color: theme.text }]}>
-        {filter === "unread" ? "You have read everything" : "Nothing new"}
-      </Text>
-      {filter === "unread" ? (
-        <TextButton label="Show all" onPress={onAll} />
-      ) : (
-        <Text style={[text.body, styles.middle, { color: theme.muted }]}>
-          When someone comments on your pull request, asks for your review, a check fails or your AI finishes, it appears here.
+  // Once turned on here, the card stays until the user comes back, so its switch doesn't vanish under the finger.
+  const [offer, setOffer] = useState(canOfferPush);
+  useFocusEffect(useCallback(() => setOffer(canOfferPush()), []));
+  if (filter === "unread") {
+    return (
+      <View style={styles.center}>
+        <Text accessibilityRole="header" style={[text.strong, { color: theme.text }]}>
+          You have read everything
         </Text>
-      )}
+        <TextButton label="Show all" onPress={onAll} />
+      </View>
+    );
+  }
+  const comes = [
+    { icon: BADGE_ICON.needs_reply, color: theme.badge.needs_reply.text, words: "Someone comments, or asks for your review" },
+    { icon: BADGE_ICON.ci_failing, color: theme.badge.ci_failing.text, words: "A check fails, or a conflict appears" },
+    { icon: "sparkle-fill" as const, color: theme.agentMark, words: `${ai} finishes what you asked for` },
+  ];
+  return (
+    <View style={styles.nothing}>
+      <Card>
+        <Text accessibilityRole="header" style={[text.strong, { color: theme.text }]}>
+          Nothing new
+        </Text>
+        <Text style={[text.small, { color: theme.muted }]}>You will find it here when:</Text>
+        {comes.map(({ icon, color, words }) => (
+          <View key={words} style={styles.comes}>
+            <Icon name={icon} size={18} color={color} />
+            <Text style={[text.body, styles.grow, { color: theme.text }]}>{words}</Text>
+          </View>
+        ))}
+      </Card>
+      {offer && <PushCard />}
     </View>
   );
 }
@@ -156,5 +185,7 @@ const styles = StyleSheet.create({
   header: { gap: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, paddingHorizontal: 4 },
   grow: { flex: 1 },
+  nothing: { gap: 10, paddingTop: 10 },
+  comes: { flexDirection: "row", alignItems: "center", gap: 12 },
   day: { fontWeight: "600", paddingTop: 8, paddingHorizontal: 4 },
 });

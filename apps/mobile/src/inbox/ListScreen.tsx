@@ -1,19 +1,21 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshControl, StyleSheet, Text, View } from "react-native";
+import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../Button";
 import { go } from "../go";
 import { PageList, PageScroll, Screen } from "../page";
 import { useTheme } from "../theme";
-import { SectionTitle, text, TextButton } from "../ui";
+import { Avatar, Card, Icon, SectionTitle, text, TextButton } from "../ui";
 import { AskSheet } from "./AskSheet";
+import { countOf } from "./board";
 import { DemoNote } from "./DemoNote";
 import { FilterBar } from "./FilterBar";
 import { LoadNote } from "./LoadNote";
 import { type Attachment, filterPrs, groupInbox, presentBadges, timeAgo } from "./logic";
 import { PlanCard } from "./PlanCard";
 import { PrCard } from "./PrCard";
+import { knownNow } from "./remember";
 import { Skeleton } from "./Skeleton";
 import { groupComments } from "./review";
 import type { Badge, PrDetail, Role } from "./types";
@@ -126,23 +128,14 @@ export function ListScreen({ role }: { role: Role }) {
             </View>
           }
           ListEmptyComponent={
-            <View style={styles.center}>
-              {filtering ? (
-                <>
-                  <Text style={[styles.body, { color: theme.muted }]}>{nextCursor && !error ? "Looking through the rest…" : "No pull requests match."}</Text>
-                  <TextButton label="Clear the filter" onPress={clear} />
-                </>
-              ) : (
-                <>
-                  <Text accessibilityRole="header" style={[text.strong, { color: theme.text }]}>
-                    {words.empty}
-                  </Text>
-                  <Text style={[styles.body, { color: theme.muted }]}>{words.explain}</Text>
-                  <Text style={[styles.body, { color: theme.muted }]}>{words.next}</Text>
-                  <Button kind="quiet" icon="repo" label={words.action} onPress={() => router.navigate("/projects")} />
-                </>
-              )}
-            </View>
+            filtering ? (
+              <View style={styles.center}>
+                <Text style={[styles.body, { color: theme.muted }]}>{nextCursor && !error ? "Looking through the rest…" : "No pull requests match."}</Text>
+                <TextButton label="Clear the filter" onPress={clear} />
+              </View>
+            ) : (
+              <Nothing role={role} />
+            )
           }
         />
       )}
@@ -167,7 +160,54 @@ export function ListScreen({ role }: { role: Role }) {
   );
 }
 
+const MOST_PROJECTS = 3;
+
+/** An empty list says what belongs in it, and leads to where there is something to do. */
+function Nothing({ role }: { role: Role }) {
+  const theme = useTheme();
+  const words = WORDS[role];
+  const busy = role === "reviewer" ? (knownNow().saved.projects?.items ?? []).filter((p) => p.openPulls) : [];
+  return (
+    <Card>
+      <Text accessibilityRole="header" style={[text.strong, { color: theme.text }]}>
+        {words.empty}
+      </Text>
+      <Text style={[text.small, { color: theme.muted }]}>{words.explain}</Text>
+      {busy.length > 0 ? (
+        <>
+          <Text style={[text.small, { color: theme.muted }]}>Your projects have more to look at:</Text>
+          {busy.slice(0, MOST_PROJECTS).map(({ owner, repo, openPulls = 0 }) => (
+            <Pressable
+              key={`${owner}/${repo}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${owner}/${repo}, ${countOf(openPulls, "open pull request")}`}
+              onPress={() => go({ pathname: "/project/[owner]/[repo]", params: { owner, repo } })}
+              style={({ pressed }) => [styles.project, { opacity: pressed ? 0.5 : 1 }]}
+            >
+              <Avatar login={owner} size={28} />
+              <View style={styles.grow}>
+                <Text numberOfLines={1} style={[text.strong, { color: theme.text }]}>
+                  {repo}
+                </Text>
+                <Text style={[text.small, { color: theme.muted }]}>{countOf(openPulls, "open pull request")}</Text>
+              </View>
+              <Icon name="chevron-right" color={theme.muted} />
+            </Pressable>
+          ))}
+        </>
+      ) : (
+        <>
+          <Text style={[text.small, { color: theme.muted }]}>{words.next}</Text>
+          <Button icon="repo" label={words.action} onPress={() => router.navigate("/projects")} />
+        </>
+      )}
+    </Card>
+  );
+}
+
 const styles = StyleSheet.create({
+  project: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48 },
+  grow: { flex: 1 },
   center: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
   list: { flexGrow: 1, padding: 14, gap: 10 },
   header: { gap: 10 },
