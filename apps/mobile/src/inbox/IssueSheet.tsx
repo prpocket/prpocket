@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useAgent, useSetup } from "../agent";
 import { Button } from "../Button";
+import type { TeamView } from "../team/team";
+import { TeamChoice, useTeamStart } from "../team/TeamChoice";
 import { useTheme } from "../theme";
 import { Icon, SectionTitle, text } from "../ui";
 import { Composer } from "./Composer";
@@ -21,17 +23,19 @@ interface Props {
   issue: IssueView;
   onClose: () => void;
   onStarted: (run: RunView) => void;
+  onTeam: (team: TeamView) => void;
 }
 
 /** Asks Claude to solve an issue, or a question about it. */
-export function IssueSheet({ issue, onClose, onStarted }: Props) {
+export function IssueSheet({ issue, onClose, onStarted, onTeam }: Props) {
   const { name: ai } = useAgent();
   const theme = useTheme();
   const [words, setWords] = useState("");
   const setup = useSetup(issue.setup);
   const picks = usePicks(words, { setup });
   const { mode } = picks;
-  const { busy, error, sending, send } = useSend();
+  const team = useTeamStart(mode, issue.setup);
+  const { busy, error, sending, send, sendTeam } = useSend();
   const references = useReferences({ setup, workId: issue.id, onIssue: true });
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [reading, setReading] = useState(false);
@@ -47,6 +51,11 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
     setPicked(next);
   };
   const start = async () => {
+    if (team.on) {
+      const started = await sendTeam({ issueId: issue.id, instruction, helpers: team.helpers }, references.items);
+      if (started) onTeam(started);
+      return;
+    }
     const run = await send(issue.id, instruction, { mode, ...(picks.model ? { model: picks.model } : {}), onIssue: true }, references.items);
     if (run) onStarted(run);
   };
@@ -71,6 +80,7 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
         pick={picks.pick}
         onPick={picks.setPick}
         auto={picks.auto}
+        team={team.on}
         references={references}
         sending={sending}
         busy={busy}
@@ -84,9 +94,12 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
           }}
         />
       )}
-      <Button icon="sparkle-fill" label={mode === "ask" ? `Ask ${ai}` : `Solve with ${ai}`} busy={busy} disabled={missing || over > 0 || !references.ready} onPress={() => void start()} />
+      <TeamChoice team={team} workId={issue.id} onIssue busy={busy} inSheet />
+      <Button icon={team.on ? "people" : "sparkle-fill"} label={team.on ? "Start the team" : mode === "ask" ? `Ask ${ai}` : `Solve with ${ai}`} busy={busy} disabled={missing || over > 0 || !references.ready || !team.ready} onPress={() => void start()} />
       <Text style={[text.small, { color: theme.muted }]}>
-        {mode === "ask"
+        {team.on
+          ? `The team works on a branch in ${issue.home?.owner}/${issue.home?.repo}. You read the change before anything is pushed, and you open the pull request yourself. Anyone can write ${issue.ticket ? "a ticket" : "an issue"}, so read it first.`
+          : mode === "ask"
           ? `${ai} works on a new branch in ${issue.home?.owner}/${issue.home?.repo}.`
           : `${ai} works on a branch in ${issue.home?.owner}/${issue.home?.repo}. You read the change before anything is pushed, and you open the pull request yourself. Anyone can write ${issue.ticket ? "a ticket" : "an issue"}, so read it first.`}
         {" In a public fork, anyone can read the run's log."}

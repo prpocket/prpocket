@@ -4,6 +4,7 @@ import { AppState } from "react-native";
 import { useGone } from "./gone";
 import { isWorking, takeTurns } from "./history";
 import { ApiError } from "./http";
+import { needsUser, type TeamLine, withoutTeams } from "../team/team";
 import { knownNow } from "./remember";
 import type { HistoryFilter, PrSource, RunHistory, RunLine, RunView } from "./types";
 import { loadFoundNews } from "./useNews";
@@ -21,6 +22,7 @@ interface Loaded extends RunHistory {
 export function useActivity(source: PrSource, onSignedOut: () => void) {
   const gone = useGone();
   const [history, setHistory] = useState<Loaded | null>(null);
+  const [allTeams, setTeams] = useState<TeamLine[]>([]);
   const [filter, setFilter] = useState<HistoryFilter | null>(null);
   /** What GitHub said last about the runs that are working. */
   const [live, setLive] = useState<Record<string, RunView>>({});
@@ -59,7 +61,8 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
     const filter = wanted.current;
     const shown = held.current?.filter === filter ? held.current.items.length : 0;
     try {
-      const first = await source.listRuns({ ...(filter ? { filter } : {}) });
+      // The runs are worth showing without the teams.
+      const [first, found] = await Promise.all([source.listRuns({ ...(filter ? { filter } : {}) }), source.listTeams().catch(() => null)]);
       let { items, next } = first;
       // As much as was on screen, so the list doesn't shrink under the user.
       while (next && items.length < shown && turn === latest.current) {
@@ -69,6 +72,7 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
       }
       if (turn !== latest.current) return;
       put({ ...first, items, next, filter });
+      if (found) setTeams(found);
       setNow(Date.now());
       setError(null);
     } catch (e) {
@@ -94,21 +98,31 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
 
   // Runs may have ended while nobody looked. Outside the tabs one look per load is enough, to count what waits.
   const working = history?.working;
+  /** Asking for a team also moves it on, so its runs need no look of their own. */
+  const teamIds = allTeams.filter((team) => team.state === "working").map((team) => team.id).join(" ");
+  const runIds = withoutTeams(working ?? [], allTeams).map((run) => run.id).join(" ");
   useEffect(() => {
-    if (!working?.length) return;
-    const ids = working.map((r) => r.id);
+    // Looks again after every load, also when it found the same ones.
+    if (!working || (!runIds && !teamIds)) return;
+    const [ids, teams] = [runIds, teamIds].map((all) => all.split(" ").filter(Boolean));
     let asking = false;
     let stopped = false;
     const look = async () => {
       if (asking || AppState.currentState !== "active") return;
       asking = true;
       // One that can't be read now is asked about again on its next turn.
-      const answers = await Promise.all(takeTurns(ids, turns.current++).map((id) => source.getRun(id).catch(() => null)));
+      const turn = turns.current++;
+      const [answers, moved] = await Promise.all([
+        Promise.all(takeTurns(ids, turn).map((id) => source.getRun(id).catch(() => null))),
+        Promise.all(takeTurns(teams, turn).map((id) => source.getTeam(id).catch(() => null))),
+      ]);
       asking = false;
       if (stopped) return;
       const seen = answers.filter((r) => r !== null);
       setLive((all) => ({ ...all, ...Object.fromEntries(seen.map((r) => [r.id, r])) }));
-      if (!seen.some((r) => !isWorking(r.state))) return;
+      const went = moved.filter((team) => team !== null);
+      setTeams((all) => all.map((team) => went.find((one) => one.id === team.id) ?? team));
+      if (!seen.some((r) => !isWorking(r.state)) && !went.some((team) => team.state !== "working")) return;
       void load();
       void loadFoundNews(knownNow());
     };
@@ -118,7 +132,7 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
       stopped = true;
       clearInterval(timer);
     };
-  }, [working, open, near, source, load]);
+  }, [working, runIds, teamIds, open, near, source, load]);
 
   /** While the tab is on screen. Answers how to say that it no longer is. */
   const show = useCallback(() => {
@@ -159,12 +173,18 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
     setLoadingMore(false);
   };
 
+  /** Not deleted, neither by itself nor with its team. */
+  const kept = (run: RunLine) => !gone.has(run.id) && !(run.team && gone.has(run.team));
+  const waiting = (history?.waiting ?? []).filter(kept);
+  const teams = allTeams.filter((team) => !gone.has(team.id));
   return {
-    waiting: history?.waiting ?? [],
+    waiting, teams,
+    /** How many things wait for the user. A team is one, whatever number of runs it took. */
+    count: withoutTeams(waiting, teams).length + teams.filter((team) => needsUser(team, waiting)).length,
     working: (working ?? []).map((line): RunLine & Pick<RunView, "stages"> => (live[line.id] ? { ...line, state: live[line.id].state, stages: live[line.id].stages } : line)),
     week: history?.week,
     /** null while they are loaded, for the first time or for another filter. */
-    items: history?.filter === filter ? history.items.filter((r) => !gone.has(r.id)) : null,
+    items: history?.filter === filter ? history.items.filter(kept) : null,
     more: history?.filter === filter && history.next !== undefined,
     loaded: history !== null,
     filter, error, refreshing, loadingMore, now, watch, show, load, refresh, choose, loadMore,

@@ -11,7 +11,7 @@ import { prSource } from "./source";
 import type { RunView } from "./types";
 
 /** What the run is about, for someone who didn't come from there. */
-export function RunAboutLink({ run }: { run: RunView }) {
+export function RunAboutLink({ run }: { run: Pick<RunView, "about" | "prId" | "branch"> }) {
   const theme = useTheme();
   const { about, prId } = run;
   if (!about || !prId) return null;

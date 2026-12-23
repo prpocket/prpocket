@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../Button";
+import { go } from "../go";
 import { PageList, PageScroll, Screen } from "../page";
 import { useTheme } from "../theme";
 import { SectionTitle, text, TextButton } from "../ui";
@@ -156,6 +157,10 @@ export function ListScreen({ role }: { role: Role }) {
           onAttached={(attached) => setEditing((at) => at && { ...at, attached })}
           onClose={() => setEditing(null)}
           onStarted={started}
+          onTeam={({ id }) => {
+            setEditing(null);
+            go({ pathname: "/team/[id]", params: { id } });
+          }}
         />
       )}
     </Screen>

@@ -3,6 +3,7 @@ import type { AgentId } from "../agents.ts";
 import { editCalls } from "./edit.ts";
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
 import { readProfile } from "../profile/profile.ts";
+import { teamCalls } from "../team/http.ts";
 import { ticketCalls } from "./ticketsHttp.ts";
 import type { Board, CheckupItem, Choices, IssuePage, IssueView, Label, LabelChoice, Me, NewsPage, PrDetail, PrFiles, PrPage, PullDraft, ProjectRef, ProjectView, PrSource, RunDiff, RunHistory, RunLine, RunView, StartedIssue } from "./types.ts";
 
@@ -107,6 +108,7 @@ export function httpPrSource({ supabaseUrl, region, agent, getToken, onWrite, on
   return {
     ...editCalls(call, projectPath, () => new ApiError("unknown", 200, "The server sent an unexpected answer.")),
     ...ticketCalls(call, projectPath, () => new ApiError("unknown", 200, "The server sent an unexpected answer.")),
+    ...teamCalls(call, () => new ApiError("unknown", 200, "The server sent an unexpected answer."), (error) => (error instanceof ApiError ? error.code : undefined)),
     async listProjects() {
       const found = (await call("/projects", "GET")) as { items: ProjectView[]; suggestions: ProjectRef[]; issues?: StartedIssue[] } | null;
       if (!Array.isArray(found?.items) || !Array.isArray(found.suggestions)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");

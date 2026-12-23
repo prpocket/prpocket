@@ -46,6 +46,30 @@ test("a picture is sent on its own, and a run only names it", async () => {
   await assert.rejects(source(fail(404, "NOT_FOUND")).prs.addReference("/9j/", false), /can't take pictures yet/);
 });
 
+test("a team is started, moved on and forgotten, and an older backend simply has none", async () => {
+  const view = { id: "t 1", tasks: [] };
+  const { prs, calls } = source(() => Response.json(view));
+  await prs.startTeam({ issueId: "i", instruction: "Solve it", requestKey: "k", helpers: { planner: null, coder: "codex", reviewer: "claude" } });
+  await prs.getTeam("t 1");
+  await prs.approveTeam("t", "Do less");
+  await prs.approveTeam("t");
+  await prs.stopTeam("t");
+  await prs.retryTeam("t");
+  await prs.deleteTeam("t");
+  assert.deepEqual(calls.map((c) => [c.init?.method, c.url.split("/v1")[1], c.init?.body]), [
+    ["POST", "/teams", '{"issueId":"i","instruction":"Solve it","requestKey":"k","helpers":{"planner":null,"coder":"codex","reviewer":"claude"}}'],
+    ["GET", "/teams/t%201", undefined],
+    ["POST", "/teams/t/approve", '{"plan":"Do less"}'],
+    ["POST", "/teams/t/approve", "{}"],
+    ["POST", "/teams/t/stop", undefined],
+    ["POST", "/teams/t/again", undefined],
+    ["DELETE", "/teams/t", undefined],
+  ]);
+  await assert.rejects(prs.listTeams(), /unexpected/);
+  assert.deepEqual(await source(fail(404, "NOT_FOUND")).prs.listTeams(), []);
+  await assert.rejects(source(fail(500, "internal")).prs.listTeams(), /why/);
+});
+
 test("asks for the server next to the database, and says how long it took", async () => {
   const lines: string[] = [];
   let sent: unknown;

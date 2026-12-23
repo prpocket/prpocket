@@ -8,6 +8,7 @@ import { useHeader } from "../header";
 import { inDemo } from "../inbox/demo-mode";
 import { useStoredMode } from "../mode";
 import { usePush } from "../push/push";
+import { useStoredTeamPick } from "../team/pick";
 import { useTheme } from "../theme";
 import { useWelcome } from "../welcome";
 
@@ -45,6 +46,7 @@ function Screens() {
   usePush(Boolean(session) && !inDemo());
   useStoredAgent(session?.user.id);
   useStoredMode(session?.user.id);
+  useStoredTeamPick(session?.user.id);
   useWelcome(session?.user.id);
   if (session === undefined) {
     return (
@@ -63,6 +65,7 @@ function Screens() {
         <Stack.Screen name="person/[login]" options={{ title: "" }} />
         <Stack.Screen name="issue/[id]" options={{ title: "Issue" }} />
         <Stack.Screen name="run/[id]" options={{ title: `${ai} run` }} />
+        <Stack.Screen name="team/[id]" options={{ title: "Team" }} />
         <Stack.Screen name="compare/[id]" options={{ title: "Compare" }} />
         <Stack.Screen name="setup/[id]" options={{ title: `Set up ${ai}` }} />
         <Stack.Screen name="settings/index" options={{ title: "Settings" }} />

@@ -18,7 +18,9 @@ interface Look {
 function lookOf(kind: string, theme: Theme): Look {
   if (kind === "change_ready") return { icon: "sparkle-fill", background: theme.agentSoft, text: theme.agent };
   if (kind === "answered") return { icon: "comment-discussion", background: theme.agentSoft, text: theme.agent };
-  if (kind === "no_change" || kind === "no_answer") return { icon: "alert", ...theme.badge.ci_waiting };
+  if (kind === "no_change" || kind === "no_answer" || kind === "team_stuck") return { icon: "alert", ...theme.badge.ci_waiting };
+  if (kind === "team_plan") return { icon: "tasklist", background: theme.accentSoft, text: theme.accent };
+  if (kind === "team_done") return { icon: "people", background: theme.accentSoft, text: theme.accent };
   if (Object.hasOwn(BADGE_ICON, kind)) return { icon: BADGE_ICON[kind as Badge], ...theme.badge[kind as Badge] };
   return { icon: "bell", background: theme.raised, text: theme.muted };
 }
@@ -51,7 +53,7 @@ function Row({ item, now, onOpen, onRead, onDone }: Props) {
         accessible
         accessibilityRole="button"
         accessibilityLabel={[!read && "Unread", item.text, where, about?.title, when].filter(Boolean).join(", ")}
-        accessibilityHint={item.runId ? "Opens what the AI did" : item.open === false ? "Opens the pull request on GitHub" : "Opens the pull request"}
+        accessibilityHint={item.teamId ? "Opens the team" : item.runId ? "Opens what the AI did" : item.open === false ? "Opens the pull request on GitHub" : "Opens the pull request"}
         accessibilityActions={[{ name: "done", label: "Done, clear it" }, { name: "read", label: readLabel }]}
         onAccessibilityAction={({ nativeEvent }) => (nativeEvent.actionName === "done" ? onDone(id) : onRead(id, !read))}
         onPress={() => onOpen(item)}

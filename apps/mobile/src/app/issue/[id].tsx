@@ -32,6 +32,9 @@ import { useLogin } from "../../inbox/useLogin";
 import { useManageAhead } from "../../inbox/useManageAhead";
 import { useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
+import { atWork as teamAgent } from "../../team/team";
+import { TeamBar } from "../../team/TeamBar";
+import { useTeamOn } from "../../team/useTeam";
 import { useTheme } from "../../theme";
 import { PersonLink } from "../../profile/PersonLink";
 import { Avatar, Card, Icon, openLink, SectionTitle, text, TextButton } from "../../ui";
@@ -117,6 +120,7 @@ function Issue({ opened }: { opened: string }) {
   );
   useRun(issue?.latestRun ?? null, follow);
   useRun(issue?.latestQuestion ?? null, follow);
+  const team = useTeamOn(id, issue?.latestRun, load);
   const canManage = issue !== null && (issue.canTriage || (issue.canClose && !issue.open));
   useManageAhead(canManage && !loading ? issue : undefined);
   // Also on the way back from Claude's run or from the setup.
@@ -169,7 +173,8 @@ function Issue({ opened }: { opened: string }) {
 
   const { home, ticket } = issue;
   const latestRun = issue.latestRun && !gone.has(issue.latestRun.id) ? issue.latestRun : undefined;
-  const latestQuestion = issue.latestQuestion && !gone.has(issue.latestQuestion.id) ? issue.latestQuestion : undefined;
+  // What a team asked is on its own page.
+  const latestQuestion = issue.latestQuestion && !issue.latestQuestion.team && !gone.has(issue.latestQuestion.id) ? issue.latestQuestion : undefined;
   const active = latestRun && isActive(latestRun.state) ? latestRun : null;
   const taken = takenBy(issue, login);
   const mine = ownPull(issue, login);
@@ -178,7 +183,7 @@ function Issue({ opened }: { opened: string }) {
 
   const atWork = [latestRun, latestQuestion].find((run) => run && isWorking(run.state));
   return (
-    <Screen working={atWork !== undefined} agent={agentOf(atWork ?? latestRun ?? latestQuestion).id}>
+    <Screen working={atWork !== undefined || team?.state === "working"} agent={team?.state === "working" ? teamAgent(team) : agentOf(atWork ?? latestRun ?? latestQuestion).id}>
       <Stack.Screen
         options={{
           title: workName(issue),
@@ -249,7 +254,9 @@ function Issue({ opened }: { opened: string }) {
         {[latestRun, latestQuestion].map(
           (run) =>
             run &&
-            run !== active && (
+            run !== active &&
+            // The bar below says it for the whole team.
+            !(team && run.team === team.id) && (
               <Pressable key={run.id} accessibilityRole="button" onPress={() => openRun(run)} style={[styles.run, { backgroundColor: theme.card, borderColor: theme.border }]}>
                 <Icon name="sparkle-fill" size={18} color={theme.agentMark} />
                 <View style={styles.grow}>
@@ -293,13 +300,15 @@ function Issue({ opened }: { opened: string }) {
             <LongText value={plainText(c.body) || "(no readable text)"} />
           </Card>
         ))}
-        {issue.branch && !active && (
+        {issue.branch && !active && !team && (
           <View style={styles.stop}>
             <TextButton icon="trash" color={theme.danger} label={removing ? "Stopping…" : "Stop working on this"} disabled={removing} onPress={confirmForget} />
           </View>
         )}
       </PageScroll>
-      {active ? (
+      {team ? (
+        <TeamBar team={team} />
+      ) : active ? (
         <DockBar
           agent
           icon="check-circle-fill"
@@ -368,6 +377,10 @@ function Issue({ opened }: { opened: string }) {
           onStarted={(run) => {
             setSheet(null);
             openRun(run);
+          }}
+          onTeam={({ id: started }) => {
+            setSheet(null);
+            go({ pathname: "/team/[id]", params: { id: started } });
           }}
         />
       )}

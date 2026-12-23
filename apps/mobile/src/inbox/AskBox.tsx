@@ -4,6 +4,8 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { useAgent, useSetup } from "../agent";
 import { Button } from "../Button";
+import { isOver, teamOn, type TeamView } from "../team/team";
+import { TeamChoice, useTeamStart } from "../team/TeamChoice";
 import { go } from "../go";
 import { useMode } from "../mode";
 import { fitsMode, worksFor } from "../modes";
@@ -21,6 +23,7 @@ import { isBare, isWhole, type Pointed, pointedIn, without } from "./pointed";
 import { knownNow } from "./remember";
 import { groupComments, openConversations } from "./review";
 import type { PrSummary, RunView } from "./types";
+import { useSharedActivity } from "./useActivity";
 import { useSharedInbox } from "./useInbox";
 import { useLogin } from "./useLogin";
 import { offerOf, usePicks } from "./usePicks";
@@ -52,11 +55,12 @@ function useWorks(opened: readonly Work[]): Work[] {
 }
 
 /** Ask Claude without looking for the page first. What it is about follows the words, until the user chooses. */
-export function AskBox({ recent, onStarted }: { /** What the newest chat is about. */ recent?: string; onStarted: (run: RunView) => void }) {
+export function AskBox({ recent, onStarted, onTeam }: { /** What the newest chat is about. */ recent?: string; onStarted: (run: RunView) => void; onTeam: (team: TeamView) => void }) {
   const { id: agentId, name: ai } = useAgent();
   const merges = agentId === "claude";
   const theme = useTheme();
   const { open: openInbox } = useSharedInbox();
+  const { teams } = useSharedActivity();
   const [opened, setOpened] = useState<Work[]>([]);
   const works = useWorks(opened);
   const userMode = useMode();
@@ -70,7 +74,7 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
   const [last, setLast] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [linking, setLinking] = useState(false);
-  const { busy, error, sending, send, forgetError } = useSend();
+  const { busy, error, sending, send, sendTeam, forgetError } = useSend();
   useFocusEffect(
     useCallback(() => {
       openInbox("author");
@@ -95,6 +99,7 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
   const setup = useSetup((pr ?? issue)?.setup);
   const picks = usePicks(words, { offer, attached: own, onAttached, readOnly, setup });
   const { mode, attached } = picks;
+  const team = useTeamStart(mode, (pr ?? issue)?.setup, readOnly);
   const references = useReferences({ readOnly, setup, workId: work?.id, onIssue: work?.kind === "issue" });
 
   const forgetTask = () => {
@@ -140,13 +145,14 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
 
   const run = (pr ?? issue)?.latestRun;
   const holds = run && isActive(run.state) ? run : null;
-  const blocked = mode === "change" && holds !== null;
+  const holder = teamOn(teams, work.id, run);
+  const blocked = mode === "change" && (holds !== null || holder !== undefined);
   const instruction = issue ? issueInstruction(issue, words, [], mode) : buildInstruction(words, attached);
   const over = tooLong(instruction);
   const loaded = pr !== undefined || issue !== undefined;
   /** Someone who brought an issue here wants it solved, and needn't say so. */
   const solves = issue !== undefined && mode === "change" && picked === work.id && opened.some((w) => w.id === work.id);
-  const ready = loaded && setup?.ready === true && (words.trim() !== "" || solves) && over === 0 && !blocked && !looking;
+  const ready = loaded && setup?.ready === true && (words.trim() !== "" || solves) && over === 0 && !blocked && !looking && team.ready;
 
   /** A link that was just pasted is what this is about. */
   const follow = (next: string) => {
@@ -159,19 +165,19 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
     if (isBare(pointed) && (picked !== null || works.some((w) => w.ticket === pointed.key))) return;
     void look.open(pointed);
   };
+  const includeFailures = attached.some((a) => a.id === "checks");
   const start = async () => {
-    const started = await send(work.id, instruction, {
-      mode,
-      ...(picks.model ? { model: picks.model } : {}),
-      ...(issue ? { onIssue: true } : { includeFailures: attached.some((a) => a.id === "checks") }),
-    }, references.items);
-    if (!started) return;
+    const [started, inTeam] = team.on
+      ? [null, await sendTeam({ ...(issue ? { issueId: work.id } : { prId: work.id, includeFailures }), instruction, helpers: team.helpers }, references.items)]
+      : [await send(work.id, instruction, { mode, ...(picks.model ? { model: picks.model } : {}), ...(issue ? { onIssue: true } : { includeFailures }) }, references.items), null];
+    if (!started && !inTeam) return;
     setLast(work.id);
     setPicked(null);
     setWords("");
     forgetTask();
     references.clear();
-    onStarted(started);
+    if (inTeam) onTeam(inTeam);
+    else if (started) onStarted(started);
   };
 
   return (
@@ -228,6 +234,7 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
         pick={picks.pick}
         onPick={picks.setPick}
         auto={picks.auto}
+        team={team.on}
         attached={attached}
         onRemove={picks.toggle}
         references={readOnly && references.items.length === 0 ? undefined : references}
@@ -240,14 +247,18 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
       ) : blocked && (words !== "" || solves) ? (
         <View style={[styles.note, { backgroundColor: theme.notice }]}>
           <Text style={[text.small, { color: theme.onNotice }]}>
-            {holds?.state === "staged" ? `${ai}'s last change here waits for you. Read it, then push or discard it, before you ask for another.` : `${ai} is already changing something here. You can still ask a question.`}
+            {holds?.state === "staged" && !(holder && !isOver(holder))
+              ? `${holder ? "Your team" : ai}'s last change here waits for you. Read it, then push or discard it, before you ask for another.`
+              : `${holder ? "A team" : ai} is already ${holder ? "on this" : "changing something here"}. You can still ask a question.`}
           </Text>
-          <TextButton icon="eye" color={theme.onNotice} label="Open it" onPress={() => holds && go({ pathname: "/run/[id]", params: { id: holds.id } })} />
+          <TextButton icon="eye" color={theme.onNotice} label="Open it" onPress={() => (holder ? go({ pathname: "/team/[id]", params: { id: holder.id } }) : holds && go({ pathname: "/run/[id]", params: { id: holds.id } }))} />
         </View>
+      ) : words !== "" || solves ? (
+        <TeamChoice team={team} workId={work.id} onIssue={issue !== undefined} busy={busy} />
       ) : null}
       {words === "" && loaded && setup?.ready && (
         <IdeaRow
-          ideas={pr ? allPrIdeas(pr, open, holds === null) : issue ? allIssueIdeas(issue, holds === null) : []}
+          ideas={pr ? allPrIdeas(pr, open, holds === null && !holder) : issue ? allIssueIdeas(issue, holds === null && !holder) : []}
           onPick={(idea) => {
             setWords(idea.words);
             onAttached(idea.attach);

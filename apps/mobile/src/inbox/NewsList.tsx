@@ -25,7 +25,8 @@ const addressOf = ({ about }: NewsItem): string | null =>
 
 function open(item: NewsItem): void {
   const address = item.open === false && !item.runId ? addressOf(item) : null;
-  if (item.runId) go({ pathname: "/run/[id]", params: { id: item.runId } });
+  if (item.teamId) go({ pathname: "/team/[id]", params: { id: item.teamId } });
+  else if (item.runId) go({ pathname: "/run/[id]", params: { id: item.runId } });
   else if (address) openLink(address);
   else go({ pathname: "/pr/[id]", params: { id: item.prId } });
 }

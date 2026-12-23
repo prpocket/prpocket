@@ -15,10 +15,11 @@ export const shownChoices = (choices: Record<string, boolean>) =>
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The page a tapped notification opens. Ids are checked, so nothing else can be opened. */
-export function pathOf(data: unknown): `/pr/${string}` | `/run/${string}` | "/inbox" | null {
-  const { kind, prId, runId } = (typeof data === "object" && data !== null ? data : {}) as { kind?: unknown; prId?: unknown; runId?: unknown };
+export function pathOf(data: unknown): `/pr/${string}` | `/run/${string}` | `/team/${string}` | "/inbox" | null {
+  const { kind, prId, runId, teamId } = (typeof data === "object" && data !== null ? data : {}) as { kind?: unknown; prId?: unknown; runId?: unknown; teamId?: unknown };
   // It stands for news of several pull requests, and those are all there.
   if (kind === "several") return "/inbox";
+  if (typeof teamId === "string" && UUID.test(teamId)) return `/team/${teamId}`;
   if (typeof runId === "string" && UUID.test(runId)) return `/run/${runId}`;
   if (typeof prId === "string" && UUID.test(prId)) return `/pr/${prId}`;
   return null;

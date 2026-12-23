@@ -2,6 +2,9 @@ import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useAgent, useSetup } from "../agent";
+import { Button } from "../Button";
+import type { TeamView } from "../team/team";
+import { TeamChoice, useTeamStart } from "../team/TeamChoice";
 import { useTheme } from "../theme";
 import { Icon, SectionTitle, text, TextButton } from "../ui";
 import { Composer } from "./Composer";
@@ -26,16 +29,17 @@ interface Props {
   onAttached: (attached: Attachment[]) => void;
   onClose: () => void;
   onStarted: (run: RunView) => void;
+  onTeam: (team: TeamView) => void;
 }
 
 const RECENT = 15;
 
 /** Write what Claude should do. What it needs to see is worked out from the words, and can be picked. */
-export function AskSheet({ pr, conversations, now, words, attached: own, onWords, onAttached, onClose, onStarted }: Props) {
+export function AskSheet({ pr, conversations, now, words, attached: own, onWords, onAttached, onClose, onStarted, onTeam }: Props) {
   const { id: agentId, name: ai, limits } = useAgent();
   const merges = agentId === "claude";
   const theme = useTheme();
-  const { busy, error, sending, send } = useSend();
+  const { busy, error, sending, send, sendTeam } = useSend();
   const [preview, setPreview] = useState(false);
   // Someone else's branch can only be asked about.
   const readOnly = pr.role === "reviewer";
@@ -44,6 +48,7 @@ export function AskSheet({ pr, conversations, now, words, attached: own, onWords
   const offer = useMemo(() => offerOf(pr, open, merges), [pr, open, merges]);
   const picks = usePicks(words, { offer, attached: own, onAttached, readOnly, setup: pr.setup });
   const { mode, attached, toggle } = picks;
+  const team = useTeamStart(mode, pr.setup, readOnly);
   const references = useReferences({ readOnly, setup: useSetup(pr.setup), workId: pr.id });
   const home = pr.home ?? pr.head;
 
@@ -60,6 +65,11 @@ export function AskSheet({ pr, conversations, now, words, attached: own, onWords
     .slice(0, RECENT);
 
   const start = async () => {
+    if (team.on) {
+      const started = await sendTeam({ prId: pr.id, instruction, helpers: team.helpers, includeFailures: has("checks") }, references.items);
+      if (started) onTeam(started);
+      return;
+    }
     const run = await send(pr.id, instruction, { mode, ...(picks.model ? { model: picks.model } : {}), includeFailures: has("checks") }, references.items);
     if (run) onStarted(run);
   };
@@ -87,13 +97,16 @@ export function AskSheet({ pr, conversations, now, words, attached: own, onWords
         pick={picks.pick}
         onPick={picks.setPick}
         auto={picks.auto}
+        team={team.on}
         attached={attached}
         onRemove={toggle}
         references={readOnly ? undefined : references}
         sending={sending}
         busy={busy}
-        send={{ ready: canSend, onSend: () => void start() }}
+        send={{ ready: canSend && team.ready, onSend: () => void start() }}
       />
+      {(words !== "" || attached.length > 0) && <TeamChoice team={team} workId={pr.id} busy={busy} inSheet />}
+      {team.on && <Button icon="people" label="Start the team" busy={busy} disabled={!canSend || !team.ready || !references.ready} onPress={() => void start()} />}
       {words === "" && attached.length === 0 && (
         <IdeaRow
           ideas={allPrIdeas(pr, open)}
@@ -114,7 +127,7 @@ export function AskSheet({ pr, conversations, now, words, attached: own, onWords
         <Text style={[text.small, styles.grow, { color: theme.muted }]}>
           {mode === "ask"
             ? `Anyone who can see ${home.owner}/${home.repo} can read the answer in the run's log.`
-            : `Runs in ${pr.head.owner}/${pr.head.repo}. Uses your ${limits}.`}
+            : `Runs in ${pr.head.owner}/${pr.head.repo}.${team.on ? "" : ` Uses your ${limits}.`}`}
         </Text>
       </View>
 
