@@ -74,6 +74,12 @@ While nothing was pushed to the branch, the next change starts from the project'
 
 For projects that use a public Jira, a ticket takes the place of an issue. `_shared/jira.ts` is the only file that talks to Jira: it reads without signing in, builds every address itself, and turns Jira's markup into Markdown. `_shared/tickets.ts` finds a project's Jira and gives a ticket the shape of an issue, so runs, setup and the issue page work for both. A ticket is a row of `issues` with `ticket` instead of `number`. `storedIssue` refuses those, so nothing meant for GitHub's issues ever runs on a ticket; use `storedWork` where either will do.
 
+### Assigned to you
+
+`_shared/assigned.ts` puts together what is assigned to the user: one search on GitHub, and one in each public Jira of their projects. A source that fails is named in the answer and never hides the others. Jira can't tell who is asking, so the user picks their name once, and it is kept with the project (`projects.jira_person`). In the app, `useAssigned.ts` reads it for the card in the Projects tab and for the sheet that starts from a ticket or issue.
+
+It makes no news for the inbox. Nothing looks at it in the background, so it could only be noticed at the moment the user sees the list anyway.
+
 ## A run
 
 ```mermaid

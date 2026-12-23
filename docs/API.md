@@ -272,6 +272,40 @@ Some projects turn GitHub's issues off and use a public Jira. PRPocket reads tho
 - Runs, setup and `DELETE /issues/:id` work as for an issue. The branch starts with the key (`WEB-12-dark-mode`), and so does the title in `openUrl`. Answering and closing are refused (`invalid_request`).
 - When Jira doesn't answer, a ticket the user opened before still has its title, branch and runs, and `ticket.problem` says what is missing.
 
+### Assigned to the user
+
+`GET /projects/assigned` answers what is open and assigned to the user: issues in any public project on GitHub, and tickets in the public Jiras of their projects.
+
+```ts
+interface AssignedView {
+  items: {                    // newest activity first, up to 30 from GitHub and 30 from each Jira
+    owner: string; repo: string; number: number; title: string; url: string;
+    createdAt: string; updatedAt: string;
+    labels: { name, color }[]; // empty for a ticket
+    ticket?: string;          // its key; `number` is then the one in it
+    state?: TicketState;      // only for a ticket
+    startedId?: string;       // its id under /issues, once a run was started on it
+    pull?: {                  // an open pull request that is about it, the user's own first
+      number, url, author, mine: boolean;
+      id?: string;            // under /prs, when it is on the user's list
+    };
+  }[];
+  more: boolean;              // there are more than these
+  jiras: {                    // those that the user's projects use
+    host: string;
+    project: { owner, repo }; // one of these projects, to choose the name with
+    name?: string | null;     // the user's name there. null: they have none. Missing: they didn't say yet
+  }[];
+  problems: { source: string; message: string }[]; // "GitHub" or a Jira's host. The rest is still in `items`
+}
+```
+
+- PRPocket reads Jira without signing in, so the user says once who they are in each. Until then that Jira isn't asked. A project's Jira counts once it is known, which is after its tickets were first read.
+- `GET .../jira/people` lists who has tickets there, from the 100 with the newest activity. `PUT .../jira/me` takes an id from that list, or a name or username as it is written there; it has to belong to exactly one person who has a ticket. It counts for all of the user's projects in that Jira, and is removed with the project's link to it.
+- An issue is covered by a pull request that says it closes it. The user's own also counts when it only mentions the issue, in the same project. For a ticket, someone else's has to name its key anywhere, and the user's own in the title. The 20 newest tickets of each Jira are looked up.
+- One request to GitHub, one to each Jira with at most 5 seconds, and one more to GitHub for each Jira that has tickets. A `401` from GitHub is the only failure that stops the whole answer.
+- The app asks again after 5 minutes, after a change, or when the user pulls down. Nothing here is news in the inbox.
+
 ### Profiles
 
 ```ts
@@ -335,6 +369,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while a run is working on the PR |
 | `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows?, model?, agent?, another?, references?: id[] }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups). `model`: see [Choice of model](#choice-of-model). `references`: see [Pictures and videos](#pictures-and-videos) |
 | `GET /projects` | | `{ items: ProjectView[], suggestions: { owner, repo }[], issues: { id, owner, repo, number, title, url }[] }`: `issues` are those a run was started on. A Jira ticket among them has its key in `ticket` |
+| `GET /projects/assigned` | | `AssignedView`. See [Assigned to the user](#assigned-to-the-user) |
 | `PUT /projects/:owner/:repo` | | `ProjectView`. `not_found` when it is private or doesn't exist |
 | `DELETE /projects/:owner/:repo` | | `204` |
 | `GET /projects/:owner/:repo?after=` | | `Board` |
@@ -345,6 +380,8 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /projects/:owner/:repo/tickets/:key` | | `{ id }`: makes the ticket available under `/issues/:id` |
 | `PUT /projects/:owner/:repo/jira` | `{ url }`: a link to any ticket, board or project there | `{ jira: JiraView }`. `invalid_request` when it can't be read without signing in |
 | `DELETE /projects/:owner/:repo/jira` | | `204`: the project has no Jira, so don't look for one again |
+| `GET /projects/:owner/:repo/jira/people` | | `{ host, name?, people: { id, name }[] }`: who has tickets in the project's Jira, by name. `name` as in `AssignedView` |
+| `PUT /projects/:owner/:repo/jira/me` | `{ person }`: an id, a name, or `null` for nobody | `{ host, name }`: who the user is in that Jira. `invalid_request` when nobody there, or more than one, goes by it |
 | `GET /projects/:owner/:repo/labels/:number` | | `{ canTriage, all: { name, color, description? }[], on: string[] }`: the project's labels, and the names of those this issue or pull request has |
 | `POST /projects/:owner/:repo/labels/:number` | `{ add?, remove? }`: names | `{ labels }`: what it has now. A name the project doesn't have is refused, never created |
 | `GET /projects/:owner/:repo/manage/:number` | | `ManageView` |
