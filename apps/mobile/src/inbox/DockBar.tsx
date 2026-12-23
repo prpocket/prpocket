@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useEffect } from "react";
+import { type ReactNode, useContext, useLayoutEffect } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -11,7 +11,8 @@ import { Icon, type IconName, text } from "../ui";
 function Float({ children }: { children: ReactNode }) {
   const { setRoom } = useContext(DockRoom);
   const { bottom } = useSafeAreaInsets();
-  useEffect(() => () => setRoom(0), [setRoom]);
+  // At once, so it never undoes the room of the dock that takes its place.
+  useLayoutEffect(() => () => setRoom(0), [setRoom]);
   return (
     <View pointerEvents="box-none" onLayout={(e) => setRoom(Math.ceil(e.nativeEvent.layout.height))} style={[styles.float, { paddingBottom: Math.max(bottom - 8, 14) }]}>
       {children}
