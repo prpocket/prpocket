@@ -6,6 +6,7 @@ import { useAgent, useStoredAgent } from "../agent";
 import { AuthProvider, useAuth } from "../auth/AuthProvider";
 import { useHeader } from "../header";
 import { inDemo } from "../inbox/demo-mode";
+import { useStoredMode } from "../mode";
 import { usePush } from "../push/push";
 import { useTheme } from "../theme";
 import { useWelcome } from "../welcome";
@@ -43,6 +44,7 @@ function Screens() {
   const header = useHeader();
   usePush(Boolean(session) && !inDemo());
   useStoredAgent(session?.user.id);
+  useStoredMode(session?.user.id);
   useWelcome(session?.user.id);
   if (session === undefined) {
     return (
@@ -54,7 +56,7 @@ function Screens() {
   return (
     <Stack screenOptions={header}>
       <Stack.Protected guard={session !== null}>
-        <Stack.Screen name="(tabs)" options={{ title: "Inbox", headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ title: "Home", headerShown: false }} />
         <Stack.Screen name="pr/[id]" options={{ title: "" }} />
         <Stack.Screen name="pr/[id]/files" options={{ title: "Changes" }} />
         <Stack.Screen name="project/[owner]/[repo]" options={{ title: "" }} />
@@ -62,6 +64,7 @@ function Screens() {
         <Stack.Screen name="run/[id]" options={{ title: `${ai} run` }} />
         <Stack.Screen name="compare/[id]" options={{ title: "Compare" }} />
         <Stack.Screen name="setup/[id]" options={{ title: `Set up ${ai}` }} />
+        <Stack.Screen name="settings/index" options={{ title: "Settings" }} />
         <Stack.Screen name="welcome" options={{ title: "Welcome", headerShown: false }} />
       </Stack.Protected>
       <Stack.Protected guard={session === null}>

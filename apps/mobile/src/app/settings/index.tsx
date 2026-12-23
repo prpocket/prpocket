@@ -3,23 +3,25 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Alert, AppState, StyleSheet, Text, View } from "react-native";
 
-import { forgetAgent, useAgent } from "../../../agent";
-import { AgentPicker } from "../../../AgentPicker";
-import { go } from "../../../go";
-import { useAuth } from "../../../auth/AuthProvider";
-import { Button } from "../../../Button";
-import { ApiError } from "../../../inbox/http";
-import { inDemo } from "../../../inbox/demo-mode";
-import { LoadNote } from "../../../inbox/LoadNote";
-import { forgetModel } from "../../../inbox/ModelChoice";
-import { forget, keep, knownNow } from "../../../inbox/remember";
-import { forgetReplies } from "../../../inbox/SavedReplies";
-import { prSource } from "../../../inbox/source";
-import { PageScroll, Screen } from "../../../page";
-import { PushCard } from "../../../push/PushCard";
-import { useTheme } from "../../../theme";
-import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton, markColor } from "../../../ui";
-import { forgetWelcome } from "../../../welcome";
+import { forgetAgent, useAgent } from "../../agent";
+import { AgentPicker } from "../../AgentPicker";
+import { go } from "../../go";
+import { useAuth } from "../../auth/AuthProvider";
+import { Button } from "../../Button";
+import { ApiError } from "../../inbox/http";
+import { inDemo } from "../../inbox/demo-mode";
+import { LoadNote } from "../../inbox/LoadNote";
+import { forgetModel } from "../../inbox/ModelChoice";
+import { forget, keep, knownNow } from "../../inbox/remember";
+import { forgetReplies } from "../../inbox/SavedReplies";
+import { prSource } from "../../inbox/source";
+import { forgetMode } from "../../mode";
+import { ModeSwitch } from "../../ModeSwitch";
+import { PageScroll, Screen } from "../../page";
+import { PushCard } from "../../push/PushCard";
+import { useTheme } from "../../theme";
+import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton, markColor } from "../../ui";
+import { forgetWelcome } from "../../welcome";
 
 const REPO_URL = "https://github.com/prpocket/prpocket";
 const INSTALL_URL = "https://github.com/apps/prpocket/installations/new";
@@ -87,7 +89,7 @@ export default function SettingsScreen() {
     setBusy("delete");
     try {
       await prSource.deleteAccount();
-      if (session) await Promise.all([forgetReplies(session.user.id), forgetModel(session.user.id), forgetAgent(session.user.id), forgetWelcome(session.user.id)]);
+      if (session) await Promise.all([forgetReplies(session.user.id), forgetModel(session.user.id), forgetAgent(session.user.id), forgetMode(session.user.id), forgetWelcome(session.user.id)]);
       forget();
     } catch (e) {
       setBusy(null);
@@ -105,7 +107,7 @@ export default function SettingsScreen() {
   const confirmDelete = () =>
     Alert.alert(
       "Delete your account and data?",
-      "PRPocket removes:\n• the GitHub tokens it stored for you\n• your list of pull requests\n• your projects\n• your history with the AI\n• your notification choices\n• the lists, saved replies and choice of AI and model on this phone\n\nNothing on GitHub changes: your pull requests, branches, forks and the PRPocket workflow stay as they are.",
+      "PRPocket removes:\n• the GitHub tokens it stored for you\n• your list of pull requests\n• your projects\n• your history with the AI\n• your notification choices\n• the lists, saved replies and your choices of AI, model and mode on this phone\n\nNothing on GitHub changes: your pull requests, branches, forks and the PRPocket workflow stay as they are.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -141,6 +143,9 @@ export default function SettingsScreen() {
             <Button kind="quiet" icon="sign-out" label="Sign out" busy={busy === "sign-out"} disabled={busy === "delete"} onPress={confirmSignOut} />
           )}
         </Card>
+
+        <SectionTitle>What you do here</SectionTitle>
+        <ModeSwitch />
 
         <SectionTitle>Your AI</SectionTitle>
         <AgentPicker />

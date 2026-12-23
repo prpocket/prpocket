@@ -44,6 +44,12 @@ A page shows at once from what the app already knows, and is brought up to date 
 
 A pull request or issue opened from a project has no id yet. Its page opens with a stand-in (`pendingId`) and asks for the real one itself.
 
+## Two modes
+
+One app serves people who contribute and people who look after projects, and many do both. `modes.ts` says what each mode is about, and `mode.ts` keeps the choice on the phone. The mode decides which list the first tab shows, which part of a project opens first, and what the AI tab starts with. It never hides anything for good: the switch counts what waits in the other mode, and pages such as a pull request open the same in both.
+
+The first tab is one tab, `(tabs)/(mine)`, whose list changes with the mode. Two tabs that take turns would be simpler to read, but Apple's tab bar (`expo-router/native-tabs`) draws every tab anew when the set of tabs changes, which loses the place in all of them, and it sends a link to a hidden tab elsewhere. `/review` still opens the list to review from the other mode, with a way back.
+
 ## Projects
 
 The Projects tab shows everything open in a project, whoever opened it. One GraphQL query per page reads it live (`packages/github/src/board.ts`), and the same file decides whose turn each pull request is. Don't add `reviewDecision` to that query: on busy projects GitHub then gives up after ten seconds.

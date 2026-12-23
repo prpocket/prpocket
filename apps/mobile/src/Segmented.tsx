@@ -10,6 +10,8 @@ interface Option<Key extends string> {
   icon?: IconName;
   /** Something is wrong there. */
   alert?: boolean;
+  /** How many things wait there. */
+  count?: number;
   hint?: string;
 }
 
@@ -29,13 +31,14 @@ export function Segmented<Key extends string>({ options, value, onChange, role =
   const theme = useTheme();
   return (
     <View accessibilityRole={role === "tab" ? "tablist" : "radiogroup"} accessibilityLabel={about} style={[styles.track, { backgroundColor: theme.raised }]}>
-      {options.map(({ key, label, icon, alert, hint }) => {
+      {options.map(({ key, label, icon, alert, count, hint }) => {
         const on = key === value;
         return (
           <Pressable
             key={key}
             accessibilityRole={role}
             accessibilityState={role === "tab" ? { selected: on, disabled } : { checked: on, disabled }}
+            accessibilityLabel={count ? `${label}, ${count} waiting for you` : undefined}
             accessibilityHint={hint}
             disabled={disabled}
             onPress={() => {
@@ -49,6 +52,11 @@ export function Segmented<Key extends string>({ options, value, onChange, role =
               {label}
             </Text>
             {alert && <View style={[styles.dot, { backgroundColor: theme.danger }]} />}
+            {Boolean(count) && (
+              <View style={[styles.count, { backgroundColor: theme.accentStrong }]}>
+                <Text style={styles.countText}>{count}</Text>
+              </View>
+            )}
           </Pressable>
         );
       })}
@@ -82,6 +90,8 @@ const styles = StyleSheet.create({
   option: { flex: 1, minHeight: 40, borderRadius: 999, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", paddingHorizontal: 6 },
   label: { fontWeight: "600" },
   dot: { width: 7, height: 7, borderRadius: 4 },
+  count: { minWidth: 20, borderRadius: 10, paddingHorizontal: 6, alignItems: "center" },
+  countText: { color: "#ffffff", fontSize: 12, lineHeight: 20, fontWeight: "700" },
   target: { minHeight: 44, justifyContent: "center" },
   chip: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 },
   chipText: { fontSize: 14, fontWeight: "600" },
