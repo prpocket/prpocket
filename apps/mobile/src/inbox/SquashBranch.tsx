@@ -8,6 +8,7 @@ import { ApiError } from "./http";
 import { historyWarning, isActive } from "./logic";
 import { prSource } from "./source";
 import type { PrDetail } from "./types";
+import { showHidden } from "./visible";
 
 /** For projects that accept only one commit per pull request. */
 export function SquashBranch({ pr, onDone }: { pr: PrDetail; onDone: () => Promise<void> | void }) {
@@ -66,7 +67,7 @@ export function CommitMessage({ value }: { value: string }) {
     <View style={[styles.quote, { backgroundColor: theme.raised }]}>
       <Text style={[text.small, { color: theme.muted, fontWeight: "600" }]}>Commit message</Text>
       <Text selectable style={[text.small, { color: theme.text }]}>
-        {value}
+        {showHidden(value)}
       </Text>
     </View>
   );

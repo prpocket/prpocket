@@ -6,6 +6,7 @@ import { Icon, text } from "../ui";
 import { type DiffLine, parsePatch } from "./logic";
 import { isWorkflow } from "./review";
 import type { RunDiff } from "./types";
+import { showHidden } from "./visible";
 
 type File = RunDiff["files"][number];
 
@@ -15,21 +16,22 @@ export const OPEN_LINES = 150;
 /** A file's name and size. Without `onToggle` there is nothing to open. */
 export function FileHeader({ file, open, onToggle }: { file: File; open: boolean; onToggle?: () => void }) {
   const theme = useTheme();
-  const slash = file.path.lastIndexOf("/") + 1;
+  const path = showHidden(file.path);
+  const slash = path.lastIndexOf("/") + 1;
   return (
     <>
       <Pressable
         accessibilityRole={onToggle ? "button" : "text"}
         accessibilityState={onToggle ? { expanded: open } : undefined}
-        accessibilityLabel={`${file.path}, ${file.additions} added, ${file.deletions} removed`}
+        accessibilityLabel={`${path}, ${file.additions} added, ${file.deletions} removed`}
         disabled={!onToggle}
         onPress={onToggle}
         style={styles.header}
       >
         <Icon name={!onToggle ? "file" : open ? "chevron-down" : "chevron-right"} color={theme.muted} />
         <View style={styles.grow}>
-          <Text style={[text.strong, { color: theme.text }]}>{file.path.slice(slash)}</Text>
-          {slash > 0 && <Text style={[styles.folder, { color: theme.muted }]}>{file.path.slice(0, slash - 1)}</Text>}
+          <Text style={[text.strong, { color: theme.text }]}>{path.slice(slash)}</Text>
+          {slash > 0 && <Text style={[styles.folder, { color: theme.muted }]}>{path.slice(0, slash - 1)}</Text>}
         </View>
         <Text style={[styles.count, { color: theme.success }]}>+{file.additions}</Text>
         <Text style={[styles.count, { color: theme.danger }]}>−{file.deletions}</Text>

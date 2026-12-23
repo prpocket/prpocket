@@ -1,4 +1,5 @@
 import type { PrDetail, Badge, PrCheck, PrSummary, PrThread, Reviewer, Role, RunView } from "./types.ts";
+import { dropHidden, showHidden } from "./visible.ts";
 
 /** Most urgent first. */
 const ORDER: Badge[] = ["review_requested", "new_commits", "needs_reply", "ci_failing", "conflict", "bot_review", "approved", "ci_waiting", "stale"];
@@ -135,7 +136,7 @@ export const canUpdateBranch = (pr: PrDetail, run: RunView | null): boolean =>
 
 /** Said before anything that replaces a branch's history. */
 export const historyWarning = (branch: string): string =>
-  `This replaces the history of ${branch}. Anyone with a local copy, you included, must reset theirs to match before working on it again.`;
+  `This replaces the history of ${showHidden(branch)}. Anyone with a local copy, you included, must reset theirs to match before working on it again.`;
 
 /** What the server says when the latest code can't be merged in without decisions. */
 export const isConflict = (error: unknown): boolean => error instanceof Error && /conflicts with this PR/i.test(error.message);
@@ -159,7 +160,7 @@ Leave out a part when there is nothing real to say.`;
 /** Exactly what Claude is told: the user's words, then what they attached. */
 export function buildInstruction(words: string, attachments: readonly Attachment[]): string {
   const task = words.trim() || (attachments.length > 0 ? "Fix the following on this branch." : "");
-  return [task, ...attachments.map((a) => a.text)].filter(Boolean).join("\n\n");
+  return [task, ...attachments.map((a) => dropHidden(a.text))].filter(Boolean).join("\n\n");
 }
 
 export interface DiffLine {
@@ -169,11 +170,12 @@ export interface DiffLine {
   number?: number;
 }
 
-/** GitHub's patch text as numbered lines. */
+/** GitHub's patch text as numbered lines, with nothing hidden in them. */
 export function parsePatch(patch: string): DiffLine[] {
   let before = 0;
   let after = 0;
-  return patch.split("\n").map((line): DiffLine => {
+  return patch.split("\n").map((written): DiffLine => {
+    const line = showHidden(written);
     const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$/.exec(line);
     if (hunk) {
       before = Number(hunk[1]);
@@ -203,13 +205,12 @@ const CHECK_ORDER = Object.keys(CHECK_LABEL);
 export const sortChecks = (checks: readonly PrCheck[]): PrCheck[] =>
   [...checks].sort((a, b) => CHECK_ORDER.indexOf(a.state) - CHECK_ORDER.indexOf(b.state));
 
-/** GitHub Markdown as readable plain text: hidden comments, collapsed sections and HTML tags are dropped. Code is kept as it was written. */
+/** GitHub Markdown as readable plain text: hidden comments and characters, collapsed sections and HTML tags are dropped. Code is kept as it was written. */
 export function plainText(markdown: string): string {
   // Set aside first, because "<Button>" and "**" mean something else in code.
   const code: string[] = [];
   const keep = (written: string) => `\u0000${code.push(written) - 1}\u0000`;
-  let text = markdown
-    .replace(/\u0000/g, "")
+  let text = dropHidden(markdown)
     .replace(/\r\n/g, "\n")
     .replace(/^[ \t]*(`{3,})[^\n`]*\n([\s\S]*?)\n?[ \t]*\1[ \t]*$/gm, (_, _fence, written: string) => keep(written))
     .replace(/`([^`\n]+)`/g, (_, written: string) => keep(written))
