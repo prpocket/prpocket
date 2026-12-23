@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createDemo, DEMO_RUN_MS } from "./demo.ts";
+import { dayName, offsetOf, readProfile } from "../profile/profile.ts";
 import { parsePatch } from "./logic.ts";
 import { canCompare } from "./tries.ts";
 import { SECOND_OPINION } from "./models.ts";
@@ -32,6 +33,19 @@ test("everything the lists show can be opened, and nothing links to a made-up ad
   for (const run of [...(history.waiting ?? []), ...history.items]) seen.push(await demo.getRun(run.id));
   assert.ok(seen.length > 25);
   assert.deepEqual(new Set(JSON.stringify(seen).match(/https:\/\/[\w./-]+/g)), new Set(["https://github.com/prpocket/prpocket"]));
+});
+
+test("everyone in the demo has a profile that the app can read", async () => {
+  const { demo, writes } = world();
+  const mine = await demo.getProfile();
+  assert.deepEqual(readProfile(mine), mine);
+  const { from, counts } = mine.contributions!;
+  assert.deepEqual([mine.isYou, dayName(from, counts.length - 1), offsetOf(from)], [true, "23 Dec", 0]);
+  assert.ok(counts.every((c, i) => (c === 0) === (mine.contributions!.levels[i] === "0")));
+  const other = await demo.getProfile("hubot");
+  assert.deepEqual([other.isYou, other.pinnedByStars, other.pulls], [false, true, undefined]);
+  await assert.rejects(demo.getProfile("nobody"), { code: "not_found" });
+  assert.equal(writes(), 0);
 });
 
 test("Claude seems to work, the change can be read and pushed, and the pull request is better for it", async () => {

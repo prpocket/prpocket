@@ -155,6 +155,14 @@ test("reads and saves what to be notified about, and notices a backend without c
   assert.equal(await source(() => Response.json({ login: "octocat", installations: [] })).prs.getChoices(), null);
 });
 
+test("reads the user's own profile and anyone's, and says so when the backend has none", async () => {
+  const { prs, calls } = source(() => Response.json({ login: "octocat", isYou: true, pinned: [], recent: [], surprise: 1 }));
+  assert.deepEqual(await prs.getProfile(), { login: "octocat", isYou: true, pinnedByStars: false, pinned: [], recent: [] });
+  await prs.getProfile("a/b");
+  assert.deepEqual(calls.map((c) => c.url.split("/v1")[1]), ["/me/profile", "/me/people/a%2Fb"]);
+  await assert.rejects(source(() => Response.json({ login: "octocat", installations: [] })).prs.getProfile(), /can't show profiles yet/);
+});
+
 test("starts and confirms runs with a JSON body", async () => {
   const view = { id: "r1", state: "queued", instruction: "fix", createdAt: "2026-12-22T00:00:00Z" };
   const { prs, calls } = source(() => Response.json(view));

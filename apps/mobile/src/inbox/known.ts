@@ -2,6 +2,7 @@
 // date behind it. In memory only. A new one is made for each user, so nothing passes between them.
 import type { ManageView } from "./manage.ts";
 import type { Saved } from "./saved.ts";
+import type { Profile } from "../profile/profile.ts";
 import type { LinkedTicket } from "./tickets.ts";
 import type { Badge, Board, CheckupItem, Choices, IssueView, Me, PrDetail, ProjectRef } from "./types.ts";
 
@@ -76,6 +77,8 @@ export class Known {
   readonly tickets = new Recent<{ list: LinkedTicket[]; version: string }>();
   /** By `boardKey`. */
   readonly boards = new Recent<Board>();
+  /** Other people's, by login in lower case. */
+  readonly profiles = new Recent<Profile>();
   readonly glimpses = new Recent<Glimpse>(300);
   /** The real id of a page that was opened by `pendingId`. */
   readonly ids = new Map<string, string>();

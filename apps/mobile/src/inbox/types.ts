@@ -2,6 +2,7 @@
 import type { AgentId } from "../agents.ts";
 import type { EditSource, Reaction } from "./edit.ts";
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
+import type { Profile } from "../profile/profile.ts";
 import type { TicketInfo, TicketSource } from "./tickets.ts";
 
 export type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "approved" | "ci_waiting" | "stale"
@@ -363,6 +364,8 @@ export interface IssueView extends ProjectRef {
   canClose: boolean;
   body: string;
   author: string;
+  /** Missing from an older backend, and for a ticket. */
+  authorIsBot?: boolean;
   createdAt: string;
   labels: Label[];
   assignees: string[];
@@ -500,6 +503,8 @@ export interface PrSource extends TicketSource, EditSource {
   /** Starts checks that wait for approval, which runs the pull request's code. Refused when it moved past `headSha`. */
   startWaiting(project: ProjectRef, number: number, headSha: string, runs: number[]): Promise<{ started: number }>;
   me(): Promise<Me>;
+  /** Anyone's GitHub profile, or the user's own. Public things only. */
+  getProfile(login?: string): Promise<Profile>;
   /** Removes everything PRPocket stores about the user, and their account. */
   deleteAccount(): Promise<void>;
   /** Sends notifications to this phone. `welcome` says whether the first one went out. */

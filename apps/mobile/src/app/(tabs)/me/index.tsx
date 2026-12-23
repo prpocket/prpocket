@@ -1,16 +1,10 @@
-import { StyleSheet } from "react-native";
-
 import { ModeSwitch } from "../../../ModeSwitch";
-import { PageScroll, Screen } from "../../../page";
+import { ProfilePage } from "../../../profile/ProfilePage";
 
-export default function ProfileScreen() {
+export default function MyProfileScreen() {
   return (
-    <Screen>
-      <PageScroll contentContainerStyle={styles.content}>
-        <ModeSwitch />
-      </PageScroll>
-    </Screen>
+    <ProfilePage>
+      <ModeSwitch />
+    </ProfilePage>
   );
 }
-
-const styles = StyleSheet.create({ content: { padding: 14, gap: 10 } });

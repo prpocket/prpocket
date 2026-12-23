@@ -35,7 +35,7 @@ export function Avatar({ login, size = 24, letter = false }: { login: string; si
       </View>
     );
   }
-  return <Image accessible={false} source={{ uri: `https://github.com/${name}.png?size=80` }} onError={() => setFailed(true)} style={shape} />;
+  return <Image accessible={false} source={{ uri: `https://github.com/${name}.png?size=${size > 40 ? 240 : 80}` }} onError={() => setFailed(true)} style={shape} />;
 }
 
 export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {

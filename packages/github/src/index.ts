@@ -14,6 +14,7 @@ import { canTriage, type Label, type LabelChoice, LABELS_QUERY, toLabelChoice } 
 import { type ItemText, MANAGE_QUERY, type ManagedItem, type Milestone, PEOPLE_QUERY, type Person, type Reaction, REACTIONS, TO_DRAFT, TO_READY, toManagedItem, toPeople, toWaitingRuns, type WaitingRun } from "./manage.ts";
 import { ISSUE_QUERY, type IssueDetail, toIssueDetail } from "./issues.ts";
 import { MENTIONS_QUERY, type Mention, toMentions } from "./mentions.ts";
+import { CONTRIBUTIONS_QUERY, type Contributions, PERSON_PARTS, personQuery, type ProfilePerson, PULL_WORK_QUERY, type PullWork, pullWorkSearches, toContributions, toPerson, toPullWork } from "./profile.ts";
 import { errorsIn, isPreparing, logBeforeError, outsideCause } from "./failures.ts";
 import { type BranchCommit, type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
 
@@ -995,6 +996,49 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     return data
       .filter((r: { fork?: unknown; archived?: unknown; private?: unknown }) => r.fork === false && r.archived === false && r.private === false)
       .map((r) => ({ owner: str(obj(r, "owner"), "login"), repo: str(r, "name") }));
+  }
+
+  /** Null when no person has this name. Organisations and bots are no people to GitHub. */
+  async getPerson(login: string): Promise<ProfilePerson | null> {
+    let parts = Object.keys(PERSON_PARTS);
+    for (;;) {
+      const { json, headers } = await this.send("POST", "/graphql", { query: personQuery(parts), variables: { login } }, true);
+      const { data, errors = [] } = (json ?? {}) as { data?: { user?: Record<string, unknown> | null } | null; errors?: (GraphQLError & { path?: unknown[] })[] };
+      if (data?.user) return toPerson(data.user);
+      if (errors.some((e) => e.type === "NOT_FOUND")) return null;
+      // One part that this token may not read can cost the whole answer, so ask again without it.
+      const allowed = parts.filter((part) => !errors.some((e) => e.type === "FORBIDDEN" && e.path?.[1] === part));
+      if (allowed.length === parts.length) throw graphQLFailure(errors, headers);
+      parts = allowed;
+    }
+  }
+
+  /** Someone's last year, day by day. Null when GitHub doesn't show it. */
+  async getContributions(login: string): Promise<Contributions | null> {
+    const data = (await this.query(CONTRIBUTIONS_QUERY, { login })) as { user?: Record<string, unknown> | null };
+    return data.user ? toContributions(data.user) : null;
+  }
+
+  /** Someone's public pull requests since a day such as 2026-01-31, and the projects of others that merged them. */
+  async getPullWork(login: string, since: string, maxPages = 3): Promise<PullWork> {
+    if (!/^[a-z\d][a-z\d_-]*$/i.test(login) || !/^\d{4}-\d\d-\d\d$/.test(since)) throw new Error("not a GitHub name and a day");
+    const searches = pullWorkSearches(login, since);
+    const pages: Record<string, unknown>[] = [];
+    let after: string | null = null;
+    do {
+      const data = (await this.query(PULL_WORK_QUERY, { ...searches, after })) as Record<string, unknown>;
+      pages.push(data);
+      const next = obj(obj(data, "elsewhere"), "pageInfo") as { hasNextPage?: unknown };
+      after = next.hasNextPage === true ? str(next, "endCursor") : null;
+    } while (after && pages.length < maxPages);
+    return toPullWork(pages);
+  }
+
+  /** The organisations someone shows on their profile. GraphQL would add those the signed-in user knows of. */
+  async listPublicOrganizations(login: string): Promise<string[]> {
+    const data = await this.request("GET", `/users/${seg(login)}/orgs?per_page=30`);
+    if (!Array.isArray(data)) throw new GitHubError("unexpected response: not a list", 0);
+    return data.map((o) => str(o, "login"));
   }
 
   /** Every file a pull request changes, as far as `maxPages` pages of 100 go. */

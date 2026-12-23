@@ -33,6 +33,7 @@ import { useManageAhead } from "../../inbox/useManageAhead";
 import { useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
 import { useTheme } from "../../theme";
+import { PersonLink } from "../../profile/PersonLink";
 import { Avatar, Card, Icon, openLink, SectionTitle, text, TextButton } from "../../ui";
 
 /** Until it is read. */
@@ -269,10 +270,10 @@ function Issue({ opened }: { opened: string }) {
         )}
 
         <Card>
-          <View style={styles.row}>
+          <PersonLink login={issue.author} off={ticket !== undefined || issue.authorIsBot !== false} style={styles.row}>
             <Avatar login={issue.author} size={30} letter={ticket !== undefined} />
             <Text style={[text.strong, styles.grow, { color: theme.text }]}>{issue.author}</Text>
-          </View>
+          </PersonLink>
           <LongText value={plainText(issue.body) || "No description."} />
         </Card>
         {issue.comments.length > 0 && <SectionTitle count={issue.totalComments}>Comments</SectionTitle>}
@@ -280,11 +281,13 @@ function Issue({ opened }: { opened: string }) {
         {issue.comments.map((c) => (
           <Card key={c.url}>
             <View style={styles.row}>
-              <Avatar login={c.author} size={30} letter={ticket !== undefined} />
-              <Text numberOfLines={1} style={[text.strong, styles.grow, { color: theme.text }]}>
-                {c.author}
-                {c.isBot && <Text style={{ color: theme.muted, fontWeight: "400" }}> bot</Text>}
-              </Text>
+              <PersonLink login={c.author} off={ticket !== undefined || c.isBot} style={[styles.row, styles.grow]}>
+                <Avatar login={c.author} size={30} letter={ticket !== undefined} />
+                <Text numberOfLines={1} style={[text.strong, styles.grow, { color: theme.text }]}>
+                  {c.author}
+                  {c.isBot && <Text style={{ color: theme.muted, fontWeight: "400" }}> bot</Text>}
+                </Text>
+              </PersonLink>
               <Text style={[text.small, { color: theme.muted }]}>{timeAgo(c.at, now)}</Text>
             </View>
             <LongText value={plainText(c.body) || "(no readable text)"} />

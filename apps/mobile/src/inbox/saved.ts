@@ -1,5 +1,6 @@
 // The last known lists, as they are kept on the phone: enough to show something at once.
 // Only what the lists themselves say. Never an instruction, a comment, code or a token.
+import { type Profile, readProfile } from "../profile/profile.ts";
 import type { PrSummary, ProjectRef, ProjectView, Role, StartedIssue } from "./types.ts";
 
 export interface SavedList {
@@ -21,6 +22,8 @@ export interface Saved {
   author?: SavedList;
   reviewer?: SavedList;
   projects?: SavedProjects;
+  /** The user's own, which only has what is public. */
+  profile?: { value: Profile; at: number };
 }
 
 /** Another number for another format. What an older or newer app wrote is ignored. */
@@ -48,7 +51,7 @@ function fromRow(row: unknown, role: Role): PrSummary | null {
 /** Plain ASCII, so that a character is a byte. */
 const ascii = (json: string): string => json.replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
-function write(user: string, saved: Saved, rows: number): string {
+function write(user: string, saved: Saved, rows: number, profile: Saved["profile"]): string {
   const list = (l: SavedList | undefined) => l && { at: l.syncedAt, rows: l.items.slice(0, rows).map(toRow) };
   const { login, author, reviewer, projects } = saved;
   return ascii(JSON.stringify({
@@ -59,14 +62,17 @@ function write(user: string, saved: Saved, rows: number): string {
       issues: projects.issues.slice(0, rows).map((i) => [i.id, i.owner, i.repo, i.number, i.title]),
       suggestions: projects.suggestions?.slice(0, rows).map((p) => [p.owner, p.repo]),
     },
+    profile,
   }));
 }
 
-/** The text to keep, with fewer rows when titles are very long. Empty when nothing fits. */
+/** The text to keep, without the profile or with fewer rows when it is very long. Empty when nothing fits. */
 export function pack(user: string, saved: Saved): string {
   for (let rows = ROWS; rows > 0; rows -= 5) {
-    const text = write(user, saved, rows);
-    if (text.length <= CHUNK * MAX_CHUNKS) return text;
+    for (const profile of [saved.profile, undefined]) {
+      const text = write(user, saved, rows, profile);
+      if (text.length <= CHUNK * MAX_CHUNKS) return text;
+    }
   }
   return "";
 }
@@ -121,6 +127,11 @@ export function unpack(pieces: readonly (string | null)[], user: string): Saved 
       } : {}),
     };
   };
-  const found: Saved = { author: list("author"), reviewer: list("reviewer"), projects: projects(), ...(typeof read.login === "string" ? { login: read.login } : {}) };
+  const profile = (): Saved["profile"] => {
+    const { value, at } = (read.profile ?? {}) as { value?: unknown; at?: unknown };
+    const known = readProfile(value);
+    return known && count(at) ? { value: known, at } : undefined;
+  };
+  const found: Saved = { author: list("author"), reviewer: list("reviewer"), projects: projects(), profile: profile(), ...(typeof read.login === "string" ? { login: read.login } : {}) };
   return Object.fromEntries(Object.entries(found).filter(([, value]) => value !== undefined));
 }

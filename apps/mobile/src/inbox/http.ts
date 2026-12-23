@@ -2,6 +2,7 @@
 import type { AgentId } from "../agents.ts";
 import { editCalls } from "./edit.ts";
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
+import { readProfile } from "../profile/profile.ts";
 import { ticketCalls } from "./ticketsHttp.ts";
 import type { Board, CheckupItem, Choices, IssuePage, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, PullDraft, ProjectRef, ProjectView, PrSource, RunDiff, RunHistory, RunLine, RunView, StartedIssue } from "./types.ts";
 
@@ -272,6 +273,12 @@ export function httpPrSource({ supabaseUrl, region, agent, getToken, onWrite, on
       const me = (await call("/me", "GET")) as Me | null;
       if (typeof me?.login !== "string" || !Array.isArray(me.installations)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return me;
+    },
+    async getProfile(login) {
+      const profile = readProfile(await call(login === undefined ? "/me/profile" : `/me/people/${encodeURIComponent(login)}`, "GET"));
+      // An older backend answers this as it does GET /me.
+      if (!profile) throw new ApiError("unknown", 200, "PRPocket's server can't show profiles yet. Try again later.");
+      return profile;
     },
     async deleteAccount() {
       await call("/me", "DELETE");
