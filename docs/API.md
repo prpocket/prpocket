@@ -53,7 +53,7 @@ interface PrSummary {
   author?: string;            // only for "reviewer"
   updatedAt: string;          // ISO 8601
   activeRun?: RunView;
-  muted?: boolean;            // no notifications about it. Missing on one that is on neither list, since there are none anyway
+  muted?: boolean;            // no notifications about it, and nothing in the user's inbox. Missing on one that is on neither list, since there are none anyway
 }
 
 interface PrDetail extends PrSummary {
@@ -318,7 +318,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /prs/:id/conversations/:thread/resolve` | `{ resolved: boolean }` | `{ resolved }`: resolves the conversation, or opens it again. Answers without a change when it is already so |
 | `GET /prs/:id/checkup` | | `{ items: { id, status: "ok" \| "warn" \| "unknown", title, detail, url?, ask? }[] }`: what the project expects of a PR, checked by rules, not AI |
 | `GET /prs/:id/tickets` | | `{ tickets: (Partial<TicketCard> & { key, url, main: boolean })[] }`: up to 5 Jira tickets that the description links to or the title names. `main`: the title names it. Only `key` and `url` when Jira could not say more |
-| `PUT /prs/:id/mute` | `{ muted: boolean }` | `{ muted }`: stops the notifications about it, or starts them again. See [Choosing](#choosing-what-to-hear-about) |
+| `PUT /prs/:id/mute` | `{ muted: boolean }` | `{ muted }`: stops the notifications about it and its news in the inbox, or starts them again. See [Choosing](#choosing-what-to-hear-about) |
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command the AI will run, or null |
 | `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while a run is working on the PR |
 | `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows?, model?, agent?, another? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups). `model`: see [Choice of model](#choice-of-model) |
@@ -376,8 +376,10 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `PUT /me/notifications` | `{ kind, on: boolean }` | The same, as it is now. `invalid_request` for a kind it doesn't know |
 | `GET /me/profile` | | `ProfileView` of the user |
 | `GET /me/people/:login` | | `ProfileView` of anyone on GitHub. `not_found` when no person has this name, which includes organisations and bots |
+| `GET /me/news?before=&filter=unread` | | `{ items: NewsItem[], unread, next? }`: the user's inbox, newest first, 30 at a time. `before` is the `next` of the page before. `unread` counts all of it. See [The inbox](#the-inbox) |
+| `PUT /me/news` | `{ ids \| prId \| runId \| until, as: "read" \| "unread" \| "done" }` | `204`. Marks news, named in exactly one way. `done` clears it |
 | `POST /watch` | | `202`. Only for the database's timer, which sends its own key |
-| `DELETE /me` | | `204`, removes all stored data and tokens |
+| `DELETE /me` | | `204`, removes all stored data and tokens. Backends from before the inbox answer `DELETE` on any path under `/me` this way, so nothing new may use that method there |
 
 There is no merge endpoint, by design.
 
@@ -451,6 +453,33 @@ Data: `{ kind, prId?, runId? }`. `kind` is a badge (`needs_reply`, `review_reque
 - Muting a pull request stops everything about it except `run`, which the user asked for. It ends when the user unmutes it, or when the pull request leaves the inbox.
 - What happened while something was off is never told later. The backend goes on looking, so most of it is no longer news. After something is turned on again, a change is told only when the backend read the pull request since then without it. So news from the first few minutes after turning it on can be missed too; the app shows it as always.
 - Before `claude` is turned on, runs that ended in the meantime are settled, so they are not told either.
+
+### The inbox
+
+What PRPocket itself found out, kept as a list (`_shared/news.ts`). GitHub's own notifications can't be read by a GitHub App.
+
+```ts
+interface NewsItem {
+  id: string;
+  kind: "needs_reply" | "review_requested" | "new_commits" | "ci_failing" | "conflict" | "approved"  // about a pull request
+    | "change_ready" | "answered" | "no_change" | "no_answer";                                      // a run ended
+  text: string;               // what happened, in one line. The words of the notification, so an app can show a kind it doesn't know
+  prId: string;               // for a run on an issue, the issue's id
+  runId?: string;             // set for a run: open that
+  agent?: "codex" | "gemini"; // who did it. Missing for Claude
+  about?: RunAbout;           // repository, number and title
+  at: string;                 // when it happened, or when it was found if GitHub doesn't say, as for checks and conflicts
+  read: boolean;
+  open: boolean;              // false when the pull request left the user's lists: the app has no page for it, GitHub has
+}
+```
+
+- News is written wherever it is found: when the inbox is refreshed by the app or the timer, when `GET /prs/:id` reads a pull request, and when a run ends while anyone asks about it. So it also works with notifications off. Each event has a key made from what was known before it, and a user can have a key once, so two phones and the timer never write the same event twice.
+- It follows the same rule as notifications: only what a pull request didn't need before is news. The first look at a list writes nothing. News is not shortened to "several".
+- **Choices and muting.** A kind that is turned off sends no notification, but still appears here, because the list disturbs nobody. A muted pull request writes nothing, except for runs. What happened while it was muted is not written later.
+- `prId` marks what is news about the pull request itself, not about runs on it. `until` marks everything up to that time, so news that arrives meanwhile stays unread. The app marks news read when it opens the pull request or run, also from a notification.
+- Like a notification, it holds no comment text and nothing the AI said.
+- Deleting a run deletes its news. The nightly tidying in the database deletes news 30 days after it was read or cleared, and all news after 90 days.
 
 ## 8. To test before building on it
 

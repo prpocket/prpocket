@@ -8,7 +8,7 @@ import type { ManageView, Milestone, Person } from "./manage.ts";
 import { isOpinion } from "./models.ts";
 import type { Profile, ProfileRepo } from "../profile/profile.ts";
 import type { JiraView, TicketCard } from "./tickets.ts";
-import type { Board, BoardIssue, BoardPull, IssueView, Label, PrDetail, PrSource, PrSummary, PrThread, ProjectRef, RunDiff, RunLine, RunReport, RunStage, RunView, SetupReport } from "./types.ts";
+import type { Board, BoardIssue, BoardPull, IssueView, Label, NewsItem, PrDetail, PrSource, PrSummary, PrThread, ProjectRef, RunDiff, RunLine, RunReport, RunStage, RunView, SetupReport } from "./types.ts";
 
 const HOME = "https://github.com/prpocket/prpocket";
 const ME = "octocat";
@@ -207,12 +207,36 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
   const asideOf = (prId: string) => runs.find((r) => r.prId === prId && r.state === "aside");
   const current = (prId: string) => runs.find((r) => r.prId === prId && r.mode === "change" && isActive(r.state));
 
+  const news: NewsItem[] = [];
+  /** Newest first. */
+  const addNews = (kind: string, words: string, hours: number, read: boolean, of: PrDetail | DemoRun) => {
+    const about: NewsItem["about"] = "headSha" in of ? { kind: "pr", owner: of.owner, repo: of.repo, number: of.number, title: of.title } : of.about;
+    const which = "headSha" in of ? { prId: of.id } : { prId: of.prId, runId: of.id, ...(of.agent ? { agent: of.agent } : {}) };
+    news.push({ id: `demo-news-${count++}`, kind, text: words, ...which, about, at: at(hours), read, open: true });
+    news.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  };
+  const runNews = (run: DemoRun, hours: number, read: boolean) => {
+    const { name } = AGENTS[run.agent ?? "claude"];
+    if (run.mode === "ask") addNews("answered", `${name} answered your question`, hours, read, run);
+    else addNews("change_ready", `${name}'s change is ready to read`, hours, read, run);
+  };
+  runNews(find(runs, "demo-run-2", "run"), 0.4, false);
+  runNews(find(runs, "demo-run-1", "run"), 5, true);
+  addNews("ci_failing", "A check failed", 1, false, find(pulls, "demo-a", "pull request"));
+  addNews("needs_reply", "A maintainer is waiting for you", 2, false, find(pulls, "demo-a", "pull request"));
+  addNews("review_requested", "Your review was requested", 2.2, false, find(pulls, "demo-r1", "pull request"));
+  addNews("new_commits", "New commits since your review", 7, true, find(pulls, "demo-r2", "pull request"));
+  addNews("approved", "Approved", 26, true, find(pulls, "demo-c", "pull request"));
+  addNews("conflict", "Merge conflict", 74, true, find(pulls, "demo-b", "pull request"));
+
   /** Moves the runs along, the way GitHub would. */
   function advance(): void {
     for (const run of runs) {
       if (run.state !== "queued" && run.state !== "running") continue;
-      if (now() >= run.doneAt) finished(run).state = run.mode === "ask" ? "answered" : "staged";
-      else if (now() >= run.doneAt - DEMO_RUN_MS + 1_500) run.state = "running";
+      if (now() >= run.doneAt) {
+        finished(run).state = run.mode === "ask" ? "answered" : "staged";
+        runNews(run, 0, false);
+      } else if (now() >= run.doneAt - DEMO_RUN_MS + 1_500) run.state = "running";
     }
   }
   function stagesOf(run: DemoRun): RunStage[] {
@@ -375,7 +399,10 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       }
       return found;
     },
-    deleteRun: async (id) => void runs.splice(runs.indexOf(checkedRun(id)), 1),
+    async deleteRun(id) {
+      runs.splice(runs.indexOf(checkedRun(id)), 1);
+      news.splice(0, news.length, ...news.filter((n) => n.runId !== id));
+    },
     getFiles: async () => ({ headSha: SHA, files: [SERVICE, DIALOG, TEST], truncated: false, url: HOME, lineComments: 50 }),
     async submitReview(prId, event, body, _sha, comments = []) {
       const found = find(pulls, prId, "pull request");
@@ -557,10 +584,25 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     async removePhone() {},
     getChoices: async () => ({ ...choices }),
     setChoice: async (kind, on) => void (choices[kind] = on),
+    async listNews({ unread }) {
+      advance();
+      return { items: news.filter((n) => !unread || !n.read), unread: news.filter((n) => !n.read).length };
+    },
+    async markNews(mark) {
+      const { as } = mark;
+      const about = news.filter((n) =>
+        "ids" in mark ? mark.ids.includes(n.id) : "runId" in mark ? n.runId === mark.runId : "prId" in mark ? n.prId === mark.prId && !n.runId : Date.parse(n.at) <= Date.parse(mark.until),
+      );
+      for (const n of about) {
+        if (as === "done") news.splice(news.indexOf(n), 1);
+        else n.read = as === "read";
+      }
+    },
     setMuted: async (prId, muted) => void (find(pulls, prId, "pull request").muted = muted),
   };
 
-  const READS = /^(list|get|find|me$|refresh$)/;
+  // Marking news changes nothing that a page shows.
+  const READS = /^(list|get|find|me$|refresh$|markNews$)/;
   const answered = Object.entries(source).map(([name, method]) => [
     name,
     async (...args: unknown[]) => {

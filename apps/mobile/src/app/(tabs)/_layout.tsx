@@ -8,6 +8,7 @@ import { countForYou } from "../../inbox/logic";
 import { prSource } from "../../inbox/source";
 import { ActivityContext, useActivity } from "../../inbox/useActivity";
 import { InboxContext, useInbox } from "../../inbox/useInbox";
+import { useUnread } from "../../inbox/useNews";
 import { startIn, useMode } from "../../mode";
 import { firstMode, type Mode, MODES } from "../../modes";
 import { MODE_ICON } from "../../ModeSwitch";
@@ -48,7 +49,7 @@ export default function TabsLayout() {
               { name: "(mine)", title: list, icon: MODE_ICON[mode], sf: SF[mode], count: countForYou(inbox.lists[role].items ?? [], role) },
               { name: "projects", title: "Projects", icon: "repo", sf: { default: "folder", selected: "folder.fill" } },
               { name: "claude", title: `${ai}`, icon: "sparkle-fill", sf: { default: "sparkles", selected: "sparkles" }, agent: true, count: activity.waiting.length },
-              { name: "inbox", title: "Inbox", icon: "inbox", sf: { default: "tray", selected: "tray.fill" } },
+              { name: "inbox", title: "Inbox", icon: "inbox", sf: { default: "tray", selected: "tray.fill" }, count: unread },
               { name: "me", title: "Profile", icon: "person", sf: { default: "person.crop.circle", selected: "person.crop.circle.fill" } },
             ]}
           />

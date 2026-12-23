@@ -1,7 +1,7 @@
 // The last known lists, as they are kept on the phone: enough to show something at once.
 // Only what the lists themselves say. Never an instruction, a comment, code or a token.
 import { type Profile, readProfile } from "../profile/profile.ts";
-import type { PrSummary, ProjectRef, ProjectView, Role, StartedIssue } from "./types.ts";
+import type { NewsItem, PrSummary, ProjectRef, ProjectView, Role, StartedIssue } from "./types.ts";
 
 export interface SavedList {
   items: PrSummary[];
@@ -17,6 +17,12 @@ export interface SavedProjects {
   at: number;
 }
 
+export interface SavedNews {
+  items: NewsItem[];
+  /** How many are unread in all. */
+  count: number;
+}
+
 export interface Saved {
   login?: string;
   author?: SavedList;
@@ -24,6 +30,7 @@ export interface Saved {
   projects?: SavedProjects;
   /** The user's own, which only has what is public. */
   profile?: { value: Profile; at: number };
+  news?: SavedNews;
 }
 
 /** Another number for another format. What an older or newer app wrote is ignored. */
@@ -53,7 +60,7 @@ const ascii = (json: string): string => json.replace(/[\u007f-\uffff]/g, (c) => 
 
 function write(user: string, saved: Saved, rows: number, profile: Saved["profile"]): string {
   const list = (l: SavedList | undefined) => l && { at: l.syncedAt, rows: l.items.slice(0, rows).map(toRow) };
-  const { login, author, reviewer, projects } = saved;
+  const { login, author, reviewer, projects, news } = saved;
   return ascii(JSON.stringify({
     format: FORMAT, user, login, author: list(author), reviewer: list(reviewer),
     projects: projects && {
@@ -63,6 +70,7 @@ function write(user: string, saved: Saved, rows: number, profile: Saved["profile
       suggestions: projects.suggestions?.slice(0, rows).map((p) => [p.owner, p.repo]),
     },
     profile,
+    news: news && { count: news.count, items: news.items.slice(0, rows) },
   }));
 }
 
@@ -132,6 +140,11 @@ export function unpack(pieces: readonly (string | null)[], user: string): Saved 
     const known = readProfile(value);
     return known && count(at) ? { value: known, at } : undefined;
   };
-  const found: Saved = { author: list("author"), reviewer: list("reviewer"), projects: projects(), profile: profile(), ...(typeof read.login === "string" ? { login: read.login } : {}) };
+  const news = (): SavedNews | undefined => {
+    const { count: unread, items } = (read.news ?? {}) as { count?: unknown; items?: unknown };
+    if (!count(unread)) return undefined;
+    return { count: unread, items: listOf(items).filter((item): item is NewsItem => strings(["id", "kind", "text", "prId", "at"].map((key) => (item as Record<string, unknown> | null)?.[key]))) };
+  };
+  const found: Saved = { author: list("author"), reviewer: list("reviewer"), projects: projects(), profile: profile(), news: news(), ...(typeof read.login === "string" ? { login: read.login } : {}) };
   return Object.fromEntries(Object.entries(found).filter(([, value]) => value !== undefined));
 }

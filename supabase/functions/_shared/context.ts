@@ -2,6 +2,7 @@
 import { GitHubError, GitHubRest } from "../../../packages/github/src/index.ts";
 import { AuthError, claimedUser, githubTokenFor, withNewestToken } from "./auth.ts";
 import { inboxStore } from "./inbox-store.ts";
+import { newsStore } from "./news-store.ts";
 import type { RunDeps } from "./runs.ts";
 import { ownPrOnly } from "./reviews.ts";
 import { runStore } from "./runs-store.ts";
@@ -50,6 +51,7 @@ export const runDeps = (db: Db, github: () => Promise<GitHubRest>): RunDeps => (
   pr: (userId, prId) => inboxStore(db).getRow(userId, prId),
   anyPr: (userId, prId) => inboxStore(db).getRow(userId, prId),
   github,
+  news: newsStore(db),
   now: Date.now,
   newId: () => crypto.randomUUID(),
 });

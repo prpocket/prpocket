@@ -71,6 +71,21 @@ test("Claude seems to work, the change can be read and pushed, and the pull requ
   assert.ok(writes() > 0);
 });
 
+test("the inbox can be read, tidied up, and hears when the AI is done", async () => {
+  const { demo, wait } = world();
+  const { items, unread } = await demo.listNews({});
+  assert.equal(items.filter((n) => !n.read).length, unread);
+  for (const item of items) assert.ok(item.runId ? await demo.getRun(item.runId) : await demo.get(item.prId), item.text);
+  await demo.startRun("demo-b", "Why?", "k", { mode: "ask" });
+  wait();
+  const [newest] = (await demo.listNews({ unread: true })).items;
+  assert.equal(newest.text, "Claude answered your question");
+  await demo.markNews({ ids: [newest.id], as: "done" });
+  await demo.markNews({ until: items[0].at, as: "read" });
+  assert.deepEqual(await demo.listNews({ unread: true }), { items: [], unread: 0 });
+  assert.equal((await demo.listNews({})).items.length, items.length);
+});
+
 test("two tries, follow-ups and answers behave like the real ones", async () => {
   const { demo, wait } = world();
   const second = await demo.startRun("demo-a", "Again", "k", { another: true });

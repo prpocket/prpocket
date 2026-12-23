@@ -55,7 +55,7 @@ export function PushCard() {
         <Toggle label="Notify me" value={going ?? on} onValueChange={(next) => void change(next)} disabled={busy || (problem !== null && !on)} />
       </View>
       <Text style={[text.small, { color: theme.muted }]}>
-        {problem ?? (on && choices ? "News can take a few minutes to arrive. These choices count for all your phones." : `When ${ai} finishes, a maintainer writes, a review is requested, a check fails, or your pull request has a conflict or is approved. It can take a few minutes.`)}
+        {problem ?? (on && choices ? "News can take a few minutes to arrive. These choices count for all your phones. What you turn off still appears in your inbox." : `When ${ai} finishes, a maintainer writes, a review is requested, a check fails, or your pull request has a conflict or is approved. It can take a few minutes.`)}
       </Text>
       {on && <LoadNote problem={unread && `Could not load your choices. ${unread}`} now={0} onRetry={() => void load()} />}
       {on && choices && (

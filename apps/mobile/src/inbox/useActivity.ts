@@ -4,7 +4,9 @@ import { AppState } from "react-native";
 import { useGone } from "./gone";
 import { isWorking, takeTurns } from "./history";
 import { ApiError } from "./http";
+import { knownNow } from "./remember";
 import type { HistoryFilter, PrSource, RunHistory, RunLine, RunView } from "./types";
+import { loadFoundNews } from "./useNews";
 
 /** Each look costs a few GitHub requests per run, so the list is slower than a run's own page. */
 const POLL_MS = 10_000;
@@ -106,7 +108,9 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
       if (stopped) return;
       const seen = answers.filter((r) => r !== null);
       setLive((all) => ({ ...all, ...Object.fromEntries(seen.map((r) => [r.id, r])) }));
-      if (seen.some((r) => !isWorking(r.state))) void load();
+      if (!seen.some((r) => !isWorking(r.state))) return;
+      void load();
+      void loadFoundNews(knownNow());
     };
     void look();
     const timer = open || near ? setInterval(() => void look(), open ? POLL_MS : SLOW_POLL_MS) : undefined;

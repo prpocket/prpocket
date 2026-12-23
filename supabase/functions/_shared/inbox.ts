@@ -19,6 +19,7 @@ import {
 import { ApiError } from "./errors.ts";
 import { offerForPull, type OneCommit, type OneCommitReads } from "./one-commit.ts";
 import { type Home, readingHome } from "./home.ts";
+import { notePr, type NewsStore } from "./news.ts";
 import { viewOf, type RunStore, type RunView } from "./runs.ts";
 import { type FoundSetup, placeOf, rememberedSetup, type SetupStore } from "./setups.ts";
 
@@ -106,6 +107,8 @@ export interface InboxDeps {
   setups?: SetupStore;
   /** The AI the user chose. */
   agent?: AgentId;
+  /** The user's inbox. */
+  news?: NewsStore;
   now: () => number;
   /** PRs to read again in a refresh, although nothing says they changed. */
   readAgain?: (row: PrRow) => boolean;
@@ -326,6 +329,8 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
   const claim = await deps.store.claimSync(user.id, deps.now(), REFRESH_GAP_MS);
   if (!claim.ok) throw new ApiError("rate_limited", "refreshed a moment ago; try again shortly", claim.retryAfter);
 
+  // As it was until now, to tell what is new. Read while GitHub answers, so it costs no time.
+  const before = early(Promise.all([deps.news ? deps.store.listRows(user.id) : [], deps.news ? deps.store.getSyncedAt(user.id, "reviewer") : null]));
   const github = await deps.github();
   const [found, reviews] = await Promise.all([
     github.searchOpenPulls(user.login),
@@ -336,6 +341,8 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
       return null;
     }),
   ]);
+  const [stored, reviewsAt] = await before;
+  const known = new Map(stored.map((r) => [r.id, r]));
   const own = new Set(found.pulls.map(keyOf));
   const toReview = (reviews?.pulls ?? []).filter((p) => !own.has(keyOf(p)));
   await Promise.all([deps.store.savePulls(user.id, "author", found.pulls), deps.store.savePulls(user.id, "reviewer", toReview)]);
@@ -360,6 +367,10 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
     .filter((r) => !outdated(r) && (unsettled(r, deps.now()) || deps.readAgain?.(r)))
     .sort((a, b) => Date.parse(a.checkedAt ?? a.updatedAt) - Date.parse(b.checkedAt ?? b.updatedAt));
 
+  const save = async (row: PrRow, update: RowUpdate) => {
+    await notePr(deps.news, user.id, known.get(row.id), { ...row, facts: update.facts }, reviewsAt, deps.now());
+    await deps.store.saveFacts(user.id, row.id, update);
+  };
   const read = async (row: PrRow, look?: Glance) => {
     try {
       const factsAt = outdated(row) ? startFacts(github, row, user.login, asked.has(keyOf(row))) : null;
@@ -367,7 +378,7 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
       if (!pull.open) return await deps.store.deleteRows(user.id, [row.id]);
       const checkedAt = new Date(deps.now()).toISOString();
       if (factsAt) {
-        await deps.store.saveFacts(user.id, row.id, { facts: await factsAt(pull), factsUpdatedAt: row.updatedAt, checkedAt });
+        await save(row, { facts: await factsAt(pull), factsUpdatedAt: row.updatedAt, checkedAt });
       } else {
         const checks = await github.listChecks(row.owner, row.repo, pull.headSha);
         const { seen: _, ...before } = row.facts!;
@@ -378,7 +389,7 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
           checks: checks.map((c) => c.state),
           ...seenAs(look, pull.headSha, checks, deps.now()),
         };
-        await deps.store.saveFacts(user.id, row.id, { facts, checkedAt });
+        await save(row, { facts, checkedAt });
       }
     } catch (error) {
       // One unreadable repository must not hide the rest.
@@ -397,10 +408,10 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
   return { syncedAt };
 }
 
-const encodeCursor = (row: PrRow): string => btoa(`${row.updatedAt}|${row.id}`);
+export const encodeCursor = (row: Cursor): string => btoa(`${row.updatedAt}|${row.id}`);
 
 /** Strict, because both parts go into a database filter. */
-function decodeCursor(cursor: string): Cursor {
+export function decodeCursor(cursor: string): Cursor {
   let parts: string[] = [];
   try {
     parts = atob(cursor).split("|");
@@ -598,6 +609,8 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     facts,
     checkedAt: new Date(deps.now()).toISOString(),
   };
+  // One that was only visited has no news.
+  if (!row.visitedAt) await notePr(deps.news, user.id, row, { ...row, ...update }, null, deps.now());
   await deps.store.saveFacts(user.id, row.id, update);
   return {
     ...summary({ ...row, ...update }, deps.now()),

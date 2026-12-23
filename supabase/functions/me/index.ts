@@ -3,6 +3,8 @@ import { GitHubError } from "../../../packages/github/src/index.ts";
 import { requireUser, runDeps, startGitHub, userGitHub } from "../_shared/context.ts";
 import { ApiError } from "../_shared/errors.ts";
 import { toApiError } from "../_shared/inbox.ts";
+import { listNews, markNews } from "../_shared/news-list.ts";
+import { newsStore } from "../_shared/news-store.ts";
 import { choose, readChoices } from "../_shared/notify.ts";
 import { getProfile, profileRoute } from "../_shared/profile.ts";
 import { isPushToken, sendNotices, WELCOME } from "../_shared/push.ts";
@@ -53,7 +55,17 @@ serve(async (request) => {
     return json(await choose({ store, runs: runDeps(db, userGitHub(db, userId)), now: Date.now }, userId, body));
   }
 
-  if (request.method === "DELETE") {
+  if (new URL(request.url).pathname.endsWith("/me/news")) {
+    const store = newsStore(db);
+    const { searchParams } = new URL(request.url);
+    if (request.method === "GET") return json(await listNews(store, userId, searchParams.get("before"), searchParams.get("filter")));
+    if (request.method !== "PUT") throw new AuthError("invalid_request", "use GET or PUT");
+    await markNews(store, userId, await request.json().catch(() => null), Date.now());
+    return new Response(null, { status: 204 });
+  }
+
+  // Only the account's own address: a request about a part of it must never delete it all.
+  if (request.method === "DELETE" && new URL(request.url).pathname.endsWith("/me")) {
     // Every table cascades from the account.
     const { error } = await db.auth.admin.deleteUser(userId);
     if (error) throw new Error(error.message);

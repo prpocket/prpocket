@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHUNK, MAX_CHUNKS, pack, piecesIn, type Saved, split, unpack } from "./saved.ts";
+import { CHUNK, MAX_CHUNKS, pack, piecesIn, type Saved, type SavedNews, split, unpack } from "./saved.ts";
 import type { PrSummary } from "./types.ts";
 
 const pr = (n: number, more: Partial<PrSummary> = {}): PrSummary => ({
@@ -14,12 +14,25 @@ const lists: Saved = {
   reviewer: { syncedAt: at, items: [pr(3, { role: "reviewer", author: "hubot" })] },
   projects: { at: 5, items: [{ owner: "octocat", repo: "notes-app", openPulls: 2, openIssues: 0 }, { owner: "hubot", repo: "bot" }], issues: [{ id: "i", owner: "octocat", repo: "notes-app", number: 9, title: "Dark mode" }], suggestions: [{ owner: "hubot", repo: "tools" }] },
 };
+const news: SavedNews = {
+  count: 4,
+  items: [
+    { id: "n1", kind: "ci_failing", text: "A check failed", prId: "id-1", about: { kind: "pr", owner: "octocat", repo: "notes-app", number: 1, title: "Fix 1" }, at, read: false, open: true },
+    { id: "n2", kind: "answered", text: "Codex answered your question", prId: "i", runId: "r", agent: "codex", at, read: true },
+  ],
+};
 const kept = (saved: Saved, user = "u1") => split(pack(user, saved), "a1");
 
 test("what is kept comes back the same, for the same user only", () => {
   assert.deepEqual(unpack(kept(lists), "u1"), lists);
   assert.deepEqual(unpack(kept(lists), "u2"), {});
   assert.deepEqual(unpack(kept({}), "u1"), {});
+});
+
+test("the inbox is kept with its count, without rows that make no sense", () => {
+  assert.deepEqual(unpack(kept({ ...lists, news }), "u1"), { ...lists, news });
+  const text = JSON.stringify({ format: 1, user: "u1", news: { count: 1, items: [null, 3, { id: "x" }, news.items[0]] } });
+  assert.deepEqual(unpack(split(text, "a"), "u1").news, { count: 1, items: [news.items[0]] });
 });
 
 test("a copy from before suggestions were kept still counts", () => {
