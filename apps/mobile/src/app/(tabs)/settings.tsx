@@ -1,17 +1,19 @@
 import Constants from "expo-constants";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
 import { ApiError } from "../../inbox/http";
+import { LoadNote } from "../../inbox/LoadNote";
+import { forget, keep, knownNow } from "../../inbox/remember";
 import { forgetReplies } from "../../inbox/SavedReplies";
 import { prSource } from "../../inbox/source";
-import type { Me } from "../../inbox/types";
 import { PushCard } from "../../push/PushCard";
 import { useTheme } from "../../theme";
 import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton } from "../../ui";
+import { forgetWelcome } from "../../welcome";
 
 const REPO_URL = "https://github.com/prpocket/prpocket";
 const INSTALL_URL = "https://github.com/apps/prpocket/installations/new";
@@ -26,7 +28,9 @@ const FACTS: [IconName, string][] = [
 export default function SettingsScreen() {
   const theme = useTheme();
   const { session, signOut } = useAuth();
-  const [me, setMe] = useState<Me | null>(null);
+  const [known] = useState(knownNow);
+  const [me, setMe] = useState(known.me);
+  const login = me?.login ?? known.saved.login;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"sign-out" | "delete" | null>(null);
 
@@ -34,12 +38,14 @@ export default function SettingsScreen() {
     () =>
       prSource.me().then(
         (next) => {
+          known.sawMe(next);
+          keep(known, { login: next.login });
           setMe(next);
           setError(null);
         },
         (e) => setError(e instanceof Error ? e.message : "Something went wrong."),
       ),
-    [],
+    [known],
   );
   useFocusEffect(
     useCallback(() => {
@@ -73,7 +79,8 @@ export default function SettingsScreen() {
     setBusy("delete");
     try {
       await prSource.deleteAccount();
-      if (session) await forgetReplies(session.user.id);
+      if (session) await Promise.all([forgetReplies(session.user.id), forgetWelcome(session.user.id)]);
+      forget();
     } catch (e) {
       setBusy(null);
       if (e instanceof ApiError && e.code === "unauthenticated") {
@@ -108,24 +115,17 @@ export default function SettingsScreen() {
     <ScrollView style={{ backgroundColor: theme.background }} contentContainerStyle={styles.content}>
       <SectionTitle>Account</SectionTitle>
       <Card>
-        {me && (
-          <View accessible accessibilityLabel={`Signed in as ${me.login}`} style={styles.row}>
-            <Avatar login={me.login} size={40} />
+        {login && (
+          <View accessible accessibilityLabel={`Signed in as ${login}`} style={styles.row}>
+            <Avatar login={login} size={40} />
             <View style={styles.grow}>
               <Text style={[text.small, { color: theme.muted }]}>Signed in as</Text>
-              <Text style={[text.strong, { color: theme.text }]}>{me.login}</Text>
+              <Text style={[text.strong, { color: theme.text }]}>{login}</Text>
             </View>
           </View>
         )}
-        {!me && !error && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading your account" />}
-        {error && (
-          <>
-            <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
-              {error}
-            </Text>
-            <TextButton icon="sync" label="Try again" onPress={() => void load()} />
-          </>
-        )}
+        {!login && !error && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading your account" />}
+        <LoadNote problem={error} now={0} onRetry={() => void load()} />
         <Button kind="quiet" icon="sign-out" label="Sign out" busy={busy === "sign-out"} disabled={busy === "delete"} onPress={confirmSignOut} />
       </Card>
 
@@ -156,6 +156,7 @@ export default function SettingsScreen() {
 
       <SectionTitle>About</SectionTitle>
       <Card>
+        <TextButton icon="book" label="How PRPocket works" onPress={() => router.push("/welcome")} />
         <Text style={[text.small, { color: theme.text }]}>Version {Constants.expoConfig?.version ?? "unknown"}</Text>
         <Text style={[text.small, { color: theme.muted }]}>Free and open source, under the MIT licence.</Text>
         <TextButton link icon="mark-github" label="Source code and ideas" onPress={() => openLink(REPO_URL)} />

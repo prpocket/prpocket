@@ -5,6 +5,7 @@ import { ActivityIndicator, useColorScheme, View } from "react-native";
 import { AuthProvider, useAuth } from "../auth/AuthProvider";
 import { usePush } from "../push/push";
 import { useTheme } from "../theme";
+import { useWelcome } from "../welcome";
 
 export default function RootLayout() {
   const scheme = useColorScheme();
@@ -36,6 +37,7 @@ function Screens() {
   const { session } = useAuth();
   const theme = useTheme();
   usePush(Boolean(session));
+  useWelcome(session?.user.id);
   if (session === undefined) {
     return (
       <View style={{ flex: 1, justifyContent: "center", backgroundColor: theme.background }}>
@@ -53,6 +55,7 @@ function Screens() {
         <Stack.Screen name="issue/[id]" options={{ title: "Issue" }} />
         <Stack.Screen name="run/[id]" options={{ title: "Claude run" }} />
         <Stack.Screen name="setup/[id]" options={{ title: "Set up Claude" }} />
+        <Stack.Screen name="welcome" options={{ title: "Welcome", headerShown: false }} />
       </Stack.Protected>
       <Stack.Protected guard={session === null}>
         <Stack.Screen name="sign-in" options={{ title: "Sign in", headerShown: false }} />
