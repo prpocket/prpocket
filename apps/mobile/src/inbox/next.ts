@@ -222,7 +222,13 @@ function afterFailure(pr: PrDetail, run: RunView): NextStep {
   if (/GitHub App on|Actions turned off/.test(reason)) {
     return { title: "Finish the Claude setup", why: reason, tone: "act", action: { kind: "setup", label: "Open setup" } };
   }
-  if (/never started|did not start|rate limit|ended as (cancelled|startup_failure)/i.test(reason)) {
+  if (/default branch/.test(reason)) {
+    return { title: "Use another branch", why: reason, tone: "act", action: open };
+  }
+  if (/stopped before it finished/.test(reason)) {
+    return { title: "Try Claude again", why: "The last run was cancelled on GitHub or took too long. If you didn't cancel it, ask for one part of the task at a time.", tone: "act", action: again("Edit the request") };
+  }
+  if (/never started|did not start|Claude had not started|rate limit|ended as (cancelled|startup_failure)/i.test(reason)) {
     return { title: "Try Claude again", why: "The last run was cut short before Claude could finish. The task itself was not the problem.", tone: "act", action: again("Try again") };
   }
   if (/timed_out/.test(reason)) {
