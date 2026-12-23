@@ -195,6 +195,7 @@ export function httpPrSource({ supabaseUrl, getToken, onWrite, onWritten, fetch:
       return answer;
     },
     discardRun: (id) => run(runPath(id, "/discard"), "POST"),
+    keepRun: (id) => run(runPath(id, "/keep"), "POST"),
     async listRuns({ before, filter }) {
       const query = [before && `before=${encodeURIComponent(before)}`, filter && `filter=${filter}`].filter(Boolean).join("&");
       const history = (await call(`/runs${query && `?${query}`}`, "GET")) as RunHistory | null;

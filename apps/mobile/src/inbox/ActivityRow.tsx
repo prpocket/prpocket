@@ -1,4 +1,3 @@
-import { router } from "expo-router";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { go } from "../go";
@@ -12,6 +11,7 @@ const look = ({ state, mode }: RunLine, theme: Theme): [IconName, string] =>
   : state === "failed" ? ["alert", theme.warning]
   : state === "discarded" ? ["trash", theme.muted]
   : state === "replaced" ? ["history", theme.muted]
+  : state === "aside" ? ["git-compare", theme.muted]
   : mode === "ask" ? ["comment-discussion", theme.success]
   : ["check-circle-fill", theme.success];
 

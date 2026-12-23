@@ -58,6 +58,7 @@ export const samplePrSource: PrSource = {
   getDiff: noDetails,
   confirmRun: noDetails,
   discardRun: noDetails,
+  keepRun: noDetails,
   async listRuns({ filter }) {
     const units = "Add --units flag for imperial output";
     const items = [

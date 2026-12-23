@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { WORKFLOW_VERSION } from "../../../packages/agents/src/workflow.ts";
 import { GitHubError } from "../../../packages/github/src/index.ts";
-import { ACTIVE, confirmRun, discardRun, getDiff, getRun, startRun, type RunDeps, type RunRow, type RunStore } from "./runs.ts";
+import { ACTIVE, confirmRun, discardRun, getDiff, getRun, keepRun, startRun, type RunDeps, type RunRow, type RunStore } from "./runs.ts";
 
 const PR = "11111111-1111-4111-8111-111111111111";
 const KEY = "22222222-2222-4222-8222-222222222222";
@@ -29,7 +29,11 @@ function setup() {
       if (row) row.state = to;
       return row !== undefined;
     },
-    latestFor: async (user, prId, mode) => rows.filter((r) => r.user === user && r.prId === prId && r.mode === mode).at(-1) ?? null,
+    async latestFor(user, prId, mode) {
+      const all = rows.filter((r) => r.user === user && r.prId === prId && r.mode === mode);
+      return all.findLast((r) => ACTIVE.includes(r.state)) ?? all.at(-1) ?? null;
+    },
+    asideFor: async (user, prId) => rows.findLast((r) => r.user === user && r.prId === prId && r.state === "aside") ?? null,
     activeFor: async () => [],
   };
   const branches: Record<string, string> = { fix: "a1" };
@@ -557,4 +561,80 @@ test("a run whose repository is gone ends after a day, not before", async () => 
   later(86_400_000);
   const view = await getRun(deps, "u", ID);
   assert.deepEqual([view.state, view.about], ["failed", { kind: "pr", owner: "up", repo: "r", number: 1, title: "Fix dates" }]);
+});
+
+/** Two finished tries at the same task. */
+async function twoTries() {
+  const all = await reported();
+  const second = await startRun(all.deps, "u", PR, { ...body, requestKey: SECOND, another: true, model: "stronger" });
+  all.world.branches[`prpocket/fix-${SECOND}`] = "c3";
+  return { ...all, second };
+}
+
+test("another try starts over next to the finished change, and the user keeps one", async () => {
+  const { deps, world, state, second } = await twoTries();
+  assert.deepEqual([second.replaces, second.follows, world.inputs.start, state()], [undefined, undefined, undefined, ["aside", "queued"]]);
+  assert.doesNotMatch(world.inputs.instruction, /Fixed it/, "it isn't told about the first");
+  assert.equal((await getRun(deps, "u", ID)).other?.state, "queued");
+  await assert.rejects(keepRun(deps, "u", ID), { code: "run_active" });
+  finish(world);
+  const staged = await getRun(deps, "u", SECOND);
+  assert.deepEqual([staged.state, staged.other?.id, staged.other?.state], ["staged", ID, "aside"]);
+  assert.equal((await getDiff(deps, "u", ID)).stagedSha, "b2", "both can be read");
+  await assert.rejects(confirmRun(deps, "u", ID, { stagedSha: "b2" }), { code: "invalid_request" });
+
+  const kept = await keepRun(deps, "u", ID);
+  assert.deepEqual([kept.state, kept.other?.id, state()], ["staged", SECOND, ["staged", "aside"]]);
+  assert.equal((await keepRun(deps, "u", ID)).state, "staged", "twice is fine");
+  await confirmRun(deps, "u", ID, { stagedSha: "b2" });
+  assert.deepEqual([world.branches.fix, state()], ["own:a1:b2", ["confirmed", "discarded"]]);
+  assert.deepEqual(Object.keys(world.branches), ["fix"], "neither leaves a branch behind");
+  await assert.rejects(keepRun(deps, "u", SECOND), { code: "invalid_request" });
+});
+
+test("the first try comes back when the second fails, is discarded or never starts", async () => {
+  const failed = await twoTries();
+  finish(failed.world, "failure");
+  assert.equal((await getRun(failed.deps, "u", SECOND)).state, "failed");
+  assert.deepEqual(failed.state(), ["staged", "failed"]);
+
+  const given = await twoTries();
+  finish(given.world);
+  await getRun(given.deps, "u", SECOND);
+  await discardRun(given.deps, "u", SECOND);
+  assert.deepEqual([given.state(), given.world.branches[STAGING]], [["staged", "discarded"], "b2"]);
+
+  const refused = await reported();
+  refused.world.startError = new GitHubError("no", 500);
+  await assert.rejects(startRun(refused.deps, "u", PR, { ...body, requestKey: SECOND, another: true }), { code: "github_error" });
+  assert.deepEqual(refused.state(), ["staged", "failed"]);
+});
+
+test("the try that waits can be discarded alone, and a follow-up on the other leaves it waiting", async () => {
+  const { deps, world, state } = await twoTries();
+  finish(world);
+  await getRun(deps, "u", SECOND);
+  world.id = "77777777-7777-4777-8777-777777777777";
+  await startRun(deps, "u", PR, { instruction: "shorter", requestKey: world.id, follows: SECOND });
+  assert.deepEqual(state(), ["aside", "replaced", "queued"]);
+  await discardRun(deps, "u", world.id);
+  assert.deepEqual(state(), ["aside", "staged", "discarded"], "the follow-up gives back what it was built on, not the other try");
+  await discardRun(deps, "u", ID);
+  assert.deepEqual([state(), world.branches[STAGING]], [["discarded", "staged", "discarded"], undefined]);
+});
+
+test("another try needs a finished change on a branch that hasn't moved, and there are never three", async () => {
+  const fresh = setup();
+  const another = { ...body, requestKey: SECOND, another: true };
+  await assert.rejects(startRun(fresh.deps, "u", PR, another), { code: "invalid_request" });
+  const { deps, world, state } = await twoTries();
+  finish(world);
+  await getRun(deps, "u", SECOND);
+  await assert.rejects(startRun(deps, "u", PR, { ...another, requestKey: "77777777-7777-4777-8777-777777777777" }), { code: "run_active" });
+  assert.deepEqual(state(), ["aside", "staged"]);
+  await assert.rejects(startRun(deps, "u", PR, { ...another, requestKey: "77777777-7777-4777-8777-777777777777", mode: "ask" }), { code: "invalid_request" });
+  const moved = await reported();
+  moved.world.branches.fix = "zz";
+  await assert.rejects(startRun(moved.deps, "u", PR, another), { code: "branch_moved" });
+  assert.deepEqual(moved.state(), ["staged"]);
 });

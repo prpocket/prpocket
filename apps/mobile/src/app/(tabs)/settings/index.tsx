@@ -1,5 +1,5 @@
 import Constants from "expo-constants";
-import { router, useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Alert, AppState, StyleSheet, Text, View } from "react-native";
 

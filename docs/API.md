@@ -187,6 +187,7 @@ interface RunHistory {
 
 ### Questions and follow-ups
 
+- `another: true` starts the same task over, next to a finished change that was not pushed. That change becomes `aside`, and `RunView.other` on each names the other. At most two. Pushing one discards the other; when one fails or is discarded, the other is current again. Neither is told about the other.
 - A question runs next to a change, one of each per PR. It never blocks updating or combining the branch.
 - A follow-up to a change that isn't pushed yet starts from that change's staging branch and takes its place (`replaced`). If the follow-up fails or is discarded, the earlier change is `staged` again. Its branch is deleted once the follow-up is pushed.
 - It is refused with `branch_moved` when the PR branch changed since that change, because the result could undo someone's commits.
@@ -258,7 +259,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `PUT /prs/:id/mute` | `{ muted: boolean }` | `{ muted }`: stops the notifications about it, or starts them again. See [Choosing](#choosing-what-to-hear-about) |
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command Claude will run, or null |
 | `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while Claude has a run on the PR |
-| `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows?, model? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups). `model`: see [Choice of model](#choice-of-model) |
+| `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows?, model?, another? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups). `model`: see [Choice of model](#choice-of-model) |
 | `GET /projects` | | `{ items: ProjectView[], suggestions: { owner, repo }[], issues: { id, owner, repo, number, title, url }[] }`: `issues` are those Claude started on. A Jira ticket among them has its key in `ticket` |
 | `PUT /projects/:owner/:repo` | | `ProjectView`. `not_found` when it is private or doesn't exist |
 | `DELETE /projects/:owner/:repo` | | `204` |
@@ -293,6 +294,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /prs/:id/squash` | `{ headSha }` | `{ headSha }`: combines the PR's commits into one, as the user. Replaces the branch's history |
 | `POST /runs/:id/confirm` | `{ stagedSha, oneCommit? }` | `RunView` |
 | `POST /runs/:id/discard` | | `RunView` (gives up on a run; the PR is untouched) |
+| `POST /runs/:id/keep` | | `RunView`: makes a try that was set aside the current one, and sets the other aside. `run_active` while Claude is still working on the other |
 | `PUT /me/anthropic-key` | `{ key }` | `204` |
 | `DELETE /me/anthropic-key` | | `204` |
 | `PUT /me/push-token` | `{ expoToken }` | `{ welcome: "sent" \| "failed" \| "not_needed" }`: sends notifications to this phone, starting with one that shows they arrive |

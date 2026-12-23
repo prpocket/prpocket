@@ -68,6 +68,10 @@ export function runStore(db: ReturnType<typeof admin>): RunStore {
       // An earlier change comes back when its follow-up is given up, so the newest run isn't always the current one.
       return one(must(await query().in("state", [...ACTIVE]).maybeSingle())) ?? one(must(await query().maybeSingle()));
     },
+    async asideFor(userId, prId) {
+      const found = must(await rows().select().eq("user_id", userId).eq("pr_id", prId).eq("state", "aside").order("created_at", { ascending: false }).limit(1));
+      return one(found?.[0] ?? null);
+    },
     async activeFor(userId, prIds) {
       if (!prIds.length) return [];
       const data = must(await rows().select().eq("user_id", userId).in("pr_id", prIds).eq("mode", "change").in("state", [...ACTIVE]));

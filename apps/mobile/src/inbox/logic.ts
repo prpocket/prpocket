@@ -26,6 +26,7 @@ export const RUN_LABEL: Record<RunView["state"], string> = {
   discarded: "Discarded",
   answered: "Claude answered",
   replaced: "Continued in a follow-up",
+  aside: "Set aside, next to another try",
 };
 
 export const runLabel = ({ state, mode }: Pick<RunView, "state" | "mode">): string =>

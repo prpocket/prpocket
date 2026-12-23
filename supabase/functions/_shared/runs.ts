@@ -13,7 +13,7 @@ import type { PrRow } from "./inbox.ts";
 import { type BranchGitHub, type IssueStore, nameOf, prepareBranch, storedWork } from "./issues.ts";
 import { combine, offerForPush, type OneCommitGitHub } from "./one-commit.ts";
 
-export type RunState = "queued" | "running" | "unknown" | "staged" | "confirmed" | "failed" | "discarded" | "answered" | "replaced";
+export type RunState = "queued" | "running" | "unknown" | "staged" | "confirmed" | "failed" | "discarded" | "answered" | "replaced" | "aside";
 export const ACTIVE: readonly RunState[] = ["queued", "running", "unknown", "staged"];
 
 export interface RunRow {
@@ -53,6 +53,8 @@ export interface RunStore {
   latestFor(userId: string, prId: string, mode: RunMode): Promise<RunRow | null>;
   /** Changes only: a question doesn't stand in the way of anything. */
   activeFor(userId: string, prIds: string[]): Promise<RunRow[]>;
+  /** The change that waits next to another try. There is at most one, and only next to an active change. */
+  asideFor(userId: string, prId: string): Promise<RunRow | null>;
 }
 
 export interface RunView {
@@ -67,6 +69,8 @@ export interface RunView {
   model?: RunModel;
   /** On a change that waits to be pushed: the last question about it, such as a second opinion. Only from GET /runs/:id. */
   question?: RunView;
+  /** The other try at the same task, when the user asked for one. Only from GET /runs/:id. */
+  other?: Pick<RunView, "id" | "state" | "model" | "createdAt">;
   /** What Claude says it did, on a finished change. */
   report?: RunReport;
   /** Claude's answer to a question, as Markdown. */
@@ -97,7 +101,7 @@ export const viewOf = (run: RunRow): RunView => ({
   prId: run.prId,
   state: run.state,
   instruction: run.instruction,
-  ...(run.stagedSha && (run.state === "staged" || run.state === "confirmed") ? { stagedSha: run.stagedSha } : {}),
+  ...(run.stagedSha && ["staged", "aside", "confirmed"].includes(run.state) ? { stagedSha: run.stagedSha } : {}),
   ...(run.reason ? { reason: run.reason } : {}),
   mode: run.mode,
   ...(run.model ? { model: run.model } : {}),
@@ -143,6 +147,7 @@ export interface RunRequest {
   mode?: unknown;
   follows?: unknown;
   model?: unknown;
+  another?: unknown;
 }
 
 function checkedRequest(body: RunRequest) {
@@ -156,7 +161,9 @@ function checkedRequest(body: RunRequest) {
   if (body.follows !== undefined && typeof body.follows !== "string") throw new ApiError("invalid_request", "follows must be a run id");
   if (body.model !== undefined && body.model !== "faster" && body.model !== "stronger") throw new ApiError("invalid_request", "model must be faster or stronger");
   const model: RunModel | undefined = body.model;
-  return { instruction, requestKey, mode, follows: body.follows, model };
+  const another = body.another === true;
+  if (another && (mode === "ask" || body.follows !== undefined)) throw new ApiError("invalid_request", "another try is a change that follows nothing");
+  return { instruction, requestKey, mode, follows: body.follows, model, another };
 }
 
 /** The first workflow versions that take these. GitHub refuses to start a copy with an input it doesn't know. */
@@ -199,7 +206,7 @@ export async function startRun(deps: RunDeps, userId: string, prId: string, body
   const home = reading ? await readingHome(github, row, await github.getLogin()) : pull.head;
   if (!home) throw new ApiError("setup_incomplete", `Claude reads in your own fork. Fork ${row.owner}/${row.repo} on GitHub first.`);
   const setup = await checkSetup(github, home);
-  const from = await continued(deps, github, userId, prId, request.follows, pull.head);
+  const from = await continued(deps, github, userId, prId, request, pull.head);
   checkVersion(setup, request, from, 'On the pull request, tap "A better Claude workflow is available"');
 
   // Claude can't open the original project's logs, so the errors go along with the task.
@@ -223,7 +230,7 @@ export async function startIssueRun(deps: RunDeps, issues: Pick<IssueStore, "get
   const home = await readingHome(github, issue, await github.getLogin());
   if (!home) throw new ApiError("setup_incomplete", `Claude works in your own fork. Fork ${issue.owner}/${issue.repo} on GitHub first.`);
   const setup = await checkSetup(github, home);
-  const from = await continued(deps, github, userId, issueId, request.follows, issue.branch);
+  const from = await continued(deps, github, userId, issueId, request, issue.branch);
   checkVersion(setup, request, from, 'On its page, tap "Update the Claude workflow"');
   const about: RunAbout = {
     kind: "issue", owner: issue.owner, repo: issue.repo, title: issue.title,
@@ -231,7 +238,7 @@ export async function startIssueRun(deps: RunDeps, issues: Pick<IssueStore, "get
   };
   return begin(deps, userId, issueId, about, request, from, `${home.owner}/${home.repo}`, async (adapter, task) => {
     // Only now is it certain that no other change is waiting on this branch.
-    const head = from.start && issue.branch ? { owner: issue.branch.owner, repo: issue.branch.repo, branch: issue.branch.branch } : await prepareBranch(github, issues, userId, issue, home, mode === "change");
+    const head = (from.start || from.rival) && issue.branch ? { owner: issue.branch.owner, repo: issue.branch.repo, branch: issue.branch.branch } : await prepareBranch(github, issues, userId, issue, home, mode === "change");
     const handle = await adapter.dispatch({ pr: { owner: issue.owner, repo: issue.repo, number: issue.number ?? 0 }, head, mode, start: from.start, instruction: task, model: request.model });
     return { ...handle, issue: nameOf(issue) };
   });
@@ -243,13 +250,29 @@ interface Continued {
   /** The change that was not pushed yet, if that is where it leads. */
   base: RunRow | null;
   start?: AgentTask["start"];
+  /** The finished change that is set aside for another try. */
+  rival?: RunRow;
 }
 
-async function continued(deps: RunDeps, github: RunGitHub, userId: string, prId: string, follows: string | undefined, head: HeadRef | null): Promise<Continued> {
+async function continued(deps: RunDeps, github: RunGitHub, userId: string, prId: string, { follows, another }: { follows?: string; another: boolean }, head: HeadRef | null): Promise<Continued> {
+  if (another) return { earlier: null, base: null, rival: await rivalOf(deps, github, userId, prId, head) };
   const earlier = follows === undefined ? null : await owned(deps, userId, follows);
   if (earlier && earlier.prId !== prId) throw noRun();
   const base = earlier && (await unpushed(deps, userId, earlier));
   return { earlier, base, start: base && head ? await startFrom(github, base, head) : undefined };
+}
+
+/** The change that waits, if a second try next to it can work. */
+async function rivalOf(deps: RunDeps, github: RunGitHub, userId: string, prId: string, head: HeadRef | null): Promise<RunRow> {
+  const run = await deps.store.latestFor(userId, prId, "change");
+  if (run?.state !== "staged" || !run.handle) throw new ApiError("invalid_request", "There is no finished change to compare another try with.");
+  if (await deps.store.asideFor(userId, prId)) throw new ApiError("run_active", "You already have two tries. Discard one before you ask for another.");
+  const { head: was, beforeSha } = run.handle;
+  const same = head !== null && was.owner === head.owner && was.repo === head.repo && was.branch === head.branch;
+  if (!same || (await github.getBranchSha(head)) !== beforeSha) {
+    throw new ApiError("branch_moved", "The branch changed since Claude's last change. Discard that change, then ask again.");
+  }
+  return run;
 }
 
 /** Records the run, then starts it. Either both happen, or the user is told why not. */
@@ -259,7 +282,7 @@ async function begin(
   prId: string,
   about: RunAbout,
   { instruction, requestKey, mode, model }: ReturnType<typeof checkedRequest>,
-  { earlier, base }: Continued,
+  { earlier, base, rival }: Continued,
   where: string,
   dispatch: (adapter: ClaudeWorkflowAdapter, task: string) => Promise<RunHandle>,
 ): Promise<RunView> {
@@ -271,11 +294,13 @@ async function begin(
     createdAt: new Date(deps.now()).toISOString(),
   };
   // A follow-up takes the place of the change it builds on, which comes back if this doesn't work out.
-  const replaced = mode === "change" && base ? base : null;
-  if (replaced && !(await deps.store.move(userId, replaced.id, "staged", "replaced"))) {
+  // The same goes for a change that waits next to another try.
+  const replaced = rival ?? (mode === "change" && base ? base : null);
+  const waits = rival ? "aside" : "replaced";
+  if (replaced && !(await deps.store.move(userId, replaced.id, "staged", waits))) {
     throw new ApiError("run_active", "That change was already pushed, discarded or followed up. Refresh, then try again.");
   }
-  const giveBack = async () => void (replaced && (await deps.store.move(userId, replaced.id, "replaced", "staged")));
+  const giveBack = async () => void (replaced && (await deps.store.move(userId, replaced.id, waits, "staged")));
   let outcome;
   try {
     outcome = await deps.store.create(userId, run);
@@ -386,16 +411,19 @@ async function save(deps: RunDeps, userId: string, run: RunRow, patch: RunPatch)
   return { ...run, ...patch };
 }
 
-/** The change this one was building on is the current one again. */
+/** The change this one was building on is the current one again, or else the other try. */
 async function bringBack(deps: RunDeps, userId: string, run: RunRow): Promise<void> {
+  if (run.mode !== "change") return;
   // Without a handle the start was cut short. Only a change that was replaced comes back, whatever this one followed.
-  if (run.mode === "change" && run.follows && (run.handle === null || buildsOn(run))) await deps.store.move(userId, run.follows, "replaced", "staged");
+  if (run.follows && (run.handle === null || buildsOn(run)) && (await deps.store.move(userId, run.follows, "replaced", "staged"))) return;
+  const other = await deps.store.asideFor(userId, run.prId);
+  if (other) await deps.store.move(userId, other.id, "aside", "staged");
 }
 
 /** Asks GitHub where an active run stands. Finished runs are not asked about again. */
 export async function getRun(deps: RunDeps, userId: string, id: string): Promise<RunView> {
   const run = await owned(deps, userId, id);
-  if (!ACTIVE.includes(run.state)) return viewOf(run);
+  if (!ACTIVE.includes(run.state)) return withRelated(deps, userId, run);
   const age = deps.now() - Date.parse(run.createdAt);
   const tooOld = age > QUEUE_LIMIT_MS;
   const never = { state: "failed" as const, reason: "GitHub never started the run." };
@@ -405,6 +433,7 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
   if (run.stagedSha && (await isPushed(github, run.handle, run.stagedSha))) {
     const confirmed = await save(deps, userId, run, { state: "confirmed" });
     await cleanUpAll(deps, userId, run, run.stagedSha);
+    await dropOther(deps, userId, run);
     return viewOf(confirmed);
   }
   let status;
@@ -413,12 +442,12 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
   } catch (error) {
     // Otherwise it would count as working for ever.
     if (!(error instanceof GitHubError) || error.status !== 404 || age < GONE_AFTER_MS) throw error;
-    if (run.state === "staged") return viewOf(run);
+    if (run.state === "staged") return withRelated(deps, userId, run);
     return viewOf(await save(deps, userId, run, { state: "failed", reason: "GitHub no longer has this run. The repository it ran in, or its workflow, is gone." }));
   }
   const steps: JobStep[] = "steps" in status && status.steps ? status.steps : [];
   // GitHub looks through the newest runs only. An older one is no longer found, but its change is still there.
-  if (status.state === "queued" && run.state === "staged") return viewOf(run);
+  if (status.state === "queued" && run.state === "staged") return withRelated(deps, userId, run);
   // One with an address was found. It waits for its turn, and will start.
   if (status.state === "queued" && !status.url && tooOld) return viewOf(await save(deps, userId, run, never));
   const saved = await save(deps, userId, run, {
@@ -429,8 +458,40 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
       note: "note" in status && status.note ? status.note : null,
     });
   const stages = stagesOf(steps).map((s) => (run.mode === "ask" && s.label === "Making the change" ? { ...s, label: "Reading the code" } : s));
-  const asked = saved.state === "staged" && run.mode === "change" ? await deps.store.latestFor(userId, run.prId, "ask") : null;
-  return { ...viewOf(saved), ...(asked?.follows === run.id && asked.state !== "discarded" ? { question: viewOf(asked) } : {}), ...(status.state === "staged" || status.state === "answered" ? {} : { stages }) };
+  return { ...(await withRelated(deps, userId, saved)), ...(status.state === "staged" || status.state === "answered" ? {} : { stages }) };
+}
+
+/** With the last question about it and the other try, while it waits for the user. */
+async function withRelated(deps: RunDeps, userId: string, run: RunRow): Promise<RunView> {
+  const [asked, other] = await Promise.all([run.state === "staged" && run.mode === "change" ? deps.store.latestFor(userId, run.prId, "ask") : null, otherOf(deps, userId, run)]);
+  return { ...viewOf(run), ...other, ...(asked?.follows === run.id && asked.state !== "discarded" ? { question: viewOf(asked) } : {}) };
+}
+
+/** The other of two tries. */
+async function otherOf(deps: RunDeps, userId: string, run: RunRow): Promise<Pick<RunView, "other">> {
+  if (run.mode !== "change" || !(run.state === "aside" || ACTIVE.includes(run.state))) return {};
+  const found = run.state === "aside" ? await deps.store.latestFor(userId, run.prId, "change") : await deps.store.asideFor(userId, run.prId);
+  if (!found || (run.state === "aside" && !ACTIVE.includes(found.state))) return {};
+  const { id, state, model, createdAt } = viewOf(found);
+  return { other: { id, state, ...(model ? { model } : {}), createdAt } };
+}
+
+/** Makes the try that was set aside the current one. The other waits in its place, so the user can change their mind until one is pushed. */
+export async function keepRun(deps: RunDeps, userId: string, id: string): Promise<RunView> {
+  const run = await owned(deps, userId, id);
+  if (run.state !== "staged") {
+    if (run.state !== "aside") throw new ApiError("invalid_request", "This change is no longer waiting.");
+    const current = await deps.store.latestFor(userId, run.prId, "change");
+    const waiting = current && ACTIVE.includes(current.state) ? current : null;
+    const changed = () => new ApiError("run_active", "The other try just changed. Refresh, then try again.");
+    if (waiting && waiting.state !== "staged") throw new ApiError("run_active", "Claude is still working on the other try. Wait for it, or discard it.");
+    if (waiting && !(await deps.store.move(userId, waiting.id, "staged", "aside"))) throw changed();
+    if (!(await deps.store.move(userId, id, "aside", "staged"))) {
+      if (waiting) await deps.store.move(userId, waiting.id, "aside", "staged");
+      throw changed();
+    }
+  }
+  return withRelated(deps, userId, await owned(deps, userId, id));
 }
 
 /**
@@ -467,6 +528,12 @@ async function cleanUpAll(deps: RunDeps, userId: string, run: RunRow, stagedSha:
   }
 }
 
+/** One of two tries was pushed, so the other can't be any more. */
+async function dropOther(deps: RunDeps, userId: string, { prId }: RunRow): Promise<void> {
+  const other = await deps.store.asideFor(userId, prId);
+  if (other && (await deps.store.move(userId, other.id, "aside", "discarded")) && other.stagedSha) await cleanUpAll(deps, userId, other, other.stagedSha);
+}
+
 /** Claude's own error for a bad token doesn't say what to do about it. */
 const explain = (reason: string): string =>
   /invalid bearer token|failed to authenticate|invalid x-api-key/i.test(reason)
@@ -475,7 +542,7 @@ const explain = (reason: string): string =>
 
 export async function getDiff(deps: RunDeps, userId: string, id: string) {
   const run = await owned(deps, userId, id);
-  if (run.state !== "staged" || !run.handle?.stagingBranch) throw new ApiError("invalid_request", "There is no staged change.");
+  if ((run.state !== "staged" && run.state !== "aside") || !run.handle?.stagingBranch) throw new ApiError("invalid_request", "There is no staged change.");
   const github = await deps.github();
   const { head, stagingBranch, beforeSha } = run.handle;
   const stagedSha = await github.getBranchSha({ ...head, branch: stagingBranch });
@@ -544,6 +611,7 @@ export async function confirmRun(deps: RunDeps, userId: string, id: string, body
   const pushed = async () => {
     const confirmed = await save(deps, userId, run, { state: "confirmed", stagedSha: reviewed });
     await cleanUpAll(deps, userId, run, reviewed);
+    await dropOther(deps, userId, run);
     return viewOf(confirmed);
   };
   try {
@@ -605,6 +673,11 @@ export async function discardRun(deps: RunDeps, userId: string, id: string): Pro
     }
     if (tries === 5) throw new ApiError("run_active", "This run is changing right now. Try again in a moment.");
     run = await owned(deps, userId, id);
+  }
+  // The current change stays as it is.
+  if (run.state === "aside" && (await deps.store.move(userId, id, "aside", "discarded"))) {
+    if (run.stagedSha) await cleanUpAll(deps, userId, run, run.stagedSha);
+    return viewOf({ ...run, state: "discarded" });
   }
   return viewOf(run);
 }

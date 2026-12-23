@@ -8,7 +8,7 @@ export const TESTS_LABEL = { passed: "Tests passed", failed: "Tests failed", not
 
 export const isWorking = (state: RunView["state"]): boolean => state === "queued" || state === "running" || state === "unknown";
 /** Whether nothing can happen to it any more. The server has the last word on `replaced`. */
-export const isOver = (state: RunView["state"]): boolean => !isWorking(state) && state !== "staged";
+export const isOver = (state: RunView["state"]): boolean => !isWorking(state) && state !== "staged" && state !== "aside";
 
 /** Asking about more runs at once would use up what GitHub allows the user in an hour. */
 const AT_ONCE = 3;
@@ -83,6 +83,7 @@ const reportLines = ({ summary, items, tests, unsure }: RunReport): string[] => 
 
 const STATUS: Partial<Record<RunView["state"], string>> = {
   staged: "This change was not pushed yet.",
+  aside: "This change was not pushed yet.",
   discarded: "This change was discarded.",
   replaced: "A later change took its place.",
 };

@@ -88,7 +88,7 @@ export async function listRuns(deps: { store: HistoryStore; now: () => number },
 
 /** Whether something can still happen to it. A replaced change comes back when the one built on it is given up. */
 async function isOpen(store: HistoryStore, userId: string, run: RunRow, depth = 0): Promise<boolean> {
-  if (run.state !== "replaced") return ACTIVE.includes(run.state);
+  if (run.state !== "replaced") return run.state === "aside" || ACTIVE.includes(run.state);
   if (depth > 20) return true;
   for (const later of await store.followers(userId, run.id)) {
     if (await isOpen(store, userId, later, depth + 1)) return true;
@@ -103,7 +103,7 @@ export async function deleteRun(store: HistoryStore, userId: string, id: string)
   if (await isOpen(store, userId, run)) {
     throw new ApiError("run_active", run.state === "replaced"
       ? "A later change builds on this one. Push or discard that one first."
-      : run.state === "staged" ? "This change is still waiting for you. Push or discard it first." : "Claude is still working on this. Discard it first.");
+      : run.state === "staged" || run.state === "aside" ? "This change is still waiting for you. Push or discard it first." : "Claude is still working on this. Discard it first.");
   }
   if (!(await store.remove(userId, id, run.state))) throw new ApiError("run_active", "This run just changed. Open it again.");
 }

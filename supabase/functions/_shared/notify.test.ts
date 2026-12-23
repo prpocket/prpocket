@@ -58,6 +58,7 @@ function world(count = 1) {
     now: () => state.now,
     store: {
       get: async () => { if (state.down) throw new Error("no answer"); return run(); },
+      asideFor: async () => null,
       update: async (_u: string, _id: string, patch: Partial<RunRow>) => void (state.run = patch.state ?? state.run),
     },
   } as unknown as RunDeps;

@@ -52,6 +52,7 @@ function world() {
     },
     latestFor: async (_u, prId, mode) => rows.filter((r) => r.prId === prId && r.mode === mode).at(-1) ?? null,
     activeFor: async () => [],
+    asideFor: async (_u, prId) => rows.findLast((r) => r.prId === prId && r.state === "aside") ?? null,
   };
   const github = {
     getLogin: async () => "me",
@@ -190,6 +191,18 @@ test("a question or a refused start never moves a branch that a finished change 
   await assert.rejects(start(), code("run_active"));
   assert.equal(state.branches[`me:${NAME}`], "d1");
   assert.equal((await confirmRun(deps, "u", run.id, { stagedSha: "c1" })).state, "confirmed");
+});
+
+test("another try starts from the same code, even when the project moved on, so either can be pushed", async () => {
+  const { state, deps, start, finish } = world();
+  const first = await start();
+  await finish(first.id);
+  state.branches["up:dev"] = "d2";
+  const second = await start({ another: true });
+  assert.equal(state.branches[`me:${NAME}`], "d1");
+  assert.equal((await finish(second.id, "c2")).other?.id, first.id);
+  assert.equal((await confirmRun(deps, "u", second.id, { stagedSha: "c2" })).state, "confirmed");
+  assert.equal(state.branches[`me:prpocket/fix-${first.id}`], undefined);
 });
 
 test("a follow-up continues from the finished change", async () => {

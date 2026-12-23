@@ -8,6 +8,7 @@ import { DiffFile } from "../../inbox/Diff";
 import { againOf } from "../../inbox/history";
 import { historyWarning, isActive, mergeNote, plainText, runLabel } from "../../inbox/logic";
 import { type ModelPick, modelLabel, strongerTry } from "../../inbox/models";
+import { OtherTry } from "../../inbox/OtherTry";
 import { ReplySheet } from "../../inbox/ReplySheet";
 import { ReportCard } from "../../inbox/ReportCard";
 import { Dock } from "../../inbox/DockBar";
@@ -28,6 +29,11 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "Something wen
 /** One Claude run: what was asked, what changed, and the decision to push it. */
 export default function RunScreen() {
   const { id, branch } = useLocalSearchParams<{ id: string; branch?: string }>();
+  // Starts over for another run: choosing one of two tries can land on the page that showed the other.
+  return <Run key={id} id={id} branch={branch} />;
+}
+
+function Run({ id, branch }: { id: string; branch?: string }) {
   const theme = useTheme();
   const [run, setRun] = useState<RunView | null>(null);
   const [diff, setDiff] = useState<RunDiff | null>(null);
@@ -36,7 +42,7 @@ export default function RunScreen() {
   const [combine, setCombine] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [reply, setReply] = useState<{ to?: RunView; mode: RunMode; words: string; again?: boolean; model?: ModelPick } | null>(null);
+  const [reply, setReply] = useState<{ to?: RunView; mode: RunMode; words: string; again?: boolean; another?: boolean; model?: ModelPick } | null>(null);
   useRun(run, setRun);
 
   const load = useCallback(
@@ -55,6 +61,7 @@ export default function RunScreen() {
   }, [load]);
 
   const staged = run?.state === "staged";
+  const aside = run?.state === "aside";
   const loadDiff = useCallback(
     () =>
       prSource.getDiff(id).then(
@@ -69,8 +76,8 @@ export default function RunScreen() {
     [id],
   );
   useEffect(() => {
-    if (staged) void loadDiff();
-  }, [staged, loadDiff]);
+    if (staged || aside) void loadDiff();
+  }, [staged, aside, loadDiff]);
 
   const working = run !== null && isActive(run.state) && !staged;
   const elapsed = useElapsed(run?.createdAt, working);
@@ -109,10 +116,21 @@ export default function RunScreen() {
     );
   };
   const discard = () =>
-    Alert.alert("Discard this run?", `${staged ? "Claude's change is deleted. " : ""}${run?.replaces ? "Its earlier change comes back. " : ""}${run?.issue ? "Nothing is pushed." : "Your pull request stays as it is."}`, [
+    Alert.alert("Discard this run?", `${staged || aside ? "Claude's change is deleted. " : ""}${aside ? "The other try stays. " : run?.replaces ? "Its earlier change comes back. " : run?.other ? "The other try comes back. " : ""}${run?.issue ? "Nothing is pushed." : "Your pull request stays as it is."}`, [
       { text: "Keep", style: "cancel" },
       { text: "Discard", style: "destructive", onPress: () => void act(() => prSource.discardRun(id), () => router.back()) },
     ]);
+
+  /** A follow-up only says what to change, so another try starts from what was asked first. */
+  const anotherTry = async (from: RunView) => {
+    let first = from;
+    try {
+      for (let i = 0; first.replaces && i < 10; i++) first = await prSource.getRun(first.replaces);
+    } catch {
+      // The words can still be changed before they are sent.
+    }
+    setReply({ mode: "change", words: againOf(first).words, another: true });
+  };
 
   const total = (key: "additions" | "deletions") => diff?.files.reduce((sum, f) => sum + f[key], 0) ?? 0;
   const ask = run?.mode === "ask";
@@ -145,9 +163,9 @@ export default function RunScreen() {
                 <ActivityIndicator color={theme.accent} />
               ) : (
                 <Icon
-                  name={run.state === "failed" ? "alert" : run.state === "discarded" ? "trash" : run.state === "replaced" ? "history" : "check-circle-fill"}
+                  name={run.state === "failed" ? "alert" : run.state === "discarded" ? "trash" : run.state === "replaced" ? "history" : aside ? "git-compare" : "check-circle-fill"}
                   size={20}
-                  color={run.state === "failed" ? theme.warning : run.state === "discarded" || run.state === "replaced" ? theme.muted : theme.success}
+                  color={run.state === "failed" ? theme.warning : run.state === "discarded" || run.state === "replaced" || aside ? theme.muted : theme.success}
                 />
               )}
               <Text accessibilityLiveRegion="polite" style={[text.strong, styles.grow, { color: theme.text }]}>
@@ -181,7 +199,9 @@ export default function RunScreen() {
           </Card>
         )}
         {run?.report && <ReportCard report={run.report} />}
+        {run && <OtherTry run={run} onOpen={openRun} />}
         {canReply && !ask && <Button kind="quiet" icon="comment-discussion" label="Reply to Claude" onPress={() => setReply({ mode: "change", words: "" })} />}
+        {staged && !run.other && !diff?.merge && <TextButton icon="git-compare" label="Ask for another try and compare" onPress={() => void anotherTry(run)} />}
         {stronger && <TextButton icon="zap" label="Try again with a stronger model" onPress={() => setReply({ ...stronger, model: "stronger" })} />}
 
         {run && (
@@ -192,8 +212,8 @@ export default function RunScreen() {
           />
         )}
 
-        {staged && !diff && !error && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading changes" />}
-        {staged && diff && (
+        {(staged || aside) && !diff && !error && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading changes" />}
+        {(staged || aside) && diff && (
           <>
             <View style={[styles.row, styles.summary]}>
               <Text style={[text.strong, styles.grow, { color: theme.text }]}>
@@ -226,7 +246,7 @@ export default function RunScreen() {
             {diff.files.map((file) => (
               <DiffFile key={file.path} file={file} wrap={wrap} />
             ))}
-            {run.prId && (
+            {staged && run.prId && (
               <SecondOpinion
                 key={run.id}
                 run={run}
@@ -240,7 +260,7 @@ export default function RunScreen() {
                 <CommitMessage value={diff.message} />
               </Card>
             )}
-            {diff.oneCommit && (
+            {staged && diff.oneCommit && (
               <Card>
                 <View style={[styles.row, styles.tall]}>
                   <Text style={[text.strong, styles.grow, { color: theme.text }]}>Keep it to one commit</Text>
@@ -260,6 +280,12 @@ export default function RunScreen() {
         <Dock row>
           <Button kind="quiet" icon="trash" label="Discard" fill disabled={busy} onPress={discard} />
           {staged && <Button icon="git-commit" label={run.issue ? "Push" : "Push to PR"} fill busy={busy} disabled={!diff || mustRead} onPress={() => push(diff!)} />}
+        </Dock>
+      )}
+      {aside && (
+        <Dock row>
+          <Button kind="quiet" icon="trash" label="Discard" fill disabled={busy} onPress={discard} />
+          <Button icon="check" label="Use this one" fill busy={busy} onPress={() => void act(() => prSource.keepRun(id))} />
         </Dock>
       )}
       {ask && canReply && (

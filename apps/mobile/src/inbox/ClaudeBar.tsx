@@ -1,4 +1,3 @@
-import { router } from "expo-router";
 
 import { go } from "../go";
 import { DockBar } from "./DockBar";

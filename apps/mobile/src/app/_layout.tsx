@@ -56,6 +56,7 @@ function Screens() {
         <Stack.Screen name="project/[owner]/[repo]" options={{ title: "" }} />
         <Stack.Screen name="issue/[id]" options={{ title: "Issue" }} />
         <Stack.Screen name="run/[id]" options={{ title: "Claude run" }} />
+        <Stack.Screen name="compare/[id]" options={{ title: "Compare" }} />
         <Stack.Screen name="setup/[id]" options={{ title: "Set up Claude" }} />
         <Stack.Screen name="welcome" options={{ title: "Welcome", headerShown: false }} />
       </Stack.Protected>

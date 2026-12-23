@@ -17,8 +17,8 @@ import type { RunMode, RunView } from "./types";
 interface Props {
   run: RunView;
   prId: string;
-  /** `again` asks for the same thing once more, instead of answering what came of it. */
-  start: { mode: RunMode; words: string; again?: boolean; model?: ModelPick };
+  /** `again` asks for the same thing once more, instead of answering what came of it. `another` does so next to a change that waits. */
+  start: { mode: RunMode; words: string; again?: boolean; another?: boolean; model?: ModelPick };
   onClose: () => void;
   onStarted: (run: RunView) => void;
 }
@@ -34,8 +34,9 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
   // Kept for the same request, so a retry after a lost answer can't start Claude twice.
   const request = useRef({ text: "", key: "" });
 
-  const { again } = start;
-  const freshChecks = again === true && !run.issue && againOf(run).includeFailures;
+  const { another = false } = start;
+  const again = another || start.again === true;
+  const freshChecks = again && !run.issue && againOf(run).includeFailures;
 
   const send = async () => {
     const instruction = words.trim();
@@ -48,7 +49,7 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
         await prSource.startRun(prId, instruction, request.current.key, {
           mode,
           ...withModel(model),
-          ...(again ? { follows: run.follows, includeFailures: freshChecks } : { follows: run.id }),
+          ...(another ? { another, includeFailures: freshChecks } : again ? { follows: run.follows, includeFailures: freshChecks } : { follows: run.id }),
           ...(run.issue ? { onIssue: true } : {}),
         }),
       );
@@ -61,7 +62,7 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
   const over = words.trim().length - MAX_INSTRUCTION;
   return (
     // Stays open while sending, so the answer is never missed.
-    <Sheet title={again ? "Run again" : "Reply to Claude"} onClose={() => !busy && onClose()}>
+    <Sheet title={another ? "Another try" : again ? "Run again" : "Reply to Claude"} onClose={() => !busy && onClose()}>
       {(error || over > 0) && (
         <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
           {error ?? `Too long by ${over} characters.`}
@@ -80,11 +81,14 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
         style={[styles.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.accent }]}
       />
       <ModelChoice model={model} onModel={setModel} disabled={busy} />
-      <Text style={[text.small, { color: theme.muted }]}>{again ? hintAgain(run, mode, freshChecks) : hint(run, mode)}</Text>
+      <Text style={[text.small, { color: theme.muted }]}>{another ? ANOTHER : again ? hintAgain(run, mode, freshChecks) : hint(run, mode)}</Text>
       <Button icon="arrow-up" label="Send" busy={busy} disabled={busy || words.trim() === "" || over > 0} onPress={() => void send()} />
     </Sheet>
   );
 }
+
+const ANOTHER =
+  "Claude starts over and doesn't see its first change, so it may find another way. The first one is kept. Then you compare the two and push the better one. This uses your Claude limits once more.";
 
 function hintAgain(run: RunView, mode: RunMode, freshChecks: boolean): string {
   const start = `These are the words from last time. Change them if you like.${freshChecks ? " Claude also gets what the failing checks say now." : ""}`;

@@ -35,11 +35,13 @@ export interface RunView {
   id: string;
   /** Missing from an older backend, like `mode`. */
   prId?: string;
-  state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded" | "answered" | "replaced";
+  state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded" | "answered" | "replaced" | "aside";
   mode?: RunMode;
   model?: RunModel;
   /** The last question about a change that waits to be pushed. Only GET /runs/:id sends it. */
   question?: RunView;
+  /** The other of two tries at the same task. Only GET /runs/:id sends it. */
+  other?: Pick<RunView, "id" | "state" | "model" | "createdAt">;
   report?: RunReport;
   /** Claude's answer to a question, as Markdown. */
   answer?: string;
@@ -398,6 +400,8 @@ export interface StartOptions {
   model?: RunModel;
   /** Id of the run this one replies to. */
   follows?: string;
+  /** Starts over next to the finished change, which is set aside so the user can compare them. */
+  another?: boolean;
   /** The id is an issue's, not a pull request's. */
   onIssue?: boolean;
 }
@@ -420,6 +424,8 @@ export interface PrSource extends TicketSource {
   /** Combines the PR's commits into one, replacing the branch's history. Refused when it moved past `headSha`. */
   squash(prId: string, headSha: string): Promise<{ headSha: string }>;
   discardRun(id: string): Promise<RunView>;
+  /** Makes a try that was set aside the current one. The other takes its place. */
+  keepRun(id: string): Promise<RunView>;
   /** Everything Claude did for the user, newest first. */
   listRuns(options: { before?: string; filter?: HistoryFilter }): Promise<RunHistory>;
   /** Forgets a finished run. Nothing changes on GitHub. */
