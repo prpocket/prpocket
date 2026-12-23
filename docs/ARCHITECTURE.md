@@ -44,6 +44,10 @@ An issue has no pull request yet, so PRPocket makes a branch in the user's fork 
 
 While nothing was pushed to the branch, the next change starts from the project's newest code. A branch that was already in the fork is never reused, and one that holds pushed work is never deleted.
 
+### Tickets in Jira
+
+For projects that use a public Jira, a ticket takes the place of an issue. `_shared/jira.ts` is the only file that talks to Jira: it reads without signing in, builds every address itself, and turns Jira's markup into Markdown. `_shared/tickets.ts` finds a project's Jira and gives a ticket the shape of an issue, so runs, setup and the issue page work for both. A ticket is a row of `issues` with `ticket` instead of `number`. `storedIssue` refuses those, so nothing meant for GitHub's issues ever runs on a ticket; use `storedWork` where either will do.
+
 ## A Claude run
 
 ```mermaid

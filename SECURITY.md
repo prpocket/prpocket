@@ -28,7 +28,9 @@ These values are public on purpose, so finding them is not a problem: the Supaba
 
 **Sign-in.** It uses PKCE and one-time codes, so another app that catches the redirect can't use it.
 
-**Text written by strangers.** Comments, issues, titles, diffs and check output are treated as data. The app shows you the instruction before it is sent, and an issue's text is marked in it as other people's words. When you attach failing checks, the backend adds their error output, and the run page then shows the full text.
+**Text written by strangers.** Comments, issues, Jira tickets, titles, diffs and check output are treated as data. The app shows you the instruction before it is sent, and an issue's text is marked in it as other people's words. When you attach failing checks, the backend adds their error output, and the run page then shows the full text.
+
+**Reading Jira.** Links in pull requests are written by strangers, so the backend asks only addresses of the form `name.atlassian.net` or `name.jira.com`, and `issues.apache.org`. It builds each address from checked parts, follows no redirects, sends no credentials, and limits the time and size of an answer.
 
 **The workflow in your fork.** It runs only when started by hand or from the app, refuses the default branch, has a read-only workflow token, and allows Claude a short list of commands. Claude pushes with the access you gave the Claude GitHub App; the command list only lets it push the staging branch.
 
