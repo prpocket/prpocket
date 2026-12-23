@@ -1,5 +1,6 @@
 // Copied from docs/API.md section 3.
 import type { AgentId } from "../agents.ts";
+import type { AssignedSource } from "./assigned.ts";
 import type { EditSource, Reaction } from "./edit.ts";
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
 import type { Profile } from "../profile/profile.ts";
@@ -469,7 +470,7 @@ export interface StartOptions {
   references?: string[];
 }
 
-export interface PrSource extends TicketSource, EditSource {
+export interface PrSource extends TicketSource, EditSource, AssignedSource {
   list(cursor?: string, role?: Role): Promise<PrPage>;
   get(id: string): Promise<PrDetail>;
   /** Asks the backend to fetch from GitHub again. */

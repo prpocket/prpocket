@@ -1,6 +1,7 @@
 // The demo: made-up pull requests that answer like real ones. Nothing leaves the phone, and
 // every start begins from the same state. Names are GitHub's own mascots.
 import { type AgentId, AGENTS } from "../agents.ts";
+import type { AssignedItem, JiraPerson } from "./assigned.ts";
 import { ApiError } from "./http.ts";
 import { EXPLAIN, isActive } from "./logic.ts";
 import { withReaction } from "./edit.ts";
@@ -148,7 +149,9 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     issue("demo-i220", 220, "Export button does nothing on small screens", "### What happens\nOn a phone the **Export** button can be tapped but nothing is saved.\n\n### Steps\n1. Open a note\n2. Tap Export", {
       labels: [BUG, EASY], totalComments: 1, comments: [{ author: "hubot", isBot: false, body: "The button is probably covered by the bottom bar.", at: at(4), url: HOME }],
     }),
-    issue("demo-i211", 211, "Say how many notes are selected", "When several notes are selected, the bar should say how many.", { labels: [EASY] }),
+    issue("demo-i211", 211, "Say how many notes are selected", "When several notes are selected, the bar should say how many.", { labels: [EASY], assignees: [ME], createdAt: at(80) }),
+    issue("demo-i455", 455, "The date picker is hard to read in dark mode", "Its days are grey on black.", { repo: "ui-kit", home: { owner: ME, repo: "ui-kit" }, labels: [BUG], assignees: [ME], createdAt: at(24 * 9), pulls: [{ number: 469, url: HOME, author: ME }] }),
+    issue("demo-i9", 9, "The install page skips Windows", "Say how to install it on Windows too.", { repo: "docs-site", home: { owner: ME, repo: "docs-site" }, labels: [DOCS], assignees: [ME], createdAt: at(24 * 21), pulls: [{ number: 14, url: HOME, author: "hubot" }] }),
     issue("demo-i209", 209, "Support dark mode in the editor", "The editor stays white in dark mode.", { labels: [IDEA], assignees: ["hubot"] }),
   ];
   // The first has everything. The second has nothing pinned, private work in the squares and a part that could not be read.
@@ -178,6 +181,11 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     { key: "NOTE-12", url: HOME, title: "Totals are rounded twice in the yearly report", state: "todo", createdAt: at(20) },
     { key: "NOTE-9", url: HOME, title: "Let people sign in with a passkey", state: "doing", assignee: "Mona Lisa", createdAt: at(50) },
   ];
+  const inJira: JiraPerson[] = [{ id: "ada", name: "Ada" }, { id: "hubot", name: "Hubot" }, { id: "mona", name: "Mona Lisa" }, { id: "octo", name: "Octavia" }];
+  /** The user's name in Jira. Undefined until they say it. */
+  let jiraName: string | null | undefined;
+  /** Whoever says they are Hubot sees Jira fail once. */
+  let jiraFails = false;
   const requested = new Map<string, Person[]>();
   const choices: Record<string, boolean> = {};
 
@@ -569,11 +577,38 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       }
       return visit(id);
     },
+    async listAssigned() {
+      const failing = jiraFails && jira !== null;
+      jiraFails = false;
+      const items = issues.filter((i) => i.open && !i.ticket && i.assignees.includes(ME)).map(({ id, owner, repo, number, title, url, createdAt, labels, pulls: covering }): AssignedItem => {
+        const pull = covering[0] && { ...covering[0], mine: covering[0].author === ME, id: pulls.find((p) => p.repo === repo && p.number === covering[0].number)?.id };
+        return { owner, repo, number, title, url, createdAt, updatedAt: createdAt, labels, ...(started.includes(id) ? { startedId: id } : {}), ...(pull ? { pull } : {}) };
+      });
+      const mine = tickets.filter((t) => jira && !failing && jiraName && t.assignee === jiraName).map(({ key, title, url, state, createdAt }): AssignedItem => ({
+        owner: ME, repo: "notes-app", number: Number(key.split("-")[1]), ticket: key, title, url, state, createdAt, updatedAt: createdAt, labels: [], ...(started.includes(`demo-${key}`) ? { startedId: `demo-${key}` } : {}),
+      }));
+      return {
+        items: [...items, ...mine].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)), more: false,
+        jiras: jira ? [{ host: jira.host, project: { owner: ME, repo: "notes-app" }, ...(jiraName === undefined ? {} : { name: jiraName }) }] : [],
+        problems: failing ? [{ source: "jira.example.org", message: "Jira didn't answer. Try again in a moment." }] : [],
+      };
+    },
+    listJiraPeople: async () => ({ host: "jira.example.org", ...(jiraName === undefined ? {} : { name: jiraName }), people: inJira }),
+    async setJiraPerson(_project, person) {
+      const found = inJira.find((p) => p.id === person || p.name.toLowerCase() === person?.toLowerCase());
+      if (person !== null && !found) throw new ApiError("invalid_request", 400, `Nobody called ${person} has a ticket on jira.example.org yet. Write the name as it is shown there, or come back when a ticket is assigned to you.`);
+      jiraName = found?.name ?? null;
+      jiraFails = found?.id === "hubot";
+      return { host: "jira.example.org", name: jiraName };
+    },
     async connectJira() {
       jira = { host: "jira.example.org", project: "NOTE", url: HOME };
       return { jira };
     },
-    disconnectJira: async () => void (jira = null),
+    async disconnectJira() {
+      jira = null;
+      jiraName = undefined;
+    },
     me: async () => ({ login: ME, installations: [ME] }),
     async getProfile(login = ME) {
       const found = profiles().find((p) => p.login === login.toLowerCase());

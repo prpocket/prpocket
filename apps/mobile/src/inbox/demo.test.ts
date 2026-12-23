@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { nameless, pageOf, progressOf } from "./assigned.ts";
 import { createDemo, DEMO_RUN_MS } from "./demo.ts";
 import { dayName, offsetOf, readProfile } from "../profile/profile.ts";
 import { parsePatch } from "./logic.ts";
@@ -33,6 +34,28 @@ test("everything the lists show can be opened, and nothing links to a made-up ad
   for (const run of [...(history.waiting ?? []), ...history.items]) seen.push(await demo.getRun(run.id));
   assert.ok(seen.length > 25);
   assert.deepEqual(new Set(JSON.stringify(seen).match(/https:\/\/[\w./-]+/g)), new Set(["https://github.com/prpocket/prpocket"]));
+});
+
+test("assigned work is marked, and tickets join it once the user said who they are in Jira", async () => {
+  const { demo } = world();
+  const read = async () => (await demo.listAssigned())!;
+  const first = await read();
+  assert.deepEqual(first.items.map((i) => progressOf(i).map((p) => p.own)), [[], [true], [false]]);
+  assert.equal(pageOf(first.items[1])?.id, "demo-d");
+  assert.deepEqual([nameless(first).length, first.problems], [1, []]);
+  await assert.rejects(demo.setJiraPerson(notes, "Nobody"), { code: "invalid_request" });
+
+  await demo.setJiraPerson(notes, (await demo.listJiraPeople(notes)).people.find((p) => p.name === "Mona Lisa")!.id);
+  const second = await read();
+  assert.deepEqual([nameless(second), second.items.length, second.items[0].ticket], [[], 4, "NOTE-9"]);
+  await demo.openTicket(notes, "NOTE-9");
+  assert.equal((await read()).items[0].startedId, "demo-NOTE-9");
+
+  await demo.setJiraPerson(notes, "hubot");
+  const failed = await read();
+  assert.deepEqual([failed.problems.length, failed.items.length, (await read()).problems.length], [1, 3, 0]);
+  await demo.setJiraPerson(notes, null);
+  assert.equal(nameless(await read()).length, 0);
 });
 
 test("everyone in the demo has a profile that the app can read", async () => {

@@ -5,6 +5,7 @@ import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "re
 import { go } from "../../../go";
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
+import { AssignedCard } from "../../../inbox/AssignedCard";
 import { countOf, parseItem, parseProject } from "../../../inbox/board";
 import { ApiError } from "../../../inbox/http";
 import { boardKey, isFresh, pendingId } from "../../../inbox/known";
@@ -13,6 +14,7 @@ import { keep, knownNow } from "../../../inbox/remember";
 import { Skeleton } from "../../../inbox/Skeleton";
 import { prSource } from "../../../inbox/source";
 import type { ProjectRef } from "../../../inbox/types";
+import { useAssigned } from "../../../inbox/useAssigned";
 import { useSharedInbox } from "../../../inbox/useInbox";
 import { useMode } from "../../../mode";
 import { byWaiting } from "../../../modes";
@@ -29,6 +31,7 @@ const nameOf = (p: ProjectRef) => `${p.owner}/${p.repo}`;
 export default function ProjectsScreen() {
   const theme = useTheme();
   const contributing = useMode() === "contributing";
+  const assigned = useAssigned(contributing);
   const reviews = useSharedInbox().lists.reviewer.items;
   const { signOut } = useAuth();
   const [known] = useState(knownNow);
@@ -77,7 +80,7 @@ export default function ProjectsScreen() {
 
   const pull = async () => {
     setRefreshing(true);
-    await load();
+    await Promise.all([load(), contributing && assigned.load()]);
     setRefreshing(false);
   };
 
@@ -137,6 +140,7 @@ export default function ProjectsScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void pull()} tintColor={theme.accent} />}
       >
         <LoadNote problem={error} loading={loading && !refreshing} at={found?.at} now={now} onRetry={() => void load()} />
+        {contributing && <AssignedCard assigned={assigned} />}
         {!found && !error && <Skeleton label="Loading your projects" />}
 
         {found?.items.length === 0 && (

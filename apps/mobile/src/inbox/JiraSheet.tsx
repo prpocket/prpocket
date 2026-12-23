@@ -4,6 +4,7 @@ import { StyleSheet, Text, TextInput } from "react-native";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { text, TextButton } from "../ui";
+import { AssignedName } from "./AssignedName";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
 import type { ProjectRef } from "./types";
@@ -14,6 +15,7 @@ export function JiraSheet({ project, connected, onClose, onChanged }: { project:
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [naming, setNaming] = useState(false);
 
   const act = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -28,6 +30,7 @@ export function JiraSheet({ project, connected, onClose, onChanged }: { project:
   };
   const connect = () => void act(() => prSource.connectJira(project, url.trim()));
 
+  if (naming) return <AssignedName project={project} onClose={onClose} onChanged={onChanged} />;
   return (
     <Sheet title="Tickets in Jira" onClose={() => !busy && onClose()}>
       <Text style={[text.body, { color: theme.text }]}>
@@ -55,6 +58,7 @@ export function JiraSheet({ project, connected, onClose, onChanged }: { project:
       />
       <Button label="Show these tickets" busy={busy} disabled={!url.trim()} onPress={connect} />
       <Text style={[text.small, { color: theme.muted }]}>PRPocket reads Jira without signing in and never writes there.</Text>
+      {connected && <TextButton icon="person" label="Say which name there is yours" disabled={busy} onPress={() => setNaming(true)} />}
       {connected && <TextButton icon="x-circle" color={theme.danger} label="This project has no Jira" disabled={busy} onPress={() => void act(() => prSource.disconnectJira(project))} />}
     </Sheet>
   );

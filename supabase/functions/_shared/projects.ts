@@ -132,7 +132,7 @@ export async function visitPull(store: Pick<ProjectStore, "visit">, github: Pick
   return store.visit(user.id, role, { owner: nowOwner, repo: nowRepo, number, title: pull.title, url: pull.url, updatedAt: pull.updatedAt, ...(pull.author ? { author: pull.author } : {}) });
 }
 
-export type ProjectRoute = { name: "list" | "assigned" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "issues"; after: string | null; filter: string | null } & ProjectRef) | ({ name: "add" | "remove" } & ProjectRef) | ({ name: "open" | "openIssue" | "labels" | "changeLabels"; number: number } & ProjectRef)
+export type ProjectRoute = { name: "list" } | { name: "assigned" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "issues"; after: string | null; filter: string | null } & ProjectRef) | ({ name: "add" | "remove" } & ProjectRef) | ({ name: "open" | "openIssue" | "labels" | "changeLabels"; number: number } & ProjectRef)
   | ({ name: "tickets"; after: string | null; filter: string | null } & ProjectRef) | ({ name: "openTicket"; key: string } & ProjectRef) | ({ name: "connectJira" | "disconnectJira" | "jiraPeople" | "setJiraPerson" } & ProjectRef);
 
 /** `/projects`, `/projects/assigned`, `/projects/:owner/:repo`, and `/pulls/:number`, `/issues/:number`, `/labels/:number`, `/tickets/:key`, `/jira`, `/jira/people` or `/jira/me` after that. */

@@ -12,8 +12,8 @@ test("a page read seconds ago is not read again, unless something changed since 
 });
 
 test("opening a page or asking for news is not a change, and everything else is", () => {
-  for (const path of ["/prs/refresh", "/projects/octocat/notes-app/pulls/12", "/projects/octocat/notes-app/issues/3", "/me/push-token"]) assert.ok(changesNothing(path), path);
-  for (const path of ["/prs/x/runs", "/runs/x/confirm", "/projects/octocat/notes-app", "/projects/octocat/notes-app/labels/12", "/issues/x/close", "/me"]) assert.ok(!changesNothing(path), path);
+  for (const path of ["/prs/refresh", "/projects/octocat/notes-app/pulls/12", "/projects/octocat/notes-app/issues/3", "/projects/octocat/notes-app/tickets/WEB-3", "/me/push-token"]) assert.ok(changesNothing(path), path);
+  for (const path of ["/prs/x/runs", "/runs/x/confirm", "/projects/octocat/notes-app", "/projects/octocat/notes-app/labels/12", "/projects/octocat/notes-app/jira/me", "/issues/x/close", "/me"]) assert.ok(!changesNothing(path), path);
 });
 
 test("a stand-in id names one pull request, and a real id is never taken for one", () => {

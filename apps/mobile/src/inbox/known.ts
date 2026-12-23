@@ -1,5 +1,6 @@
 // What the app has seen since it was opened, so a page can show at once and be brought up to
 // date behind it. In memory only. A new one is made for each user, so nothing passes between them.
+import type { Assigned } from "./assigned.ts";
 import type { ManageView } from "./manage.ts";
 import { News } from "./news.ts";
 import type { Saved } from "./saved.ts";
@@ -91,6 +92,8 @@ export class Known {
   me?: Me;
   /** What the user wants to hear about, once it was read. */
   choices?: Choices;
+  /** What is assigned to the user, once it was read. */
+  assigned?: Seen<Assigned>;
   /** When this app last changed something. */
   wroteAt = 0;
   /** When a page was last read. That also brings the server's lists up to date. */
@@ -111,6 +114,10 @@ export class Known {
 
   sawChoices(choices: Choices | undefined): void {
     this.choices = choices;
+  }
+
+  sawAssigned(value: Assigned, at: number): void {
+    this.assigned = { value, at };
   }
 
   sawMe(me: Me): void {
@@ -142,7 +149,7 @@ const FRESH_MS = 20_000;
 export const isFresh = (at: number | undefined, changedAt: number, now: number): boolean => at !== undefined && at > changedAt && now - at < FRESH_MS && now >= at;
 
 /** Requests that only open a page or ask GitHub for news change nothing that is on screen. */
-export const changesNothing = (path: string): boolean => /^\/prs\/refresh$|^\/references$|^\/me\/|^\/projects\/[^/]+\/[^/]+\/(pulls|issues)\/\d+$/.test(path);
+export const changesNothing = (path: string): boolean => /^\/prs\/refresh$|^\/references$|^\/me\/|^\/projects\/[^/]+\/[^/]+\/((pulls|issues)\/\d+|tickets\/[^/]+)$/.test(path);
 
 /** Stands in for the id of a project's pull request or issue until the server gives it one. */
 export const pendingId = ({ owner, repo }: ProjectRef, number: number): string => `${owner}~${repo}~${number}`;

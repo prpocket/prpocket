@@ -5,15 +5,18 @@ import { useAgent } from "../agent";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { Avatar, Icon, text } from "../ui";
+import { AssignedPicks } from "./AssignedPicks";
 import { parseProject } from "./board";
 import { pointedIn } from "./pointed";
 import { Sheet } from "./Sheet";
+import { useAssigned } from "./useAssigned";
 import type { PointedLook } from "./usePointed";
 
 /** Starts from a link, and asks which project a ticket belongs to when nothing says so. */
 export function LinkSheet({ look, onClose }: { look: PointedLook; onClose: () => void }) {
   const { name: ai } = useAgent();
   const theme = useTheme();
+  const assigned = useAssigned();
   const [link, setLink] = useState("");
   const [project, setProject] = useState("");
   const [wrong, setWrong] = useState<string | null>(null);
@@ -33,7 +36,8 @@ export function LinkSheet({ look, onClose }: { look: PointedLook; onClose: () =>
   const input = (label: string, placeholder: string, value: string, onChange: (value: string) => void, onDone: () => void) => (
     <TextInput
       accessibilityLabel={label}
-      autoFocus={!choose}
+      // The keyboard would hide what is assigned.
+      autoFocus={!choose && assigned.found?.items.length === 0}
       autoCapitalize="none"
       autoCorrect={false}
       returnKeyType="done"
@@ -81,6 +85,7 @@ export function LinkSheet({ look, onClose }: { look: PointedLook; onClose: () =>
         </>
       ) : (
         <>
+          <AssignedPicks assigned={assigned} look={look} />
           <Text style={[text.body, { color: theme.text }]}>
             Paste a link to an issue or pull request on GitHub, or to a ticket in a public Jira. {ai} then works on that, and you can add pictures and say more.
           </Text>

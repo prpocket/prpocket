@@ -1,5 +1,6 @@
 // The real data source, following docs/API.md sections 4 and 5.
 import type { AgentId } from "../agents.ts";
+import { assignedCalls } from "./assigned.ts";
 import { editCalls } from "./edit.ts";
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
 import { readProfile } from "../profile/profile.ts";
@@ -107,6 +108,7 @@ export function httpPrSource({ supabaseUrl, region, agent, getToken, onWrite, on
   return {
     ...editCalls(call, projectPath, () => new ApiError("unknown", 200, "The server sent an unexpected answer.")),
     ...ticketCalls(call, projectPath, () => new ApiError("unknown", 200, "The server sent an unexpected answer.")),
+    ...assignedCalls(call, projectPath, () => new ApiError("unknown", 200, "The server sent an unexpected answer.")),
     async listProjects() {
       const found = (await call("/projects", "GET")) as { items: ProjectView[]; suggestions: ProjectRef[]; issues?: StartedIssue[] } | null;
       if (!Array.isArray(found?.items) || !Array.isArray(found.suggestions)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
