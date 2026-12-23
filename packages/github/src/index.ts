@@ -9,6 +9,7 @@ import type { JobStep } from "../../agents/src/stages.ts";
 import { filterBy, type IssueFilter, type IssuePage, ISSUES_QUERY, toIssuePage, type Board, BOARD_QUERY, countsQuery, type ProjectCounts, toBoard, toCounts } from "./board.ts";
 import { type Conversation, CONVERSATIONS_QUERY, RESOLVE, THREAD_QUERY, toConversation, toThread, UNRESOLVE } from "./conversations.ts";
 import type { LineComment } from "./diff-lines.ts";
+import { type Glance, glanceQuery, toGlance } from "./glance.ts";
 import { canTriage, type Label, type LabelChoice, LABELS_QUERY, toLabelChoice } from "./labels.ts";
 import { MANAGE_QUERY, type ManagedItem, PEOPLE_QUERY, type Person, toManagedItem, toPeople, toWaitingRuns, type WaitingRun } from "./manage.ts";
 import { ISSUE_QUERY, type IssueDetail, toIssueDetail } from "./issues.ts";
@@ -828,6 +829,17 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       const found = data[`p${i}`];
       return found ? [{ ...toCounts(found), owner, repo }] : [];
     });
+  }
+
+  /** Looks at many pull requests in one request. Null for each that GitHub can't show whole, and for closed ones. */
+  async glance(prs: readonly PrRef[]): Promise<(Glance | null)[]> {
+    if (prs.length === 0) return [];
+    const variables = Object.fromEntries(prs.flatMap((p, i) => [[`o${i}`, p.owner], [`r${i}`, p.repo], [`n${i}`, p.number]]));
+    const { json, headers } = await this.send("POST", "/graphql", { query: glanceQuery(prs.length), variables }, true);
+    const { data, errors = [] } = (json ?? {}) as { data?: Record<string, Record<string, unknown> | null> | null; errors?: (GraphQLError & { path?: unknown[] })[] };
+    if (!data || errors.some((e) => e.type === "RATE_LIMITED")) throw graphQLFailure(errors, headers);
+    // A part that is missing would look like a pull request without checks.
+    return prs.map((_, i) => (errors.some((e) => !e.path || e.path[0] === `p${i}`) ? null : toGlance(data[`p${i}`])));
   }
 
   /** Someone's own public projects, most recently pushed first. Forks and archived ones are left out. */

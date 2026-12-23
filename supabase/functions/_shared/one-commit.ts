@@ -109,7 +109,7 @@ async function quietly(work: () => Promise<OneCommit | undefined>): Promise<OneC
 
 /** What to offer on a pull request as it is now. */
 export const offerForPull = (
-  github: OneCommitReads, project: Repo, pull: PullDetail, login: string, checks: () => Promise<readonly Check[]>,
+  github: OneCommitReads, project: Repo, pull: Pick<PullDetail, "head" | "baseBranch" | "headSha">, login: string, checks: () => Promise<readonly Check[]>,
 ): Promise<OneCommit | undefined> =>
   quietly(async () => {
     if (!pull.head || !pull.baseBranch) return undefined;

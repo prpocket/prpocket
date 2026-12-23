@@ -12,17 +12,28 @@ import { PeoplePicker, PersonRow } from "./PeoplePicker";
 import { SavedReplies } from "./SavedReplies";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
-import type { ProjectRef } from "./types";
+import { InOrder, withPerson } from "./soon";
+import type { Label, ProjectRef } from "./types";
 import { useLogin } from "./useLogin";
 
 type List = "assignees" | "reviewers";
+
+/** What the sheet did. */
+export interface Managed {
+  changed: boolean;
+  /** Set when it was closed or reopened. */
+  change: StateChange | null;
+  /** The labels and people it should have now, to show at once. */
+  shown: { labels?: Label[]; assignees?: string[] };
+  /** Once GitHub has everything. False when it refused something. */
+  saved: Promise<boolean>;
+}
 
 interface Props {
   item: ProjectRef & { number: number; title: string; url: string };
   /** Only for pull requests: the words to close with. Kept by the screen, so closing the sheet doesn't lose them. */
   goodbye?: { words: string; onWords: (words: string) => void };
-  /** `change` is set when it was closed or reopened. */
-  onClose: (changed: boolean, change: StateChange | null) => void;
+  onClose: (managed: Managed) => void;
 }
 
 const confirm = ({ title, message, action }: Question, onYes: () => void) =>
@@ -44,6 +55,10 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
   const [labeling, setLabeling] = useState(false);
   const [changed, setChanged] = useState(false);
   const [change, setChange] = useState<StateChange | null>(null);
+  const [labels, setLabels] = useState<Label[]>();
+  const [savingLabels, setSavingLabels] = useState(false);
+  // Labels and people show at once and are sent one after the other.
+  const [queue] = useState(() => new InOrder());
 
   const failed = useCallback(
     (e: unknown, writing: boolean) => {
@@ -77,14 +92,42 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
     setChanged(true);
     setBusy(false);
   };
+  /** The page has shown it already. `undo` takes it back when GitHub refuses, and the message shows also when the sheet is closed. */
+  const send = (problem: string, work: () => Promise<void>, undo: () => void) => {
+    setChanged(true);
+    queue.add(work, (e) => {
+      undo();
+      if (e instanceof ApiError && e.code === "unauthenticated") void signOut();
+      Alert.alert(problem, explain(e, true), [{ text: "OK", style: "cancel" }, { text: "Open on GitHub", onPress: () => openLink(item.url) }]);
+    });
+  };
   const setPerson = (which: List, login: string, on: boolean) =>
-    confirm(personQuestion(which, login, on, item, me), () =>
-      void write(async () => {
+    confirm(personQuestion(which, login, on, item, me), () => {
+      const key = which === "assignees" ? "assignees" : "requested";
+      const person = view?.[key].find((p) => p.login === login) ?? { login };
+      const show = (as: boolean) => setView((now) => now && { ...now, [key]: withPerson(now[key], person, as) });
+      show(on);
+      setPicking(null);
+      const problem = which === "assignees" ? (on ? `Could not assign ${login}` : `Could not take ${login} off`) : on ? `Could not ask ${login} to review` : "Could not take the request back";
+      send(problem, async () => {
         const { people } = await prSource.setPerson(item, number, which, login, on);
-        setView((now) => now && { ...now, ...(which === "assignees" ? { assignees: people } : { requested: people }) });
-        setPicking(null);
-      }),
-    );
+        // GitHub's list, unless more is on its way.
+        if (queue.waiting === 1) setView((now) => now && { ...now, [key]: people });
+      }, () => show(!on));
+    });
+  const saveLabels = (what: { add: string[]; remove: string[] }, next: Label[]) => {
+    const before = labels;
+    setLabeling(false);
+    setLabels(next);
+    setSavingLabels(true);
+    send("Could not change the labels", async () => {
+      setLabels((await prSource.changeLabels({ owner, repo }, number, what)).labels);
+      setSavingLabels(false);
+    }, () => {
+      setLabels(before);
+      setSavingLabels(false);
+    });
+  };
   // A double tap can open the question twice, and both can be answered with yes. The message would be posted twice.
   const moving = useRef(false);
   const setState = (state: "open" | "closed") => {
@@ -94,6 +137,7 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
       if (moving.current) return;
       moving.current = true;
       await write(async () => {
+        await queue.done;
         const next = await prSource.setState(item, number, state, words);
         setChange(next);
         setView({ ...view, state, canClose: state === "open", canReopen: state === "closed" });
@@ -132,10 +176,14 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
   };
 
   const pull = view?.kind === "pull";
+  const close = () => {
+    if (busy) return;
+    onClose({ changed, change, shown: { ...(labels ? { labels } : {}), ...(view ? { assignees: view.assignees.map((p) => p.login) } : {}) }, saved: queue.done });
+  };
   // Stays there when the message could not be posted.
   const writes = goodbye && view && (view.canClose || (view.state === "closed" && change?.comment === "failed"));
   return (
-    <Sheet title={`Manage #${number}`} close="Done" onClose={() => !busy && onClose(changed, change)}>
+    <Sheet title={`Manage #${number}`} close="Done" onClose={close}>
       <Text style={[text.small, { color: theme.muted }]}>{item.title}</Text>
       {error && (
         <>
@@ -150,7 +198,7 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
       {busy && <ActivityIndicator color={theme.accent} accessibilityLabel="Sending to GitHub" />}
       {view && !view.canTriage && !view.canClose && !view.canReopen && <Text style={[text.body, { color: theme.muted }]}>Only the project&apos;s team can change this.</Text>}
       {/* An older backend only knows labels. */}
-      {(view?.canTriage || (!view && error)) && <Button kind="quiet" icon="tag" label="Labels" disabled={busy} onPress={() => setLabeling(true)} />}
+      {(view?.canTriage || (!view && error)) && <Button kind="quiet" icon="tag" label={savingLabels ? "Saving the labels…" : "Labels"} disabled={busy || savingLabels} onPress={() => setLabeling(true)} />}
       {view?.canTriage && (
         <>
           {section("assignees", "Assigned", view.assignees, "Nobody is assigned.")}
@@ -183,10 +231,7 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
         <LabelsSheet
           item={item}
           onClose={() => setLabeling(false)}
-          onSaved={() => {
-            setLabeling(false);
-            setChanged(true);
-          }}
+          onSave={saveLabels}
         />
       )}
     </Sheet>

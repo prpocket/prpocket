@@ -4,12 +4,10 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { go } from "../go";
 import { useTheme } from "../theme";
 import { Icon, text } from "../ui";
-import { titleOf } from "./chats";
-import { plainText, runLabel } from "./logic";
+import { resultOf, titleOf } from "./chats";
+import { runLabel } from "./logic";
 import { prSource } from "./source";
-import type { RunView } from "./types";
-
-const MOST = 6;
+import type { RunLine, RunView } from "./types";
 
 /** What the user said, on their side of the chat. */
 export function Bubble({ value }: { value: string }) {
@@ -27,34 +25,25 @@ export function Bubble({ value }: { value: string }) {
 /** What was said before in this chat, oldest first. */
 export function EarlierTurns({ run, branch }: { run: RunView; branch?: string }) {
   const theme = useTheme();
-  const [earlier, setEarlier] = useState<RunView[]>([]);
-  const { follows } = run;
+  const [earlier, setEarlier] = useState<RunLine[]>([]);
+  const { id, follows } = run;
   useEffect(() => {
     if (!follows) return;
     let stopped = false;
-    void (async () => {
-      const found: RunView[] = [];
-      // One that was deleted ends the chat there.
-      for (let id: string | undefined = follows; id && found.length < MOST; ) {
-        const before: RunView | null = await prSource.getRun(id).catch(() => null);
-        if (stopped || !before || found.some((one) => one.id === before.id)) break;
-        found.unshift(before);
-        id = before.follows;
-      }
-      if (!stopped) setEarlier(found);
-    })();
+    // The page is worth showing without them.
+    prSource.getEarlier(id).then((found) => !stopped && setEarlier(found), () => undefined);
     return () => {
       stopped = true;
     };
-  }, [follows]);
+  }, [id, follows]);
 
   return earlier.map((one) => {
-    const said = plainText(one.answer ?? one.report?.summary ?? one.reason ?? "").replace(/\s+/g, " ");
+    const said = resultOf(one);
     return (
       <View key={one.id} style={styles.turn}>
         <View style={[styles.bubble, { backgroundColor: theme.raised }]}>
           <Text numberOfLines={3} style={[text.small, { color: theme.text }]}>
-            {titleOf(one.instruction)}
+            {titleOf(one.asked)}
           </Text>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={`${runLabel(one)}. ${said}. Open`} onPress={() => go({ pathname: "/run/[id]", params: { id: one.id, ...(branch ? { branch } : {}) } })} style={styles.reply}>

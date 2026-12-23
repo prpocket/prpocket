@@ -431,6 +431,8 @@ export interface PrSource extends TicketSource {
   /** Everything Claude did for the user, newest first. */
   listRuns(options: { before?: string; filter?: HistoryFilter }): Promise<RunHistory>;
   /** Forgets a finished run. Nothing changes on GitHub. */
+  /** What was said before a run in the same chat, oldest first. */
+  getEarlier(id: string): Promise<RunLine[]>;
   deleteRun(id: string): Promise<void>;
   getFiles(prId: string): Promise<PrFiles>;
   /** Posts a review on GitHub as the user. Refused when the PR moved past `headSha`. */

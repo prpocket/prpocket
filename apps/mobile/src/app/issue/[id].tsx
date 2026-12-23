@@ -17,6 +17,7 @@ import { isWorking } from "../../inbox/history";
 import { isActive, plainText, runLabel, timeAgo } from "../../inbox/logic";
 import { LongText } from "../../inbox/LongText";
 import { ManageSheet } from "../../inbox/ManageSheet";
+import { useGone } from "../../inbox/gone";
 import { PagePreview } from "../../inbox/PagePreview";
 import type { PullText } from "../../inbox/pull-text";
 import { PullSheet } from "../../inbox/PullSheet";
@@ -45,6 +46,7 @@ function Issue({ opened }: { opened: string }) {
   const theme = useTheme();
   const { signOut } = useAuth();
   const login = useLogin();
+  const gone = useGone();
   // A copy from an earlier visit shows until the new one is here.
   const [issue, setIssue] = useState<IssueView | null>(() => known.issues.get(id)?.value ?? null);
   /** When it was read. */
@@ -154,7 +156,9 @@ function Issue({ opened }: { opened: string }) {
     return <PagePreview kind="issue" glimpse={known.glimpses.get(id)?.value} problem={error} onRetry={retry} />;
   }
 
-  const { home, setup, latestRun, latestQuestion, ticket } = issue;
+  const { home, setup, ticket } = issue;
+  const latestRun = issue.latestRun && !gone.has(issue.latestRun.id) ? issue.latestRun : undefined;
+  const latestQuestion = issue.latestQuestion && !gone.has(issue.latestQuestion.id) ? issue.latestQuestion : undefined;
   const active = latestRun && isActive(latestRun.state) ? latestRun : null;
   const taken = takenBy(issue, login);
   const mine = ownPull(issue, login);
@@ -317,9 +321,17 @@ function Issue({ opened }: { opened: string }) {
       {sheet === "manage" && (
         <ManageSheet
           item={issue}
-          onClose={(changed) => {
+          onClose={({ changed, shown, saved }) => {
             setSheet(null);
-            if (changed) void load();
+            if (!changed) return;
+            const { labels, assignees } = issue;
+            // An answer that is on its way may be from before this.
+            turn.current++;
+            setIssue((now) => now && { ...now, ...shown });
+            void saved.then((all) => {
+              if (!all) setIssue((now) => now && { ...now, labels, assignees });
+              return load();
+            });
           }}
         />
       )}

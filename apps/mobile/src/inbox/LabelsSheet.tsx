@@ -12,20 +12,20 @@ import type { Label, LabelChoice, ProjectRef } from "./types";
 interface Props {
   item: ProjectRef & { number: number; url: string };
   onClose: () => void;
-  onSaved: (labels: Label[]) => void;
+  /** What to change, and the labels it has then. */
+  onSave: (change: { add: string[]; remove: string[] }, labels: Label[]) => void;
 }
 
 /** With fewer, a search box is only in the way. */
 const SEARCH_FROM = 10;
 
 /** Sets the labels of an issue or a pull request. */
-export function LabelsSheet({ item, onClose, onSaved }: Props) {
+export function LabelsSheet({ item, onClose, onSave }: Props) {
   const theme = useTheme();
   const { owner, repo, number, url } = item;
   const [choice, setChoice] = useState<LabelChoice | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(
@@ -49,32 +49,23 @@ export function LabelsSheet({ item, onClose, onSaved }: Props) {
     if (!next.delete(name)) next.add(name);
     setPicked(next);
   };
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      onSaved((await prSource.changeLabels({ owner, repo }, number, change)).labels);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
-      setBusy(false);
-    }
-  };
 
   return (
-    <Sheet title="Labels" onClose={() => !busy && onClose()}>
+    <Sheet title="Labels" onClose={onClose}>
       {error && (
         <>
           <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
             {error}
           </Text>
-          {choice ? <Button kind="quiet" icon="mark-github" label="Open on GitHub" onPress={() => openLink(url)} /> : <Button label="Try again" onPress={() => void load()} />}
+          <Button label="Try again" onPress={() => void load()} />
+          <Button kind="quiet" icon="mark-github" label="Open on GitHub" onPress={() => openLink(url)} />
         </>
       )}
       {!choice && !error && <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading the labels" />}
       {choice && !choice.canTriage && <Text style={[text.body, { color: theme.muted }]}>Only the project&apos;s team can change labels.</Text>}
       {choice?.canTriage && (
         <>
-          <Button label="Save labels" busy={busy} disabled={same} onPress={() => void save()} />
+          <Button label="Save labels" disabled={same} onPress={() => onSave(change, choice.all.filter((l) => picked.has(l.name)))} />
           {choice.all.length >= SEARCH_FROM && (
             <TextInput
               accessibilityLabel="Search labels"
@@ -96,8 +87,7 @@ export function LabelsSheet({ item, onClose, onSaved }: Props) {
                 accessibilityRole="checkbox"
                 accessibilityLabel={label.name}
                 accessibilityHint={label.description}
-                accessibilityState={{ checked: on, disabled: busy }}
-                disabled={busy}
+                accessibilityState={{ checked: on }}
                 onPress={() => toggle(label.name)}
                 style={[styles.label, { backgroundColor: theme.card, borderColor: on ? theme.accent : theme.border }]}
               >

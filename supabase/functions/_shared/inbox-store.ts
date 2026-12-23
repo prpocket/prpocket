@@ -94,6 +94,9 @@ export function inboxStore(db: ReturnType<typeof admin>): InboxStore {
           .eq("id", id),
       );
     },
+    async touch(userId, ids, checkedAt) {
+      must(await rows().update({ checked_at: checkedAt }).eq("user_id", userId).in("id", ids));
+    },
     async deleteRows(userId, ids) {
       // The ids go in the address, which has a length limit.
       for (let i = 0; i < ids.length; i += 100) {

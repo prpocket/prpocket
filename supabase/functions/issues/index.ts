@@ -1,5 +1,6 @@
 import { GitHubError } from "../../../packages/github/src/index.ts";
 import { AuthError } from "../_shared/auth.ts";
+import { ApiError } from "../_shared/errors.ts";
 import { requireUser, runDeps, startGitHub, userGitHub } from "../_shared/context.ts";
 import { toApiError } from "../_shared/inbox.ts";
 import { forgetIssue, getIssue, type IssueDeps, issueRoute, storedWork } from "../_shared/issues.ts";
@@ -7,6 +8,8 @@ import { issueStore } from "../_shared/issues-store.ts";
 import { publicJira } from "../_shared/jira.ts";
 import { draftPull } from "../_shared/pull-draft.ts";
 import { startIssueRun } from "../_shared/runs.ts";
+import { forgetSetups } from "../_shared/setups.ts";
+import { setupStore } from "../_shared/setups-store.ts";
 import { openSetupPull } from "../_shared/setup-pull.ts";
 import { answerIssue, closeIssue } from "../_shared/triage.ts";
 import { admin, json, serve } from "../_shared/server.ts";
@@ -17,7 +20,8 @@ serve(async (request) => {
   const github = userGitHub(db, user.id);
   const store = issueStore(db);
   const runs = runDeps(db, github);
-  const deps: IssueDeps = { store, runs: runs.store, github, jira: publicJira() };
+  const setups = setupStore(db);
+  const deps: IssueDeps = { store, runs: runs.store, github, jira: publicJira(), setups };
   const to = issueRoute(request.method, request.url);
   if (to.name === "detail") startGitHub(github);
   try {
@@ -37,6 +41,7 @@ serve(async (request) => {
     await forgetIssue(deps, user, to.id);
     return new Response(null, { status: 204 });
   } catch (error) {
+    if (error instanceof ApiError && error.code === "setup_incomplete") await forgetSetups(setups, user.id);
     if (error instanceof GitHubError && error.status === 401) {
       throw new AuthError("unauthenticated", "sign in with GitHub again");
     }

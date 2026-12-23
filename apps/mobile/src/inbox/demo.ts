@@ -308,6 +308,15 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
         items: over.filter((r) => !filter || r.mode === (filter === "changes" ? "change" : "ask")).map(runLine),
       };
     },
+    async getEarlier(id) {
+      const found: RunLine[] = [];
+      for (let at = runs.find((r) => r.id === id)?.follows; at; ) {
+        const before = runs.find((r) => r.id === at);
+        if (before) found.unshift(runLine(before));
+        at = before?.follows;
+      }
+      return found;
+    },
     deleteRun: async (id) => void runs.splice(runs.indexOf(checkedRun(id)), 1),
     getFiles: async () => ({ headSha: SHA, files: [SERVICE, DIALOG, TEST], truncated: false, url: HOME, lineComments: 50 }),
     async submitReview(prId, event, body, _sha, comments = []) {

@@ -35,6 +35,7 @@ function world(count = 1) {
   const github = {
     searchOpenPulls: async () => ({ pulls: pulls(), complete: true }),
     searchReviewPulls: async () => ({ pulls: [], complete: true }),
+    glance: async () => [],
     getPull: async () => (state.reads++, { open: true, headSha: "a", mergeable: state.mergeable, title: "Dark mode", url: "u", updatedAt: state.updatedAt }),
     listChecks: async () => state.checks.map((s) => ({ name: "ci", state: s, url: "u" })),
     listIssueComments: async () => (state.comment ? [{ id: "1", author: "hubot-fan", isBot: false, body: "Why?", url: "u", at: state.comment }] : []),

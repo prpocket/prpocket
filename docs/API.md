@@ -293,6 +293,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `GET /runs?before=&filter=` | | `RunHistory`: all the user's runs. `filter` is `changes` or `questions` and applies to `items` only |
 | `GET /runs/:id` | | `RunView` |
 | `DELETE /runs/:id` | | `204`: forgets a finished run. Nothing changes on GitHub. `run_active` while it is working or waiting, or while a later change that builds on it is |
+| `GET /runs/:id/earlier` | | `{ items: RunLine[] }`: what was said before in the same chat, oldest first, at most 20. A deleted run ends it |
 | `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions, note? }[], merge?: { from, otherFiles }, truncated, message?, compareUrl, oneCommit? }`. `message` is what the pushed commit will say |
 | `POST /prs/:id/squash` | `{ headSha }` | `{ headSha }`: combines the PR's commits into one, as the user. Replaces the branch's history |
 | `POST /runs/:id/confirm` | `{ stagedSha, oneCommit? }` | `RunView` |
@@ -348,6 +349,10 @@ Messages never contain tokens or keys.
 - **Webhooks (fork):** `workflow_run`, `push`, `installation`, `installation_repositories`. Verify `X-Hub-Signature-256`, ignore a repeated `X-GitHub-Delivery`, and reply before doing slow work.
 - GitHub does not redeliver failed webhooks, so polling also covers runs that are still open.
 - The phone shows what it last knew, then refreshes: on open, on pull-down, on the way back to a page (unless that was read in the last 20 seconds and nothing was changed since) and on a push notification. It polls `GET /runs/:id` while a run is on screen.
+- Resolving a conversation, replying in one, labels, people and deleting a run show on the phone at once. When the server refuses, the app takes it back and says so. Pushing, reviewing, closing and reopening always wait for the answer.
+- A refresh looks at all quiet pull requests in one GraphQL request (`glance.ts`). One whose commit, conflict and check counts are the same as last time is not read again, for at most two hours.
+- `GET /prs/:id` starts reading the checks of the commit it saw last before it knows that this is still the newest one, and reads them again when it isn't.
+- A fork whose setup is complete is taken as complete for an hour (`setups.ts`). Starting a run always checks, and a refusal with `setup_incomplete` ends that hour.
 - `GET /runs` answers from the database and never asks GitHub. The app then asks `GET /runs/:id` about the runs that are working, three at a time, every 10 seconds while the Claude tab is open and once elsewhere. This also settles runs that ended while the app was closed.
 
 ## 7. Push notifications

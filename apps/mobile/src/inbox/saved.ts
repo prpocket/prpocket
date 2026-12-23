@@ -1,6 +1,6 @@
 // The last known lists, as they are kept on the phone: enough to show something at once.
 // Only what the lists themselves say. Never an instruction, a comment, code or a token.
-import type { PrSummary, ProjectView, Role, StartedIssue } from "./types.ts";
+import type { PrSummary, ProjectRef, ProjectView, Role, StartedIssue } from "./types.ts";
 
 export interface SavedList {
   items: PrSummary[];
@@ -10,6 +10,8 @@ export interface SavedList {
 export interface SavedProjects {
   items: ProjectView[];
   issues: StartedIssue[];
+  /** Projects they may want to add. Missing in what an older app kept. */
+  suggestions?: ProjectRef[];
   /** When they were read, in milliseconds. */
   at: number;
 }
@@ -55,6 +57,7 @@ function write(user: string, saved: Saved, rows: number): string {
       at: projects.at,
       items: projects.items.map((p) => [p.owner, p.repo, p.openPulls, p.openIssues]),
       issues: projects.issues.slice(0, rows).map((i) => [i.id, i.owner, i.repo, i.number, i.title]),
+      suggestions: projects.suggestions?.slice(0, rows).map((p) => [p.owner, p.repo]),
     },
   }));
 }
@@ -97,7 +100,7 @@ export function unpack(pieces: readonly (string | null)[], user: string): Saved 
     return { syncedAt: at, items: listOf(rows).map((row) => fromRow(row, role)).filter((pr) => pr !== null) };
   };
   const projects = (): SavedProjects | undefined => {
-    const { at, items, issues } = (read.projects ?? {}) as { at?: unknown; items?: unknown; issues?: unknown };
+    const { at, items, issues, suggestions } = (read.projects ?? {}) as { at?: unknown; items?: unknown; issues?: unknown; suggestions?: unknown };
     if (!count(at)) return undefined;
     return {
       at,
@@ -110,6 +113,12 @@ export function unpack(pieces: readonly (string | null)[], user: string): Saved 
         const [id, owner, repo, number, title] = listOf(i) as [string, string, string, unknown, string];
         return strings([id, owner, repo, title]) && count(number) ? [{ id, owner, repo, number, title }] : [];
       }),
+      ...(Array.isArray(suggestions) ? {
+        suggestions: suggestions.flatMap((p) => {
+          const [owner, repo] = listOf(p) as [string, string];
+          return strings([owner, repo]) ? [{ owner, repo }] : [];
+        }),
+      } : {}),
     };
   };
   const found: Saved = { author: list("author"), reviewer: list("reviewer"), projects: projects(), ...(typeof read.login === "string" ? { login: read.login } : {}) };

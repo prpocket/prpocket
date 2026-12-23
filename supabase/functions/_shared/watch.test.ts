@@ -124,6 +124,7 @@ function world(github: () => Promise<unknown>) {
 const github = {
   searchOpenPulls: async () => ({ pulls: [row(1)], complete: true }),
   searchReviewPulls: async () => ({ pulls: [], complete: true }),
+  glance: async () => [],
   getPull: async () => ({ open: true, headSha: "a", mergeable: false, title: "Title 1", url: "u", updatedAt: "2026-12-23T11:00:00Z" }),
   listChecks: async () => [{ name: "ci", state: "failed", url: "u" }],
   listIssueComments: async () => [], listReviewComments: async () => [], listReviews: async () => [], listCommits: async () => [],

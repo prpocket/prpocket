@@ -33,6 +33,9 @@ import { SquashBranch } from "../../inbox/SquashBranch";
 import { UpdateBranch } from "../../inbox/UpdateBranch";
 import { type Checkup, useCheckup } from "../../inbox/useCheckup";
 import { useLogin } from "../../inbox/useLogin";
+import { settled } from "../../inbox/soon";
+import { useSoon } from "../../inbox/useSoon";
+import { useGone } from "../../inbox/gone";
 import { useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
 import { Chip, Segmented } from "../../Segmented";
@@ -42,6 +45,7 @@ import { MONO, type Theme, useTheme } from "../../theme";
 import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton } from "../../ui";
 
 type Tab = "Overview" | "Comments" | "Checks";
+const NONE: PrDetail["threads"] = [];
 
 /** Starts over for another id: going back to a pull request can land on a page that showed a different one. */
 export default function PrScreen() {
@@ -60,8 +64,11 @@ function PullRequest({ opened }: { opened: string }) {
     const seen = known.prs.get(id);
     return seen ? { detail: seen.value, now: Date.now(), at: seen.at } : null;
   });
-  const [run, setRun] = useState<RunView | null>(pr?.detail.latestRun ?? null);
-  const [question, setQuestion] = useState<RunView | null>(pr?.detail.latestQuestion ?? null);
+  const gone = useGone();
+  const [lastRun, setRun] = useState<RunView | null>(pr?.detail.latestRun ?? null);
+  const [lastQuestion, setQuestion] = useState<RunView | null>(pr?.detail.latestQuestion ?? null);
+  const run = lastRun && !gone.has(lastRun.id) ? lastRun : null;
+  const question = lastQuestion && !gone.has(lastQuestion.id) ? lastQuestion : null;
   const [error, setError] = useState<string | null>(null);
   /** Why it could not be loaded. */
   const [problem, setProblem] = useState<string | null>(null);
@@ -83,17 +90,16 @@ function PullRequest({ opened }: { opened: string }) {
   const [picked, setPicked] = useState<string[] | null>(null);
   const login = useLogin();
   const checkup = useCheckup(parsePending(id) ? null : id, pr?.detail);
-  const threads = pr?.detail.threads;
-  const conversations = useMemo(() => groupComments(threads ?? []), [threads]);
-  const open = useMemo(() => openConversations(conversations, login), [conversations, login]);
   useRun(run, setRun);
   useRun(question, setQuestion);
 
   // Only the newest load may change the page, so an answer from before a write never hides what it did.
   const turn = useRef(0);
+  const inFlight = useRef(false);
 
   const load = useCallback(async () => {
     const mine = ++turn.current;
+    inFlight.current = true;
     setLoading(true);
     const at = Date.now();
     try {
@@ -121,11 +127,32 @@ function PullRequest({ opened }: { opened: string }) {
       setPr((shown) => shown && { ...shown, now: Date.now() });
     } finally {
       if (mine === turn.current) {
+        inFlight.current = false;
         setRefreshing(false);
         setLoading(false);
       }
     }
   }, [known, id, signOut]);
+
+  /** Changes what the page shows without asking the server. */
+  const patch = (to: (detail: PrDetail) => PrDetail) => {
+    setPr((shown) => shown && { ...shown, detail: to(shown.detail) });
+    const seen = known.prs.get(id);
+    if (seen) known.prs.set(id, to(seen.value), seen.at);
+    // What is being read now may be from before this.
+    if (inFlight.current) void load();
+  };
+  const { threads, pending, resolve, reply } = useSoon({
+    id: pr?.detail.id ?? id,
+    threads: pr?.detail.threads ?? NONE,
+    login,
+    onDone: (one) => patch((all) => ({ ...all, threads: settled(all.threads, one) })),
+    reload: load,
+    // Words written since are newer.
+    onUnsent: (conversation, body) => setReplies((all) => ({ ...all, [conversation]: all[conversation] || body })),
+  });
+  const conversations = useMemo(() => groupComments(threads), [threads]);
+  const open = useMemo(() => openConversations(conversations, login), [conversations, login]);
 
   // Also on the way back from the changes or setup page, where things may have moved.
   useFocusEffect(
@@ -144,7 +171,8 @@ function PullRequest({ opened }: { opened: string }) {
     return <PagePreview kind="pull request" glimpse={known.glimpses.get(id)?.value} problem={problem} onRetry={retry} />;
   }
 
-  const { detail, now } = pr;
+  const { now } = pr;
+  const detail = { ...pr.detail, threads };
   const failed = detail.checks.filter((c) => c.state === "failed").length;
   const mine = detail.role !== "reviewer";
   // An older backend doesn't say, and the sheet does.
@@ -295,7 +323,7 @@ function PullRequest({ opened }: { opened: string }) {
             all={conversations}
             open={open}
             now={now}
-            talk={{ pr: detail, replies, onReply: (conversation, body) => setReplies((all) => ({ ...all, [conversation]: body })), onChanged: load }}
+            talk={{ pr: detail, replies, onReply: (conversation, body) => setReplies((all) => ({ ...all, [conversation]: body })), pending, onResolve: resolve, onSend: reply }}
             showAll={showAll}
             onShowAll={setShowAll}
             picked={canAsk ? picked : null}
@@ -324,12 +352,19 @@ function PullRequest({ opened }: { opened: string }) {
         <ManageSheet
           item={detail}
           goodbye={{ words: goodbye, onWords: setGoodbye }}
-          onClose={(changed, change) => {
+          onClose={({ changed, change, shown, saved }) => {
             setManaging(false);
             const isClosed = change ? change.state === "closed" : closed;
             setClosed(isClosed);
             if (change?.id && change.id !== detail.id) router.replace({ pathname: "/pr/[id]", params: { id: change.id } });
-            else if (changed && !isClosed) void load();
+            else if (changed && !isClosed) {
+              const { labels, assignees } = pr.detail;
+              patch((all) => ({ ...all, ...shown }));
+              void saved.then((all) => {
+                if (!all) patch((now) => ({ ...now, labels, assignees }));
+                return load();
+              });
+            }
           }}
         />
       )}

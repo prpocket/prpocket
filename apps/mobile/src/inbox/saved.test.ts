@@ -12,7 +12,7 @@ const lists: Saved = {
   login: "octocat",
   author: { syncedAt: at, items: [pr(1), pr(2, { title: "नमस्ते “quotes” 🎉" })] },
   reviewer: { syncedAt: at, items: [pr(3, { role: "reviewer", author: "hubot" })] },
-  projects: { at: 5, items: [{ owner: "octocat", repo: "notes-app", openPulls: 2, openIssues: 0 }, { owner: "hubot", repo: "bot" }], issues: [{ id: "i", owner: "octocat", repo: "notes-app", number: 9, title: "Dark mode" }] },
+  projects: { at: 5, items: [{ owner: "octocat", repo: "notes-app", openPulls: 2, openIssues: 0 }, { owner: "hubot", repo: "bot" }], issues: [{ id: "i", owner: "octocat", repo: "notes-app", number: 9, title: "Dark mode" }], suggestions: [{ owner: "hubot", repo: "tools" }] },
 };
 const kept = (saved: Saved, user = "u1") => split(pack(user, saved), "a1");
 
@@ -20,6 +20,13 @@ test("what is kept comes back the same, for the same user only", () => {
   assert.deepEqual(unpack(kept(lists), "u1"), lists);
   assert.deepEqual(unpack(kept(lists), "u2"), {});
   assert.deepEqual(unpack(kept({}), "u1"), {});
+});
+
+test("a copy from before suggestions were kept still counts", () => {
+  const projects = { at: 5, items: [], issues: [] };
+  assert.deepEqual(unpack(kept({ projects }), "u1"), { projects });
+  const text = JSON.stringify({ format: 1, user: "u1", projects: { at: 5, suggestions: [["hubot", "tools"], ["hubot"], 3] } });
+  assert.deepEqual(unpack(split(text, "a"), "u1").projects?.suggestions, [{ owner: "hubot", repo: "tools" }]);
 });
 
 test("a run on a pull request is never kept: its instruction can quote comments", () => {

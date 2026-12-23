@@ -14,6 +14,8 @@ export interface HistoryStore {
   since(userId: string, from: string): Promise<Pick<RunRow, "mode" | "state" | "stagedSha">[]>;
   /** Changes that say they follow this run. */
   followers(userId: string, id: string): Promise<RunRow[]>;
+  /** What was said before this run in the same chat, oldest first. */
+  earlier(userId: string, id: string, most: number): Promise<RunRow[]>;
   /** Deletes a run that is still in this state, and any mention of it in others. False when it was not. */
   remove(userId: string, id: string, state: RunState): Promise<boolean>;
 }
@@ -39,6 +41,8 @@ export interface RunHistory {
 }
 
 export const HISTORY_PAGE = 30;
+/** Messages of a chat before the one on screen. */
+export const MOST_EARLIER = 20;
 const WEEK_MS = 7 * 86_400_000;
 const MAX_LINE = 300;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -84,6 +88,12 @@ export async function listRuns(deps: { store: HistoryStore; now: () => number },
     items,
     ...(rows.length > HISTORY_PAGE ? { next: items[items.length - 1].createdAt } : {}),
   };
+}
+
+/** The messages before this one in its chat, oldest first. One that was deleted ends the chat there. */
+export async function earlierRuns(store: HistoryStore, userId: string, id: string): Promise<{ items: RunLine[] }> {
+  if (!UUID.test(id)) throw new ApiError("not_found", "no such run");
+  return { items: (await store.earlier(userId, id, MOST_EARLIER)).map(lineOf) };
 }
 
 /** Whether something can still happen to it. A replaced change comes back when the one built on it is given up. */

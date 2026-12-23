@@ -1,7 +1,7 @@
 import { placeOf } from "./about.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deleteRun, HISTORY_PAGE, type HistoryStore, listRuns } from "./history.ts";
+import { deleteRun, earlierRuns, HISTORY_PAGE, type HistoryStore, listRuns } from "./history.ts";
 import { ACTIVE, type RunRow, viewOf } from "./runs.ts";
 
 const id = (n: number) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
@@ -25,6 +25,12 @@ function setup(rows: Row[]) {
       of(user).filter((r) => !ACTIVE.includes(r.state) && (!mode || r.mode === mode) && (!before || r.createdAt < before)).slice(0, limit),
     since: async (user, from) => of(user).filter((r) => r.createdAt >= from),
     followers: async (user, id) => of(user).filter((r) => r.follows === id && r.mode === "change"),
+    async earlier(user, id, most) {
+      const found: Row[] = [];
+      let at = of(user).find((r) => r.id === id);
+      while (at?.follows && found.length < most && (at = of(user).find((r) => r.id === at!.follows))) found.unshift(at);
+      return found;
+    },
     async remove(user, id, state) {
       const i = rows.findIndex((r) => r.user === user && r.id === id && r.state === state);
       if (i < 0) return false;
@@ -111,4 +117,17 @@ test("a run on a Jira ticket says so, also when only its handle is left", () => 
   const handle = { adapter: "claude-workflow", runId: "r", head: { owner: "me", repo: "app", branch: "WEB-12-x" }, beforeSha: "a", mode: "change" as const, issue: "acme/app WEB-12" };
   assert.deepEqual(placeOf({ about: null, handle }), { about: { kind: "issue", owner: "acme", repo: "app", ticket: "WEB-12" }, issue: "acme/app WEB-12", branch: "WEB-12-x" });
   assert.equal(placeOf({ about: { kind: "issue", owner: "acme", repo: "app", number: 7 }, handle: null }).issue, "acme/app#7");
+});
+
+test("a chat's earlier messages come in one answer, oldest first, shortened, and only the user's own", async () => {
+  const { store } = setup([
+    row(1, { follows: id(2), instruction: "Third" }), row(2, { follows: id(3), instruction: "Second", state: "answered", mode: "ask", note: "x".repeat(5_000) }), row(3, { instruction: "First" }),
+    row(4, { user: "other", instruction: "Secret" }), row(5, { follows: id(4) }),
+  ]);
+  const { items } = await earlierRuns(store, "u", id(1));
+  assert.deepEqual(items.map((r) => r.asked), ["First", "Second"]);
+  assert.equal(items[1].result!.length, 300);
+  assert.deepEqual(await earlierRuns(store, "u", id(3)), { items: [] });
+  assert.deepEqual(await earlierRuns(store, "u", id(5)), { items: [] });
+  await assert.rejects(earlierRuns(store, "u", "nope"), { code: "not_found" });
 });

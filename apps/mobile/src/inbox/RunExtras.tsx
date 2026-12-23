@@ -1,10 +1,10 @@
-import { useState } from "react";
 import { Alert, Pressable, Share, StyleSheet, Text, View } from "react-native";
 
 import { go } from "../go";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { Icon, text, TextButton } from "../ui";
+import { setGone } from "./gone";
 import { isOver, shareText, whereOf } from "./history";
 import { prSource } from "./source";
 import type { RunView } from "./types";
@@ -41,26 +41,24 @@ export function RunAboutLink({ run }: { run: RunView }) {
 /** What can be done with a run besides pushing it: repeat it, share what Claude said, or delete it. */
 export function RunExtras({ run, onAgain, onDeleted }: { run: RunView; onAgain: () => void; onDeleted: () => void }) {
   const theme = useTheme();
-  const [deleting, setDeleting] = useState(false);
   const shared = shareText(run);
   const over = isOver(run.state);
   // An older backend doesn't say what a run was about, and then it isn't known where to repeat it.
   const canRepeat = run.prId !== undefined && run.about !== undefined && (run.state === "failed" || run.state === "discarded");
 
-  const remove = async () => {
-    setDeleting(true);
-    try {
-      await prSource.deleteRun(run.id);
-      onDeleted();
-    } catch (e) {
-      Alert.alert("Could not delete it", e instanceof Error ? e.message : "Something went wrong.");
-      setDeleting(false);
-    }
+  // Gone at once, and back when the server refuses.
+  const remove = () => {
+    setGone(run.id, true);
+    onDeleted();
+    prSource.deleteRun(run.id).catch((e: unknown) => {
+      setGone(run.id, false);
+      Alert.alert("Could not delete it", `${e instanceof Error ? e.message : "Something went wrong."} It is back in your history.`);
+    });
   };
   const confirmRemove = () =>
     Alert.alert("Delete this from your history?", "PRPocket forgets what you asked and what Claude said. Nothing changes on GitHub, where the run's log stays. This can't be undone.", [
       { text: "Keep", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: () => void remove() },
+      { text: "Delete", style: "destructive", onPress: remove },
     ]);
 
   return (
@@ -71,7 +69,7 @@ export function RunExtras({ run, onAgain, onDeleted }: { run: RunView; onAgain: 
           {/* A cancelled share is not an error. */}
           {shared && <TextButton icon="share" label="Share" onPress={() => void Share.share({ message: shared }).catch(() => undefined)} />}
           <View style={styles.grow} />
-          {over && <TextButton icon="trash" color={theme.danger} label={deleting ? "Deleting…" : "Delete"} disabled={deleting} onPress={confirmRemove} />}
+          {over && <TextButton icon="trash" color={theme.danger} label="Delete" onPress={confirmRemove} />}
         </View>
       )}
     </>

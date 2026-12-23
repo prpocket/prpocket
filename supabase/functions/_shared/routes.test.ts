@@ -21,6 +21,7 @@ Object.assign(globalThis, {
   fakeDatabase: () => ({
     auth: { getUser: async () => ({ data: { user: { id: ID } } }), admin: { deleteUser: async () => ({ error: null }) } },
     from: (table: string) => rows(stored[table] ?? null),
+    rpc: () => rows(null),
   }),
 });
 registerHooks({

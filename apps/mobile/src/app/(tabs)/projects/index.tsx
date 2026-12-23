@@ -27,7 +27,7 @@ export default function ProjectsScreen() {
   const theme = useTheme();
   const { signOut } = useAuth();
   const [known] = useState(knownNow);
-  // Starts with the copy on the phone, which has no suggestions.
+  // Starts with the copy on the phone.
   const [found, setFound] = useState<Found | null>(() => (known.saved.projects ? { suggestions: [], ...known.saved.projects } : null));
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -55,7 +55,7 @@ export default function ProjectsScreen() {
       if (mine !== turn.current) return;
       setFound({ items, suggestions, issues, at });
       for (const issue of issues) known.glimpses.set(issue.id, issue, at);
-      keep(known, { projects: { items, issues, at } });
+      keep(known, { projects: { items, issues, suggestions, at } });
       setError(null);
     } catch (e) {
       if (mine !== turn.current) return;

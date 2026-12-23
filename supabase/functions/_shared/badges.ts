@@ -1,4 +1,5 @@
 // What a PR needs from its author or its reviewer. Pure functions over what GitHub reported.
+import type { HeadRef } from "../../../packages/agents/src/index.ts";
 import type { Check, PullComment, PullCommit, PullDetail } from "../../../packages/github/src/index.ts";
 
 export type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "approved" | "ci_waiting" | "stale"
@@ -22,6 +23,10 @@ export interface PrFacts {
   /** GitHub had not finished working out mergeability. */
   mergeablePending: boolean;
   checks: Check["state"][];
+  /** The pull request from afar when its checks were read, to skip reading them again while it looks the same. */
+  seen?: { look: string; at: number };
+  /** Where it goes and where it comes from, so that a page can start on what depends on that at once. */
+  between?: { base: string; head: HeadRef };
 }
 
 export const STALE_DAYS = 14;

@@ -112,7 +112,8 @@ test("reads the history page by page, and deletes from it", async () => {
   await prs.listRuns({});
   await prs.listRuns({ before: "2026-12-22T10:00:00.000Z", filter: "questions" });
   await prs.deleteRun("r1");
-  assert.deepEqual(calls.map((c) => [c.init?.method, c.url.split("/v1")[1]]), [["GET", "/runs"], ["GET", "/runs?before=2026-12-22T10%3A00%3A00.000Z&filter=questions"], ["DELETE", "/runs/r1"]]);
+  assert.deepEqual(await prs.getEarlier("r1"), []);
+  assert.deepEqual(calls.map((c) => [c.init?.method, c.url.split("/v1")[1]]), [["GET", "/runs"], ["GET", "/runs?before=2026-12-22T10%3A00%3A00.000Z&filter=questions"], ["DELETE", "/runs/r1"], ["GET", "/runs/r1/earlier"]]);
   await assert.rejects(source(() => Response.json({})).prs.listRuns({}), /unexpected/);
 });
 

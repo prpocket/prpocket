@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GitHubError, GitHubRest, type FoundPull, type PullComment } from "../../../packages/github/src/index.ts";
+import { fixWorkflow } from "../../../packages/agents/src/workflow.ts";
 import { ApiError } from "./errors.ts";
+import type { KeptSetup } from "./setups.ts";
 import { getPr, KEEP_VISITED_MS, listPrs, refresh, route, toApiError, MAX_FULL, PAGE_SIZE, type InboxDeps, type InboxStore, type PrRow } from "./inbox.ts";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -47,6 +49,7 @@ function memoryStore() {
       const row = own(u, id);
       if (row) Object.assign(row, Object.fromEntries(Object.entries(update).filter(([, v]) => v !== undefined)));
     },
+    touch: async (u, list, checkedAt) => void list.forEach((id) => own(u, id) && (own(u, id)!.checkedAt = checkedAt)),
     deleteRows: async (u, list) => void list.forEach((id) => own(u, id) && rows.delete(id)),
   };
   return { store, rows, syncs };
@@ -77,6 +80,7 @@ function world(pulls: FoundPull[] = [found(1)]) {
     calls: [] as string[],
     built: 0,
     compareFails: null as Error | null,
+    glanceFails: null as Error | null,
   };
   const { store, rows, syncs } = memoryStore();
   const note = (name: string, n?: number) => {
@@ -94,6 +98,11 @@ function world(pulls: FoundPull[] = [found(1)]) {
         searchReviewPulls: async () => {
           if (state.reviewSearchFails) throw state.reviewSearchFails;
           return { pulls: state.toReview, complete: state.reviewComplete };
+        },
+        glance: async (prs) => {
+          note("glance");
+          if (state.glanceFails) throw state.glanceFails;
+          return prs.map(() => (state.open ? { headSha: state.headSha, conflict: state.mergeable === null ? null : !state.mergeable, checks: state.checks.join() } : null));
         },
         findFork: async () => state.fork,
         listFiles: async () => ({ files: [], truncated: false }),
@@ -176,7 +185,7 @@ test("only changed or unsettled PRs are read again", async () => {
 
   // PR 1 is failing: its checks are read again, its comments are not.
   state.checks = ["passed"];
-  assert.deepEqual(await again(), ["pull:1", "checks"]);
+  assert.deepEqual(await again(), ["glance", "pull:1", "checks"]);
   assert.deepEqual(await again(), []);
 
   // Conflicts appear without the PR changing, so quiet PRs are looked at now and then.
@@ -284,7 +293,7 @@ test("a PR whose repository is gone is not found, although its comments fail too
   assert.equal(rows.size, 0);
 });
 
-test("comments are asked for without waiting for the PR, and its checks as soon as it is there", async () => {
+test("comments and checks are asked for without waiting for the PR, and the checks again when it moved", async () => {
   const { deps, state } = world();
   await refresh(deps, me);
   const [item] = (await listPrs(deps, me, null)).items;
@@ -298,10 +307,66 @@ test("comments are asked for without waiting for the PR, and its checks as soon 
   state.calls.length = 0;
   const reading = getPr(deps, me, item.id);
   await new Promise((done) => setTimeout(done));
-  assert.deepEqual(state.calls.sort(), ["issue:1", "reviews:1"]);
+  assert.deepEqual(state.calls.sort(), ["checks", "issue:1", "reviews:1"]);
   release();
   assert.equal((await reading).headSha, "sha1");
-  assert.ok(state.calls.includes("checks"));
+  assert.equal(state.calls.filter((c) => c === "checks").length, 1, "what was guessed right is not asked twice");
+
+  // Someone pushed since: nothing of the old commit may be shown.
+  deps.github = async () => ({ ...(await build()), listChecks: async (_o, _r, sha) => [{ name: `ci of ${sha}`, state: "passed", url: "u" }] });
+  state.headSha = "sha2";
+  assert.deepEqual((await getPr(deps, me, item.id)).checks.map((c) => c.name), ["ci of sha2"]);
+});
+
+test("checks that look the same from afar are not read again, for a while", async () => {
+  const { deps, state, rows } = world([found(1), found(2)]);
+  state.checks = ["failed"];
+  await refresh(deps, me);
+  const again = async (later = 61_000) => {
+    state.now += later;
+    state.calls.length = 0;
+    await refresh(deps, me);
+    return state.calls.filter((c) => c !== "search").sort();
+  };
+  const all = ["checks", "checks", "glance", "pull:1", "pull:2"];
+  assert.deepEqual(await again(), all, "the first time there is nothing to compare with");
+  assert.deepEqual(await again(), ["glance"]);
+  assert.ok([...rows.values()].every((r) => r.checkedAt === new Date(state.now).toISOString()), "it still counts as looked at");
+  // Each of these is news.
+  state.checks = ["running"];
+  assert.deepEqual(await again(), all);
+  state.headSha = "sha2";
+  assert.deepEqual(await again(), all);
+  state.mergeable = false;
+  assert.deepEqual(await again(), all);
+  assert.deepEqual(await again(), ["glance"]);
+  assert.ok((await listPrs(deps, me, null)).items.every((i) => i.badges.includes("conflict")));
+  assert.deepEqual(await again(3 * 3_600_000), all, "a look isn't trusted for ever");
+  // Without the look everything is read, as before. A limit still stops it.
+  state.glanceFails = new GitHubError("odd", 0);
+  assert.deepEqual(await again(), all);
+  state.glanceFails = new GitHubError("slow down", 0, { retryAfter: 60 });
+  await assert.rejects(again(), (e: unknown) => e instanceof GitHubError && e.rateLimited);
+});
+
+test("a fork that is ready for Claude is not looked at again on every page", async () => {
+  const { deps } = world();
+  let looks = 0;
+  const build = deps.github;
+  deps.github = async () => ({
+    ...(await build()),
+    getFile: async (_o, _r, path) => (path.endsWith(".yml") ? (looks++, fixWorkflow({ check: "npm test" } as never)) : null),
+    getWorkflowState: async () => "active",
+    listSecretNames: async () => ["CLAUDE_CODE_OAUTH_TOKEN"],
+  });
+  const kept = new Map<string, { found: KeptSetup; checkedAt: string }>();
+  deps.setups = { get: async (u, p) => kept.get(u + p) ?? null, save: async (u, p, found, checkedAt) => void kept.set(u + p, { found, checkedAt }), forget: async () => kept.clear() };
+  await refresh(deps, me);
+  const [item] = (await listPrs(deps, me, null)).items;
+  const first = await getPr(deps, me, item.id);
+  assert.equal(first.setup.ready, true);
+  assert.deepEqual((await getPr(deps, me, item.id)).setup, first.setup);
+  assert.equal(looks, 1);
 });
 
 const theirs = (n: number, extra: Partial<FoundPull> = {}): FoundPull => ({ ...found(n), author: "ann", ...extra });

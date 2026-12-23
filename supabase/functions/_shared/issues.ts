@@ -8,6 +8,7 @@ import type { IssueDetail } from "../../../packages/github/src/issues.ts";
 import { ApiError } from "./errors.ts";
 import type { Home } from "./home.ts";
 import { readingSetup, type User } from "./inbox.ts";
+import type { SetupStore } from "./setups.ts";
 import { type Jira, numberOf, parseRef } from "./jira.ts";
 import { type RunStore, type RunView, viewOf } from "./runs.ts";
 import { readTicket, type TicketInfo } from "./tickets.ts";
@@ -51,6 +52,7 @@ export interface IssueDeps {
   runs: Pick<RunStore, "latestFor">;
   github: () => Promise<IssueGitHub>;
   jira: Jira;
+  setups?: SetupStore;
 }
 
 export interface IssueView extends Omit<IssueDetail, "isPrivate" | "defaultBranch"> {
@@ -107,7 +109,7 @@ export async function getIssue(deps: IssueDeps, user: User, id: string): Promise
   const github = await deps.github();
   const [issue, { home, setup }, run, question, tip] = await Promise.all([
     ticket ? readTicket(deps.jira, github, { ...row, ticket }, user.login) : github.getIssue(row.owner, row.repo, row.number!),
-    readingSetup(github, row, user.login),
+    readingSetup(github, row, user, deps.setups, Date.now()),
     deps.runs.latestFor(user.id, id, "change"),
     deps.runs.latestFor(user.id, id, "ask"),
     row.branch && github.getBranchSha(row.branch),

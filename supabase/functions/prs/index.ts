@@ -1,5 +1,6 @@
 import { GitHubError } from "../../../packages/github/src/index.ts";
 import { AuthError } from "../_shared/auth.ts";
+import { ApiError } from "../_shared/errors.ts";
 import { branchDeps, requireUser, startGitHub, userGitHub } from "../_shared/context.ts";
 import { getPr, listPrs, refresh, route, storedPr, toApiError, type InboxDeps } from "../_shared/inbox.ts";
 import { inboxStore } from "../_shared/inbox-store.ts";
@@ -12,6 +13,8 @@ import { ticketStore } from "../_shared/tickets-store.ts";
 import { getFiles, submitReview } from "../_shared/reviews.ts";
 import { squash } from "../_shared/one-commit.ts";
 import { startRun } from "../_shared/runs.ts";
+import { forgetSetups } from "../_shared/setups.ts";
+import { setupStore } from "../_shared/setups-store.ts";
 import { openSetupPull } from "../_shared/setup-pull.ts";
 import { updateBranch } from "../_shared/update-branch.ts";
 import { admin, json, serve } from "../_shared/server.ts";
@@ -22,7 +25,8 @@ serve(async (request) => {
   const user = await requireUser(db, request);
   const github = userGitHub(db, user.id);
   const runs = branchDeps(db, github);
-  const inbox: InboxDeps = { store: inboxStore(db), runs: runs.store, now: Date.now, github };
+  const setups = setupStore(db);
+  const inbox: InboxDeps = { store: inboxStore(db), runs: runs.store, setups, now: Date.now, github };
   const to = route(request.method, request.url);
   if (to.name === "detail" || to.name === "files" || to.name === "checkup" || to.name === "tickets") startGitHub(github);
   try {
@@ -43,6 +47,7 @@ serve(async (request) => {
     }
     return json(await getPr(inbox, user, to.id));
   } catch (error) {
+    if (error instanceof ApiError && error.code === "setup_incomplete") await forgetSetups(setups, user.id);
     // GitHub no longer accepts the token, for instance because the user revoked it.
     if (error instanceof GitHubError && error.status === 401) {
       throw new AuthError("unauthenticated", "sign in with GitHub again");

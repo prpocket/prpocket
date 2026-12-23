@@ -1,6 +1,7 @@
 import { createContext, use, useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 
+import { useGone } from "./gone";
 import { isWorking, takeTurns } from "./history";
 import { ApiError } from "./http";
 import type { HistoryFilter, PrSource, RunHistory, RunLine, RunView } from "./types";
@@ -16,6 +17,7 @@ interface Loaded extends RunHistory {
 
 /** Everything Claude did, and what is waiting. It lives above the tabs, so that the tab can count what waits. */
 export function useActivity(source: PrSource, onSignedOut: () => void) {
+  const gone = useGone();
   const [history, setHistory] = useState<Loaded | null>(null);
   const [filter, setFilter] = useState<HistoryFilter | null>(null);
   /** What GitHub said last about the runs that are working. */
@@ -158,7 +160,7 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
     working: (working ?? []).map((line): RunLine & Pick<RunView, "stages"> => (live[line.id] ? { ...line, state: live[line.id].state, stages: live[line.id].stages } : line)),
     week: history?.week,
     /** null while they are loaded, for the first time or for another filter. */
-    items: history?.filter === filter ? history.items : null,
+    items: history?.filter === filter ? history.items.filter((r) => !gone.has(r.id)) : null,
     more: history?.filter === filter && history.next !== undefined,
     loaded: history !== null,
     filter, error, refreshing, loadingMore, now, watch, show, load, refresh, choose, loadMore,

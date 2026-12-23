@@ -7,6 +7,7 @@ import { ConversationActions, type Talk } from "./ConversationActions";
 import { plainText, timeAgo } from "./logic";
 import { type Conversation, shortName } from "./review";
 import { LongText } from "./LongText";
+import { isSending } from "./soon";
 import type { PrThread } from "./types";
 
 /** The first and the last two say what it is about and where it stands. */
@@ -88,7 +89,7 @@ function Comment({ thread, now, selectable }: { thread: PrThread; now: number; s
           {shortName(thread.author)}
           {thread.isBot && <Text style={{ color: theme.muted, fontWeight: "400" }}> bot</Text>}
         </Text>
-        <Text style={[text.small, { color: theme.muted }]}>{timeAgo(thread.at, now)}</Text>
+        <Text style={[text.small, { color: theme.muted }]}>{isSending(thread) ? "Sending…" : timeAgo(thread.at, now)}</Text>
       </View>
       <LongText selectable={selectable} value={plainText(thread.body) || "(no readable text)"} />
     </>

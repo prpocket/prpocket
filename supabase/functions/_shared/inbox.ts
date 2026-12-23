@@ -10,6 +10,7 @@ import {
   type PullDetail,
 } from "../../../packages/github/src/index.ts";
 import { type Conversation, markConversations } from "../../../packages/github/src/conversations.ts";
+import type { Glance } from "../../../packages/github/src/glance.ts";
 import {
   badgesFor, botReview, isApproved, needsReply, newCommits, reviewersFor, reviewRequested,
   type Badge, type PrFacts, type Reviewer, type Role,
@@ -18,6 +19,7 @@ import { ApiError } from "./errors.ts";
 import { offerForPull, type OneCommit, type OneCommitReads } from "./one-commit.ts";
 import { type Home, readingHome } from "./home.ts";
 import { viewOf, type RunStore, type RunView } from "./runs.ts";
+import { type FoundSetup, placeOf, rememberedSetup, type SetupStore } from "./setups.ts";
 
 export interface PrRow {
   id: string;
@@ -65,6 +67,8 @@ export interface InboxStore {
   /** Puts PRs on a list. Updates what search says of known ones, their role included, keeping their id and facts. */
   savePulls(userId: string, role: Role, pulls: FoundPull[]): Promise<void>;
   saveFacts(userId: string, id: string, update: RowUpdate): Promise<void>;
+  /** Notes that these were looked at, and that nothing had changed. */
+  touch(userId: string, ids: string[], checkedAt: string): Promise<void>;
   deleteRows(userId: string, ids: string[]): Promise<void>;
 }
 
@@ -74,6 +78,7 @@ export type InboxGitHub = ForkInspector & OneCommitReads &
     | "searchOpenPulls"
     | "searchReviewPulls"
     | "getPull"
+    | "glance"
     | "listIssueComments"
     | "listReviewComments"
     | "listReviews"
@@ -95,6 +100,8 @@ export interface InboxDeps {
   /** A client holding this user's token. Only built when GitHub is needed. */
   github: () => Promise<InboxGitHub>;
   runs?: Pick<RunStore, "activeFor" | "latestFor">;
+  /** Forks that were ready for Claude a short while ago. */
+  setups?: SetupStore;
   now: () => number;
   /** PRs to read again in a refresh, although nothing says they changed. */
   readAgain?: (row: PrRow) => boolean;
@@ -155,6 +162,8 @@ export const REFRESH_GAP_MS = 60_000;
 export const MAX_FULL = 20;
 export const MAX_LIGHT = 20;
 const RECHECK_MS = 30 * 60_000;
+/** How long checks that look the same from afar are taken as unchanged. A workflow that waits for approval may not show from there. */
+export const TRUST_LOOK_MS = 2 * 3_600_000;
 /** How long a PR opened from a project stays available without being opened again. */
 export const KEEP_VISITED_MS = 30 * 86_400_000;
 const MAX_THREADS = 200;
@@ -190,10 +199,32 @@ function unsettled(row: PrRow, now: number): boolean {
   );
 }
 
-const conflictFacts = (pull: PullDetail, before: PrFacts | null) => ({
+const pullFacts = (pull: PullDetail, before: PrFacts | null) => ({
   conflict: pull.mergeable === null ? (before?.conflict ?? false) : !pull.mergeable,
   mergeablePending: pull.mergeable === null,
+  ...(pull.head && pull.baseBranch ? { between: { base: pull.baseBranch, head: pull.head } } : {}),
 });
+
+/** One look at many. Without it every one of them is read, as if it had changed. */
+async function lookAt(github: InboxGitHub, rows: PrRow[]): Promise<Map<string, Glance>> {
+  try {
+    const looks = await github.glance(rows);
+    return new Map(rows.flatMap((row, i) => (looks[i] ? [[row.id, looks[i]] as const] : [])));
+  } catch (error) {
+    if (stopsAll(error)) throw error;
+    console.error("could not look at several pull requests at once:", (error as Error).message);
+    return new Map();
+  }
+}
+
+function looksTheSame({ facts }: PrRow, look: Glance | undefined, now: number): boolean {
+  if (!look || !facts?.seen || facts.mergeablePending) return false;
+  return look.headSha === facts.headSha && look.conflict === facts.conflict && look.checks === facts.seen.look && now - facts.seen.at < TRUST_LOOK_MS;
+}
+
+/** What to compare the next look with. Nothing when checks are missing, or wait for an approval that doesn't show from afar. */
+const seenAs = (look: Glance | undefined, headSha: string, checks: Check[], now: number): Pick<PrFacts, "seen"> =>
+  look?.checks && look.headSha === headSha && checks.length > 0 && checks.every((c) => c.state !== "waiting_approval") ? { seen: { look: look.checks, at: now } } : {};
 
 const reviewFacts = (row: PrRow, pull: PullDetail, login: string, reviews: PullComment[], checks: Check[], asked: boolean): PrFacts => ({
   headSha: pull.headSha,
@@ -201,7 +232,7 @@ const reviewFacts = (row: PrRow, pull: PullDetail, login: string, reviews: PullC
   approved: isApproved(row.author ?? "", reviews),
   reviewRequested: reviewRequested(login, pull, asked),
   newCommits: newCommits(login, pull.headSha, reviews),
-  ...conflictFacts(pull, row.facts),
+  ...pullFacts(pull, row.facts),
   checks: checks.map((c) => c.state),
 });
 
@@ -223,14 +254,14 @@ async function readTalk(github: InboxGitHub, row: PrRow) {
   return { comments: [...issue, ...inline, ...reviews.map(({ commitId: _, ...review }) => review)], reviews, commits };
 }
 
-async function readAll(github: InboxGitHub, row: PrRow, pull: PullDetail, login: string, talk: ReturnType<typeof readTalk>) {
-  const [{ comments, reviews, commits }, checks] = await Promise.all([talk, github.listChecks(row.owner, row.repo, pull.headSha)]);
+async function readAll(github: InboxGitHub, row: PrRow, pull: PullDetail, login: string, talk: ReturnType<typeof readTalk>, reading = github.listChecks(row.owner, row.repo, pull.headSha)) {
+  const [{ comments, reviews, commits }, checks] = await Promise.all([talk, reading]);
   const facts: PrFacts = row.role === "reviewer" ? reviewFacts(row, pull, login, reviews, checks, !!row.facts?.reviewRequested) : {
     headSha: pull.headSha,
     needsReply: needsReply(login, comments, commits),
     approved: isApproved(login, reviews),
     botReview: botReview(login, comments, reviews, commits),
-    ...conflictFacts(pull, row.facts),
+    ...pullFacts(pull, row.facts),
     checks: checks.map((c) => c.state),
   };
   return { facts, comments, checks, reviews };
@@ -320,7 +351,7 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
     .filter((r) => !outdated(r) && (unsettled(r, deps.now()) || deps.readAgain?.(r)))
     .sort((a, b) => Date.parse(a.checkedAt ?? a.updatedAt) - Date.parse(b.checkedAt ?? b.updatedAt));
 
-  await pool([...share(full, MAX_FULL), ...share(light, MAX_LIGHT)], 4, async (row) => {
+  const read = async (row: PrRow, look?: Glance) => {
     try {
       const factsAt = outdated(row) ? startFacts(github, row, user.login, asked.has(keyOf(row))) : null;
       const pull = await github.getPull(row);
@@ -330,11 +361,13 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
         await deps.store.saveFacts(user.id, row.id, { facts: await factsAt(pull), factsUpdatedAt: row.updatedAt, checkedAt });
       } else {
         const checks = await github.listChecks(row.owner, row.repo, pull.headSha);
+        const { seen: _, ...before } = row.facts!;
         const facts = {
-          ...row.facts!,
+          ...before,
           headSha: pull.headSha,
-          ...conflictFacts(pull, row.facts),
+          ...pullFacts(pull, row.facts),
           checks: checks.map((c) => c.state),
+          ...seenAs(look, pull.headSha, checks, deps.now()),
         };
         await deps.store.saveFacts(user.id, row.id, { facts, checkedAt });
       }
@@ -342,7 +375,13 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
       // One unreadable repository must not hide the rest.
       if (stopsAll(error)) throw error;
     }
-  });
+  };
+  // One request tells which of the unchanged ones are worth reading again.
+  const quiet = share(light, MAX_LIGHT);
+  const [looks] = await Promise.all([quiet.length > 0 ? lookAt(github, quiet) : new Map<string, Glance>(), pool(share(full, MAX_FULL), 4, (row) => read(row))]);
+  const same = quiet.filter((r) => !deps.readAgain?.(r) && looksTheSame(r, looks.get(r.id), deps.now()));
+  if (same.length > 0) await deps.store.touch(user.id, same.map((r) => r.id), new Date(deps.now()).toISOString());
+  await pool(quiet.filter((r) => !same.includes(r)), 4, (row) => read(row, looks.get(row.id)));
 
   const syncedAt = new Date(deps.now()).toISOString();
   await deps.store.finishSync(user.id, syncedAt, reviews ? ["author", "reviewer"] : ["author"]);
@@ -395,7 +434,10 @@ export async function listPrs(
 type SetupReads = ForkInspector & Pick<GitHubRest, "findFork">;
 
 /** On someone else's PR Claude only reads, from the user's own copy of the project. */
-export async function readingSetup(github: SetupReads, row: Pick<PrRow, "owner" | "repo">, login: string): Promise<{ setup: SetupReport; home: Home | null }> {
+export const readingSetup = (github: SetupReads, row: Pick<PrRow, "owner" | "repo">, user: User, setups: SetupStore | undefined, now: number): Promise<FoundSetup> =>
+  rememberedSetup(setups, user.id, placeOf(false, row), now, () => findReadingSetup(github, row, user.login));
+
+async function findReadingSetup(github: SetupReads, row: Pick<PrRow, "owner" | "repo">, login: string): Promise<FoundSetup> {
   let home: Home | null;
   try {
     home = await readingHome(github, row, login);
@@ -463,6 +505,18 @@ export async function livePull(deps: InboxDeps, user: User, github: InboxGitHub,
   throw gone();
 }
 
+/** What decides the second half of a page. */
+interface Tip {
+  headSha: string;
+  baseBranch: string;
+  head: PullDetail["head"];
+}
+
+const sameTip = (a: Tip, b: Tip): boolean => {
+  const text = ({ headSha, baseBranch, head }: Tip) => JSON.stringify([headSha, baseBranch, head && [head.owner, head.repo, head.branch]]);
+  return text(a) === text(b);
+};
+
 /** One PR, read live from GitHub. Also brings the stored row up to date. */
 export async function getPr(deps: InboxDeps, user: User, id: string): Promise<PrDetail> {
   const row = await storedPr(deps, user, id);
@@ -476,17 +530,32 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
       deps.runs?.latestFor(user.id, row.id, "ask"),
     ]),
   );
-  const reading = theirs ? early(readingSetup(github, row, user.login)) : null;
+  const reading = theirs ? early(readingSetup(github, row, user, deps.setups, deps.now())) : null;
+  const follow = (tip: Tip) => {
+    const { head, baseBranch } = tip;
+    const checks = early(github.listChecks(row.owner, row.repo, tip.headSha));
+    const look = async (): Promise<FoundSetup> => ({ setup: await setupFor(github, head), home: head && { owner: head.owner, repo: head.repo } });
+    return {
+      tip,
+      checks,
+      setup: early(reading ?? (head ? rememberedSetup(deps.setups, user.id, placeOf(true, head), deps.now(), look) : look())),
+      behind: early(head && baseBranch ? behindFor(github, row, baseBranch, head) : Promise.resolve(null)),
+      // Someone else's branch is not the user's to rewrite.
+      offer: theirs ? undefined : early(offerForPull(github, row, tip, user.login, () => checks)),
+    };
+  };
+  // It mostly is where it was, so what depends on that starts now, and starts over when it moved.
+  const { headSha, between } = row.facts ?? {};
+  const guess = headSha && between ? follow({ headSha, baseBranch: between.base, head: between.head }) : null;
   const pull = await livePull(deps, user, github, row);
-  const { head } = pull;
-  const read = readAll(github, row, pull, user.login, talk);
+  const tip: Tip = { headSha: pull.headSha, baseBranch: pull.baseBranch ?? "", head: pull.head };
+  const rest = guess && sameTip(guess.tip, tip) ? guess : follow(tip);
   const [{ facts, comments, checks, reviews }, [{ conversations, canTriage }, run, question], { setup, home }, behindBy, oneCommit] = await Promise.all([
-    read,
+    readAll(github, row, pull, user.login, talk, rest.checks),
     extras,
-    reading ?? setupFor(github, head).then((setup) => ({ setup, home: head && { owner: head.owner, repo: head.repo } })),
-    head && pull.baseBranch ? behindFor(github, row, pull.baseBranch, head) : null,
-    // Someone else's branch is not the user's to rewrite.
-    theirs ? undefined : offerForPull(github, row, pull, user.login, async () => (await read).checks),
+    rest.setup,
+    rest.behind,
+    rest.offer,
   ]);
   const update = {
     title: pull.title,

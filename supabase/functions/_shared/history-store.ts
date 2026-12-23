@@ -27,6 +27,9 @@ export function historyStore(db: ReturnType<typeof admin>): HistoryStore {
     async followers(userId, id) {
       return (must(await rows().select().eq("user_id", userId).eq("follows", id).eq("mode", "change")) ?? []).map(toRun);
     },
+    async earlier(userId, id, most) {
+      return ((must(await db.rpc("earlier_runs", { of_user: userId, from_run: id, most })) ?? []) as Record<string, any>[]).map(toRun);
+    },
     async remove(userId, id, state) {
       const gone = must(await rows().delete().eq("user_id", userId).eq("id", id).eq("state", state).select("id"));
       if (!gone?.length) return false;
