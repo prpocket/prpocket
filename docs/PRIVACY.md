@@ -39,7 +39,7 @@ Your PRPocket session, in the iOS Keychain or Android Keystore. Signing out remo
 
 Your saved replies for reviews. They never leave the phone unless you post one, and they stay there when you sign out, for the next time you sign in with the same account. Delete them where you write a review, or by deleting your account. Your choice of AI, your last choice of model and whether you mostly contribute or maintain are kept the same way.
 
-A short copy of your lists (the first 15 pull requests in each, your projects, the issues you started on, and the projects it suggests) your newest inbox news, a copy of your own public GitHub profile and your GitHub username, in the same protected storage as your session, so the app opens at once. It holds no comments, code or tokens. Signing out or deleting your account removes it; on an iPhone it can outlive the app, like the session. A note that you have seen the welcome stays until you delete your account.
+A short copy of your lists (the first 15 pull requests in each, your projects, the issues you started on, and the projects it suggests), your newest inbox news, a copy of your own public GitHub profile and your GitHub username, in the same protected storage as your session, so the app opens at once. It holds no comments, code or tokens. Signing out or deleting your account removes it; on an iPhone it can outlive the app, like the session. A note that you have seen the welcome stays until you delete your account.
 
 The app loads profile pictures straight from github.com, so GitHub sees your phone's IP address.
 
