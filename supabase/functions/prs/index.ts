@@ -22,13 +22,13 @@ serve(async (request) => {
     if (to.name === "list") return json(await listPrs(inbox, user, to.cursor, to.role));
     if (to.name === "refresh") return json(await refresh(inbox, user));
     if (to.name === "files") return json(await getFiles(inbox, user, to.id));
-    if (to.name === "review") return json(await submitReview(inbox, user, to.id, await request.json().catch(() => ({}))));
-    if (to.name === "squash") return json(await squash(runs, user.id, to.id, await request.json().catch(() => ({}))));
+    if (to.name === "review") return json(await submitReview(inbox, user, to.id, (await request.json().catch(() => null)) ?? {}));
+    if (to.name === "squash") return json(await squash(runs, user.id, to.id, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "checkup") return json(await getCheckup(inbox, user, to.id));
     if (to.name === "setup") return json(await openSetupPull({ pr: runs.anyPr, github }, user.id, to.id));
     if (to.name === "updateBranch") return json(await updateBranch({ pr: runs.pr, store: runs.store, github }, user.id, to.id));
     if (to.name === "startRun") {
-      return json(await startRun(runs, user.id, to.id, await request.json().catch(() => ({}))));
+      return json(await startRun(runs, user.id, to.id, (await request.json().catch(() => null)) ?? {}));
     }
     return json(await getPr(inbox, user, to.id));
   } catch (error) {

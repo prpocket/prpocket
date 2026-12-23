@@ -19,7 +19,7 @@ serve(async (request) => {
   const to = issueRoute(request.method, request.url);
   try {
     if (to.name === "detail") return json(await getIssue(deps, user, to.id));
-    if (to.name === "startRun") return json(await startIssueRun(runs, store, user.id, to.id, await request.json().catch(() => ({}))));
+    if (to.name === "startRun") return json(await startIssueRun(runs, store, user.id, to.id, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "setup") {
       // Claude works in the user's own copy, as it does when they read someone else's pull request.
       const issue = await storedIssue(store, user.id, to.id);
