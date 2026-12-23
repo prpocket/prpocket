@@ -23,11 +23,11 @@ It is free for everyone, with no paid tier, and open source under the MIT licenc
 |---|---|
 | See which of your pull requests need you, and why | See everything open in your projects, sorted by whose turn it is |
 | Get a suggested next step for each one | Read the changes and the state of the checks |
-| Ask Claude to answer a review, fix a check, resolve a conflict or solve an issue | Approve, request changes, answer issues and set labels |
+| Ask Claude to answer a review, fix a check, resolve a conflict or solve an issue | Approve, request changes, comment on lines, answer issues, set labels and assign people |
 | Read the change, then push it as your own commit | Know when there are new commits since your review |
 | Combine your commits into one when a project wants that | Have Claude explain a pull request and point out risks before you review it |
 
-![Four screens for maintainers: a project's open pull requests by whose turn it is, a pull request explained by Claude, an issue, and choosing labels](docs/images/maintainers.png)
+![Four screens for maintainers: a project's open pull requests by whose turn it is, a pull request to review, a comment on one line, and the Manage sheet](docs/images/maintainers.png)
 
 Doing more for maintainers is a main goal. [Tell us what would help you](https://github.com/prpocket/prpocket/issues/new/choose).
 
@@ -59,6 +59,14 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 - Finding an issue to work on: which are free to take, which already have a pull request, and which are meant for newcomers.
 - **Solve an issue**: open one from a project, and Claude works on it in your fork, on the project's latest code. You read the change, push it, and open the pull request yourself. The app warns you when someone else is already on it.
 - For maintainers: answer an issue, close it, and set labels on issues and pull requests.
+- For maintainers: assign people, ask for reviews, close or reopen, and start a newcomer's waiting checks after seeing which build files they change.
+- Comment on single lines of a change, suggest a fix, and reply to or resolve review conversations.
+- A Claude tab with everything Claude did for you: what waits for you, what is running, and what came before. Run again, share or delete from there.
+- Choose a faster or stronger Claude model for each run, and ask for a second opinion on a change before you push it.
+- **Jira tickets**: for projects that use a public Jira, see its open tickets, find a free one, and let Claude work on it. No Jira sign-in.
+- The app opens at once with your last lists, even offline, and a short welcome explains how it works.
+- Hidden or direction-changing characters in code and file names are shown before you push, and renamed files say so.
+- A new look, with Apple's Liquid Glass on iOS 26 and a frosted version elsewhere.
 
 **Planned, not started:** comparing two AI agents on one task, and app store builds. See [the plan](docs/PLAN.md).
 

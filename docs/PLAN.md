@@ -34,21 +34,29 @@ Agreed in [API.md](API.md), being built in parallel. Move a line to "Done" once 
 - A checkup of what the project expects, by rules rather than AI.
 - One commit per pull request, when the user chooses it.
 - Settings, with account deletion.
-- Claude's report, questions that change nothing, and follow-ups. Not yet run on GitHub with the current workflow (version 6).
+- Claude's report, questions that change nothing, and follow-ups. Not yet run on GitHub from the app.
 - For maintainers: Claude explains someone else's pull request before you review it, reading only. It worked on a small test pull request on GitHub on 23 December 2026, started without the app. Not yet tried from a phone or on a large pull request.
 - The Projects tab for maintainers: everything open in a project, by whose turn it is. Saved replies for reviews.
 - Solving an issue: Claude works on a new branch in your fork, and you open the pull request on GitHub. It worked on a small test issue on GitHub on 23 December 2026, started without the app: solved in 59 seconds and pushed to the branch. Not yet tried from a phone or on a large project.
 - For maintainers: answering and closing issues, and labels. Not yet tried on GitHub.
+- For maintainers: a Manage sheet, waiting checks, and search on the board. Not yet tried on GitHub.
+- History of Claude's work: built, not yet tested on a phone.
+- Line comments, suggestions, replies and resolving: built, to be tested on a real project.
+- Workflow 7: model choice, second opinion, retry with a stronger model.
+- Public Jira tickets: read, and solve with Claude.
+- Instant opening, offline reading and a first-run welcome are built; still to test on real phones.
+- The glass look: built, seen only in a browser so far.
+- Audit done: lost answers, two phones at once, parallel token refresh, hidden characters. Open: atomic branch deletion, renamed projects and forks, a notice when comments are cut.
 - Project documents, issue templates and automatic checks (CI).
 
 ## Next
 
 1. **Notifications for real changes.** The first one arrived on an iPhone in Expo Go on 23 December 2026. One for a finished run or a changed pull request has not been seen yet. Expo Go on Android can't show them.
-2. **For maintainers:** ask maintainers what they miss most, then build that. Candidates: issues from Jira, for projects that don't use GitHub's, and assigning issues.
+2. **For maintainers:** ask maintainers what they miss most, then build that.
 3. **Comparing agents.** A second agent behind the `AgentAdapter` interface, the same task given to both, and the two changes side by side.
 4. **Store builds.** Test builds first (TestFlight and Google Play testing), then the stores. Needs a [privacy page](PRIVACY.md) at a public address, a contact address, a demo account for reviewers, screenshots, and testing on a real Android phone.
 
-Ideas without a date: check each requested change against Claude's new commits, and approve a waiting workflow run. That second one executes a stranger's code, so the app must show changed workflow files first.
+Idea without a date: check each requested change against Claude's new commits.
 
 ## What early tests taught us
 

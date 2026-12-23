@@ -15,8 +15,10 @@ This page covers the backend the PRPocket maintainers run. If someone else runs 
 | For each open pull request in your inbox: repository, number, title, link, last update, latest commit id, who opened it if it isn't yours, whether you are its author or a reviewer, and yes/no facts such as "has a conflict" and the state of its checks | To show the list quickly | Removed when a refresh finds the pull request closed, or when you delete your account |
 | The names of the projects you add, and the pull requests you open from them, with the same details as above | To show them again | Until you remove the project; its pull requests go 30 days after you last opened them. All of it when you delete your account |
 | For each issue you open from a project: repository, number, title and link, and the branch in your fork once Claude starts on it | To open it again, and to know where the work is | Removed when you stop working on it, or when you delete your account. One you only looked at goes when you open another issue more than 30 days later |
+| Which public Jira a project uses | To show its tickets | Until you remove the project |
+| For a Jira ticket you open: its key, title and link | To open it again | Like an issue's |
 | When your inbox was last refreshed | To limit how often we ask GitHub | Until you delete your account |
-| For each Claude run: the full instruction, the repository, branch and commit ids, its state, a link to the log, Claude's report or answer, which earlier run it continues, and the reason if it made no change | To follow the run and show it again | Until you delete your account, even after the pull request closes |
+| For each Claude run: the full instruction, the repository, branch and commit ids, the project, number and title of the pull request or issue, which model strength you chose, its state, a link to the log, Claude's report or answer, which earlier run it continues, and the reason if it made no change | To follow the run and show it again | Until you delete the run or your account, even after the pull request closes |
 | If you turn notifications on: an address for your phone, made by Expo, and when we last looked for news for you | To send you notifications | Until you turn them off, sign out with a connection, or delete your account |
 | Short-lived sign-in codes | To finish signing in safely | They work for 2 to 10 minutes. Unused ones are removed at a later sign-in |
 | Your account and sessions in Supabase's sign-in system, with a made-up email address built from your GitHub user number. Supabase notes the IP address and may note the device type of a session | To keep you signed in | A session is removed when you sign out. The rest goes when you delete your account |
@@ -31,7 +33,9 @@ The backend also writes short technical logs when something fails. They can name
 
 Your PRPocket session, in the iOS Keychain or Android Keystore. Signing out removes it. On an iPhone it can outlive the app, so sign out before you uninstall.
 
-Your saved replies for reviews. They never leave the phone unless you post one, and they stay there when you sign out, for the next time you sign in with the same account. Delete them where you write a review, or by deleting your account.
+Your saved replies for reviews. They never leave the phone unless you post one, and they stay there when you sign out, for the next time you sign in with the same account. Delete them where you write a review, or by deleting your account. Your last choice of Claude model is kept the same way.
+
+A short copy of your lists (the first 15 pull requests in each, your projects, the issues you started on) and your GitHub username, in the same protected storage as your session, so the app opens at once. It holds no comments, code or tokens. Signing out or deleting your account removes it; on an iPhone it can outlive the app, like the session. A note that you have seen the welcome stays until you delete your account.
 
 The app loads profile pictures straight from github.com, so GitHub sees your phone's IP address.
 
@@ -40,9 +44,10 @@ While notifications are on, the backend reads your pull requests from GitHub eve
 ## Who else handles your data
 
 - **Supabase** hosts the backend and database. ([Privacy policy](https://supabase.com/privacy))
-- **GitHub** receives what you do through PRPocket: starting a run, pushing a change, posting a review or an answer, changing labels. ([Privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement))
+- **GitHub** receives what you do through PRPocket: starting a run, pushing a change, posting a review, a comment on a line, a reply or an answer, changing labels, assigning someone, asking for a review, closing, reopening or starting checks. It does these as you, where others can see them. The names you search for go to GitHub too. PRPocket stores neither those names nor your comments. ([Privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement))
 - **Expo**, and then **Apple** or **Google**, deliver notifications if you turn them on. They receive your phone's address, the pull request's repository, number and title (for an issue, its repository and number), and what happened, such as "A check failed". Never a comment or Claude's words. ([Expo's privacy policy](https://expo.dev/privacy))
-- **Anthropic** receives your instruction, the earlier request and result when you reply to Claude, and the project's code when Claude runs. If you ask about someone else's pull request, that includes its description, commits and code. For an issue, it includes the issue's text and the comments you pick. This happens in GitHub Actions in **your own fork**, with **your own** Claude account. PRPocket's backend never contacts Anthropic. ([Privacy policy](https://www.anthropic.com/legal/privacy))
+- **Atlassian or Apache**: for a project with a public Jira, PRPocket's backend asks that Jira for tickets, without your name or account.
+- **Anthropic** receives your instruction, the earlier request and result when you reply to Claude, and the project's code when Claude runs. If you ask about someone else's pull request, that includes its description, commits and code. For an issue or a Jira ticket, it includes its text and the comments you pick. This happens in GitHub Actions in **your own fork**, with **your own** Claude account. PRPocket's backend never contacts Anthropic. ([Privacy policy](https://www.anthropic.com/legal/privacy))
 
 **In a public fork, a run is public.** Anyone may read its log, which includes your instruction and Claude's report or answer. A reply also repeats the earlier request and result there. Don't write anything private in an instruction.
 
@@ -50,7 +55,7 @@ The maintainers who run the backend can technically reach the stored data. They 
 
 ## Delete your data
 
-Delete your account in the app's **Settings**. That removes, at once, your account, tokens, inbox and runs from the database. It can't be undone. Supabase's logs, and backups if there are any, expire on their own schedule.
+Delete your account in the app's **Settings**. That removes, at once, your account, tokens, inbox and runs from the database. It can't be undone. You can also delete a single finished run on its page; its log on GitHub stays. Supabase's logs, and backups if there are any, expire on their own schedule.
 
 If you can't use the app, open an issue asking for deletion. Write nothing private in it; your GitHub username is enough to find the account.
 
