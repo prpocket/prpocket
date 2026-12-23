@@ -100,9 +100,9 @@ test("reads the history page by page, and deletes from it", async () => {
 test("starts and confirms runs with a JSON body", async () => {
   const view = { id: "r1", state: "queued", instruction: "fix", createdAt: "2026-12-22T00:00:00Z" };
   const { prs, calls } = source(() => Response.json(view));
-  await prs.startRun("p1", "fix", "key", { mode: "ask", follows: "r0" });
+  await prs.startRun("p1", "fix", "key", { mode: "ask", model: "faster", follows: "r0" });
   assert.equal(calls[0].url, "https://x.test/functions/v1/prs/p1/runs");
-  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), { instruction: "fix", requestKey: "key", mode: "ask", follows: "r0" });
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), { instruction: "fix", requestKey: "key", mode: "ask", model: "faster", follows: "r0" });
   await prs.confirmRun("r1", "abc");
   assert.equal(calls[1].url, "https://x.test/functions/v1/runs/r1/confirm");
   assert.deepEqual(JSON.parse(String(calls[1].init?.body)), { stagedSha: "abc" });

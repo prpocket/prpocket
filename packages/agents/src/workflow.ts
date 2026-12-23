@@ -33,6 +33,7 @@ function steps(tools: Tools): string {
   if (tools.kind === "none") return "";
   if (tools.kind === "maven") {
     return `      - uses: actions/setup-java@v5
+        if: inputs.mode != 'ask'
         with:
           distribution: temurin
           java-version: 21 # Change this if the project needs another version
@@ -42,8 +43,11 @@ function steps(tools: Tools): string {
   // The runner's own Node is enough when there is nothing to install.
   if (!tools.install) return "";
   return `      - uses: actions/setup-node@v6
+        if: inputs.mode != 'ask'
         with:
           ${tools.nvmrc ? "node-version-file: .nvmrc" : "node-version: lts/*"}
+          # Installing doesn't hold Claude up, but restoring a cache would. This machine also holds your Claude token.
+          package-manager-cache: false
 
       # Claude can read and edit while this runs. Both scripts wait for it.
       - name: Install dependencies in the background
@@ -71,7 +75,10 @@ const checkCommand = (tools: Tools): string | null =>
   tools.check && tools.install ? "bash /tmp/prpocket-check.sh" : tools.check;
 
 /** Raise when forks should be offered a new copy. */
-export const WORKFLOW_VERSION = "prpocket-workflow: 6";
+export const WORKFLOW_VERSION = "prpocket-workflow: 7";
+
+/** The user's choice of model, as one of two fixed arguments. Nothing from the input itself gets through. The aliases follow Anthropic's newest models. */
+const MODEL = "${{ inputs.model == 'faster' && '--model haiku' || inputs.model == 'stronger' && '--model opus' || '' }}";
 
 /** A shell function that tries a read again after a brief failure. Prints only what the successful try printed. */
 const RETRY = `retry() {
@@ -135,6 +142,11 @@ on:
       commit:
         description: The commit of that pull request to read
         default: ""
+      model:
+        description: How strong a model Claude uses. "automatic" leaves it to Claude
+        type: choice
+        options: [automatic, faster, stronger]
+        default: automatic
 
 concurrency:
   group: prpocket-fix-\${{ inputs.branch }}-\${{ inputs.mode }}
@@ -187,7 +199,7 @@ ${steps(tools)}      - uses: anthropics/claude-code-action@v1
           claude_code_oauth_token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: \${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
-            You are on a new staging branch for an open pull request. Do this task:
+            You are on a new staging branch. Do this task:
 
             \${{ inputs.instruction }}
 
@@ -208,6 +220,7 @@ ${tools.install ? "            Dependencies are still installing. Before running
             Never force push and never push to another branch.
             Before you commit, read your own change with git diff. Check it against each thing you were asked for,
             and fix or undo what doesn't belong.
+            Write the commit message as the project's guide asks, or else like its recent commits. The user's own commit will carry it.
             If the task can't be done or is unclear, commit nothing and say why.
 
             End with a short report in plain words, for someone reading on a phone. Use one line for each item,
@@ -218,9 +231,11 @@ ${tools.install ? "            Dependencies are still installing. Before running
             NOT DONE: something you were asked for and didn't do - why (leave out if there is none)
             TESTS: passed, failed or not run - which command, and any failure
             UNSURE: something the user should check before pushing (leave out if there is none)
+            Don't mention committing or pushing: the user approves the change first, so for them nothing is pushed yet.
             Be honest: say TESTS: passed only if you ran them and saw them pass.
             The report is public, so include no secrets.
           claude_args: |
+            ${MODEL}
             --max-turns 40
             --permission-mode acceptEdits
             --allowedTools "Edit,Write,${tools.install ? "Bash(bash /tmp/prpocket-wait.sh)," : ""}${checkCommand(tools) ? `Bash(${checkCommand(tools)}),` : ""}Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git merge:*),Bash(git push origin HEAD)"
@@ -232,18 +247,19 @@ ${tools.install ? "            Dependencies are still installing. Before running
           claude_code_oauth_token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: \${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
-            You are looking at the branch of an open pull request. Answer this question about it:
+            You are on a branch the user works on. Answer this question about it:
 
             \${{ inputs.instruction }}
 
             The original project's latest code is already fetched as \${{ steps.upstream.outputs.ref }}.
-            "git diff \${{ steps.upstream.outputs.ref }}...HEAD" shows what the pull request changes.
+            "git diff \${{ steps.upstream.outputs.ref }}...HEAD" shows what the branch changes.
             Change nothing: you can only read here. If the question asks for a change, describe how you would do it.
 
             Look at the code before you answer, and name the files and lines you rely on. Say what you couldn't confirm.
             Start with the answer itself, in plain words, for someone reading on a phone. Stay under 400 words.
             The answer is public, so include no secrets.
           claude_args: |
+            ${MODEL}
             --max-turns 30
             --permission-mode default
             --allowedTools "Bash(git status:*),Bash(git diff:*),Bash(git log:*)"
@@ -330,6 +346,7 @@ ${passOn("steps.claude.outputs.execution_file || steps.ask.outputs.execution_fil
             Start with the answer itself, in plain words, for someone reading on a phone. Stay under 450 words.
             The answer is public, so include no secrets.
           claude_args: |
+            ${MODEL}
             --max-turns 40
             --permission-mode default
             --setting-sources user

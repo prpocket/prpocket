@@ -8,6 +8,8 @@ import { Icon, SectionTitle, text } from "../ui";
 import { issueInstruction, tooLong } from "./issue";
 import { plainText } from "./logic";
 import { ModeChoice } from "./ModeChoice";
+import { ModelChoice, useModel } from "./ModelChoice";
+import { withModel } from "./models";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
 import type { IssueView, RunMode, RunView } from "./types";
@@ -22,6 +24,7 @@ interface Props {
 export function IssueSheet({ issue, onClose, onStarted }: Props) {
   const theme = useTheme();
   const [mode, setMode] = useState<RunMode>("change");
+  const [model, setModel] = useModel();
   const [words, setWords] = useState("");
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [reading, setReading] = useState(false);
@@ -41,12 +44,12 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
     setPicked(next);
   };
   const send = async () => {
-    const same = `${mode} ${instruction}`;
+    const same = `${mode} ${model} ${instruction}`;
     if (request.current.text !== same) request.current = { text: same, key: Crypto.randomUUID() };
     setBusy(true);
     setError(null);
     try {
-      onStarted(await prSource.startRun(issue.id, instruction, request.current.key, { mode, onIssue: true }));
+      onStarted(await prSource.startRun(issue.id, instruction, request.current.key, { mode, ...withModel(model), onIssue: true }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
       setBusy(false);
@@ -72,6 +75,7 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
         onChangeText={setWords}
         style={[styles.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.accent }]}
       />
+      <ModelChoice model={model} onModel={setModel} disabled={busy} />
       <Button icon="sparkle-fill" label={mode === "ask" ? "Ask Claude" : "Solve with Claude"} busy={busy} disabled={missing || over > 0} onPress={() => void send()} />
       <Text style={[text.small, { color: theme.muted }]}>
         {mode === "ask"

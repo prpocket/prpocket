@@ -29,7 +29,7 @@ function setup() {
       if (row) row.state = to;
       return row !== undefined;
     },
-    latestFor: async () => null,
+    latestFor: async (user, prId, mode) => rows.filter((r) => r.user === user && r.prId === prId && r.mode === mode).at(-1) ?? null,
     activeFor: async () => [],
   };
   const branches: Record<string, string> = { fix: "a1" };
@@ -129,7 +129,8 @@ test("start, follow, review and push", async () => {
   const staged = await getRun(deps, "u", ID);
   assert.deepEqual([staged.state, staged.stagedSha], ["staged", "b2"]);
   assert.equal(world.branches.fix, "a1", "nothing moves before the user confirms");
-  assert.equal((await getDiff(deps, "u", ID)).files[0].patch, "+x");
+  const shown = await getDiff(deps, "u", ID);
+  assert.deepEqual([shown.files[0].patch, shown.message], ["+x", "m"]);
   await assert.rejects(confirmRun(deps, "u", ID, { stagedSha: "other" }), { code: "staged_changed" });
   assert.equal((await confirmRun(deps, "u", ID, { stagedSha: "b2" })).state, "confirmed");
   assert.equal(world.branches.fix, "own:a1:b2", "the user's own commit, not Claude's");
@@ -446,15 +447,40 @@ test("a question runs next to a staged change, is answered, and leads back to it
   const ask = await startRun(deps, "u", PR, { ...next, mode: "ask" });
   assert.deepEqual([ask.mode, ask.replaces, world.inputs.mode, world.inputs.start], ["ask", undefined, "ask", STAGING]);
   assert.deepEqual(state(), ["staged", "queued"]);
+  assert.match(world.inputs.instruction, /"git diff a1 HEAD" shows exactly that change/);
   world.note = "Because of a.js.";
   finish(world);
   const answered = await getRun(deps, "u", SECOND);
   assert.deepEqual([answered.state, answered.answer, answered.report], ["answered", "Because of a.js.", undefined]);
+  const change = await getRun(deps, "u", ID);
+  assert.deepEqual([change.state, change.question?.id, change.question?.answer], ["staged", SECOND, "Because of a.js."], "shown with the change it is about");
 
   world.id = "77777777-7777-4777-8777-777777777777";
   const doIt = await startRun(deps, "u", PR, { instruction: "Do it", requestKey: world.id, follows: SECOND });
   assert.deepEqual([doIt.replaces, world.inputs.start, state()], [ID, STAGING, ["replaced", "answered", "queued"]]);
   assert.match(world.inputs.instruction, /Because of a\.js/);
+});
+
+test("a retry of a failed follow-up goes on from the change that came back", async () => {
+  const { deps, world, state } = await reported();
+  await startRun(deps, "u", PR, next);
+  finish(world, "failure");
+  await getRun(deps, "u", SECOND);
+  world.id = "77777777-7777-4777-8777-777777777777";
+  const again = await startRun(deps, "u", PR, { instruction: "Try again", requestKey: world.id, follows: SECOND, model: "stronger" });
+  assert.deepEqual([again.replaces, again.model, world.inputs.start, world.inputs.model], [ID, "stronger", STAGING, "stronger"]);
+  assert.match(world.inputs.instruction, /shorter please/);
+  assert.deepEqual(state(), ["replaced", "failed", "queued"]);
+});
+
+test("a model is one of two choices, and only sent to a workflow that takes it", async () => {
+  const { deps, world, state } = await reported();
+  await assert.rejects(startRun(deps, "u", PR, { ...next, model: "opus --dangerously-skip-permissions" }), { code: "invalid_request" });
+  world.workflow = world.workflow.replace(WORKFLOW_VERSION, "prpocket-workflow: 6");
+  await assert.rejects(startRun(deps, "u", PR, { ...next, model: "faster" }), { code: "setup_incomplete", message: /or choose Automatic/i });
+  assert.deepEqual(state(), ["staged"]);
+  assert.equal((await startRun(deps, "u", PR, { ...next, mode: "ask" })).model, undefined, "that copy still answers questions");
+  assert.equal("model" in world.inputs, false);
 });
 
 test("an older workflow still makes changes, but is not sent questions or follow-ups", async () => {

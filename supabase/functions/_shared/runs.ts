@@ -1,11 +1,11 @@
 // Starting Claude on a PR, following it, and moving the PR branch once the user
 // confirms. Storage and GitHub are injected, so it is testable offline.
-import { type AgentTask, ClaudeWorkflowAdapter, type GitHubClient, type HeadRef, type RunHandle, type RunMode, stagingBranchFor } from "../../../packages/agents/src/index.ts";
+import { type AgentTask, ClaudeWorkflowAdapter, type GitHubClient, type HeadRef, type RunHandle, type RunMode, type RunModel, stagingBranchFor } from "../../../packages/agents/src/index.ts";
 import { readReport, type RunReport } from "../../../packages/agents/src/report.ts";
 import { type JobStep, type Stage, stagesOf } from "../../../packages/agents/src/stages.ts";
-import { checkForkSetup, type ForkInspector } from "../../../packages/agents/src/setup.ts";
+import { checkForkSetup, type ForkInspector, type SetupReport } from "../../../packages/agents/src/setup.ts";
 import { GitHubError, type Comparison, type GitHubRest } from "../../../packages/github/src/index.ts";
-import { type ChangedFile, decidedFiles, noteFor } from "../../../packages/github/src/staged.ts";
+import { type ChangedFile, type CommitNode, decidedFiles, messageFor, noteFor } from "../../../packages/github/src/staged.ts";
 import { placeOf, type RunAbout } from "./about.ts";
 import { ApiError } from "./errors.ts";
 import { readingHome } from "./home.ts";
@@ -30,13 +30,15 @@ export interface RunRow {
   mode: RunMode;
   /** The earlier run this one builds on or refers to. */
   follows: string | null;
+  /** The user's choice. Null leaves it to Claude. */
+  model: RunModel | null;
   logUrl: string | null;
   /** Stored with the run, because the pull request's own row goes when it closes. Null on old runs. */
   about: RunAbout | null;
   createdAt: string;
 }
 
-export type NewRun = Pick<RunRow, "id" | "prId" | "requestKey" | "instruction" | "mode" | "follows" | "about" | "createdAt">;
+export type NewRun = Pick<RunRow, "id" | "prId" | "requestKey" | "instruction" | "mode" | "follows" | "model" | "about" | "createdAt">;
 export type RunPatch = Partial<Pick<RunRow, "handle" | "state" | "stagedSha" | "reason" | "note" | "logUrl">>;
 
 export interface RunStore {
@@ -61,6 +63,10 @@ export interface RunView {
   stagedSha?: string;
   reason?: string;
   mode: RunMode;
+  /** Missing when it was left to Claude. */
+  model?: RunModel;
+  /** On a change that waits to be pushed: the last question about it, such as a second opinion. Only from GET /runs/:id. */
+  question?: RunView;
   /** What Claude says it did, on a finished change. */
   report?: RunReport;
   /** Claude's answer to a question, as Markdown. */
@@ -94,6 +100,7 @@ export const viewOf = (run: RunRow): RunView => ({
   ...(run.stagedSha && (run.state === "staged" || run.state === "confirmed") ? { stagedSha: run.stagedSha } : {}),
   ...(run.reason ? { reason: run.reason } : {}),
   mode: run.mode,
+  ...(run.model ? { model: run.model } : {}),
   ...(run.note && run.mode === "change" ? { report: readReport(run.note) } : {}),
   ...(run.note && run.mode === "ask" ? { answer: run.note } : {}),
   ...(run.follows && buildsOn(run) ? { replaces: run.follows } : {}),
@@ -135,6 +142,7 @@ export interface RunRequest {
   includeFailures?: unknown;
   mode?: unknown;
   follows?: unknown;
+  model?: unknown;
 }
 
 function checkedRequest(body: RunRequest) {
@@ -146,7 +154,23 @@ function checkedRequest(body: RunRequest) {
   if (body.mode !== undefined && body.mode !== "change" && body.mode !== "ask") throw new ApiError("invalid_request", "mode must be change or ask");
   const mode: RunMode = body.mode ?? "change";
   if (body.follows !== undefined && typeof body.follows !== "string") throw new ApiError("invalid_request", "follows must be a run id");
-  return { instruction, requestKey, mode, follows: body.follows };
+  if (body.model !== undefined && body.model !== "faster" && body.model !== "stronger") throw new ApiError("invalid_request", "model must be faster or stronger");
+  const model: RunModel | undefined = body.model;
+  return { instruction, requestKey, mode, follows: body.follows, model };
+}
+
+/** The first workflow versions that take these. GitHub refuses to start a copy with an input it doesn't know. */
+const TAKES_QUESTIONS = 6;
+const TAKES_MODEL = 7;
+
+/** `update` is where the app offers the newer workflow. */
+function checkVersion({ version = 0 }: SetupReport, { mode, model }: ReturnType<typeof checkedRequest>, { start }: Continued, update: string) {
+  if ((mode === "ask" || start) && version < TAKES_QUESTIONS) {
+    throw new ApiError("setup_incomplete", `Questions and follow-ups need the newer Claude workflow. ${update}, merge it, then try again.`);
+  }
+  if (model && version < TAKES_MODEL) {
+    throw new ApiError("setup_incomplete", `Choosing a model needs the newer Claude workflow. ${update}, merge it, then try again. Or choose Automatic.`);
+  }
 }
 
 async function checkSetup(github: RunGitHub, home: { owner: string; repo: string }) {
@@ -176,17 +200,15 @@ export async function startRun(deps: RunDeps, userId: string, prId: string, body
   if (!home) throw new ApiError("setup_incomplete", `Claude reads in your own fork. Fork ${row.owner}/${row.repo} on GitHub first.`);
   const setup = await checkSetup(github, home);
   const from = await continued(deps, github, userId, prId, request.follows, pull.head);
-  if (setup.outdated && (mode === "ask" || from.start)) {
-    throw new ApiError("setup_incomplete", "Questions and follow-ups need the newer Claude workflow. On the pull request, tap \"A better Claude workflow is available\", merge it, then try again.");
-  }
+  checkVersion(setup, request, from, 'On the pull request, tap "A better Claude workflow is available"');
 
   // Claude can't open the original project's logs, so the errors go along with the task.
   const instruction = request.instruction + (body.includeFailures === true ? await failuresOf(github, row, pull.headSha) : "");
   const about: RunAbout = { kind: "pr", owner: row.owner, repo: row.repo, number: row.number, title: pull.title };
   return begin(deps, userId, prId, about, { ...request, instruction }, from, `${home.owner}/${home.repo}`, (adapter, task) =>
     reading
-      ? adapter.read({ pr: row, home: { owner: home.owner, repo: home.repo }, sha: pull.headSha, instruction: task })
-      : adapter.dispatch({ pr: row, head: pull.head!, mode, start: from.start, instruction: task }),
+      ? adapter.read({ pr: row, home: { owner: home.owner, repo: home.repo }, sha: pull.headSha, instruction: task, model: request.model })
+      : adapter.dispatch({ pr: row, head: pull.head!, mode, start: from.start, instruction: task, model: request.model }),
   );
 }
 
@@ -202,14 +224,12 @@ export async function startIssueRun(deps: RunDeps, issues: Pick<IssueStore, "get
   if (!home) throw new ApiError("setup_incomplete", `Claude works in your own fork. Fork ${issue.owner}/${issue.repo} on GitHub first.`);
   const setup = await checkSetup(github, home);
   const from = await continued(deps, github, userId, issueId, request.follows, issue.branch);
-  if (setup.outdated && (mode === "ask" || from.start)) {
-    throw new ApiError("setup_incomplete", "Questions and follow-ups need the newer Claude workflow. On the issue, tap \"Update the Claude workflow\", merge it, then try again.");
-  }
+  checkVersion(setup, request, from, 'On the issue, tap "Update the Claude workflow"');
   const about: RunAbout = { kind: "issue", owner: issue.owner, repo: issue.repo, number: issue.number, title: issue.title };
   return begin(deps, userId, issueId, about, request, from, `${home.owner}/${home.repo}`, async (adapter, task) => {
     // Only now is it certain that no other change is waiting on this branch.
     const head = from.start && issue.branch ? { owner: issue.branch.owner, repo: issue.branch.repo, branch: issue.branch.branch } : await prepareBranch(github, issues, userId, issue, home, mode === "change");
-    const handle = await adapter.dispatch({ pr: issue, head, mode, start: from.start, instruction: task });
+    const handle = await adapter.dispatch({ pr: issue, head, mode, start: from.start, instruction: task, model: request.model });
     return { ...handle, issue: `${issue.owner}/${issue.repo}#${issue.number}` };
   });
 }
@@ -235,7 +255,7 @@ async function begin(
   userId: string,
   prId: string,
   about: RunAbout,
-  { instruction, requestKey, mode }: ReturnType<typeof checkedRequest>,
+  { instruction, requestKey, mode, model }: ReturnType<typeof checkedRequest>,
   { earlier, base }: Continued,
   where: string,
   dispatch: (adapter: ClaudeWorkflowAdapter, task: string) => Promise<RunHandle>,
@@ -244,6 +264,7 @@ async function begin(
   const run: NewRun = {
     id: deps.newId(), prId, requestKey, instruction, mode,
     follows: base?.id ?? earlier?.id ?? null, about,
+    model: model ?? null,
     createdAt: new Date(deps.now()).toISOString(),
   };
   // A follow-up takes the place of the change it builds on, which comes back if this doesn't work out.
@@ -266,7 +287,7 @@ async function begin(
   let handle: RunHandle;
   try {
     const adapter = new ClaudeWorkflowAdapter(await deps.github(), () => run.id);
-    handle = await dispatch(adapter, earlier ? instruction + contextOf(earlier) : instruction);
+    handle = await dispatch(adapter, earlier ? instruction + (mode === "ask" && base ? whereIs(base) : "") + contextOf(earlier) : instruction);
   } catch (error) {
     const message = startFailure(error, where);
     await deps.store.update(userId, run.id, { state: "failed", reason: message.message });
@@ -277,10 +298,10 @@ async function begin(
   return viewOf((await deps.store.get(userId, run.id))!);
 }
 
-/** The finished change a follow-up continues, if any. A question about one leads back to it. */
+/** The finished change a follow-up continues, if any. A question about one leads back to it, and so does a follow-up that failed. */
 async function unpushed(deps: RunDeps, userId: string, run: RunRow): Promise<RunRow | null> {
   let at: RunRow | null = run;
-  for (let i = 0; at?.mode === "ask" && at.follows && i < 10; i++) at = await deps.store.get(userId, at.follows);
+  for (let i = 0; at?.follows && (at.mode === "ask" || (at.state === "failed" && buildsOn(at))) && i < 10; i++) at = await deps.store.get(userId, at.follows);
   return at?.mode === "change" && at.state === "staged" && at.handle ? at : null;
 }
 
@@ -297,6 +318,10 @@ async function startFrom(github: RunGitHub, base: RunRow, head: HeadRef): Promis
   }
   return { branch: stagingBranch, sha };
 }
+
+/** Compared with the original project, the change would be mixed up with everything else on the branch. */
+const whereIs = ({ handle }: RunRow): string =>
+  `\n\nYour change is on this branch and not pushed yet. "git diff ${handle!.beforeSha} HEAD" shows exactly that change.`;
 
 const MAX_CONTEXT = 4_000;
 
@@ -401,7 +426,8 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
       note: "note" in status && status.note ? status.note : null,
     });
   const stages = stagesOf(steps).map((s) => (run.mode === "ask" && s.label === "Making the change" ? { ...s, label: "Reading the code" } : s));
-  return { ...viewOf(saved), ...(status.state === "staged" || status.state === "answered" ? {} : { stages }) };
+  const asked = saved.state === "staged" && run.mode === "change" ? await deps.store.latestFor(userId, run.prId, "ask") : null;
+  return { ...viewOf(saved), ...(asked?.follows === run.id && asked.state !== "discarded" ? { question: viewOf(asked) } : {}), ...(status.state === "staged" || status.state === "answered" ? {} : { stages }) };
 }
 
 /**
@@ -452,9 +478,9 @@ export async function getDiff(deps: RunDeps, userId: string, id: string) {
   const stagedSha = await github.getBranchSha({ ...head, branch: stagingBranch });
   if (!stagedSha) throw noRun();
   const compared: Comparison = await github.compare(head.owner, head.repo, beforeSha, stagedSha);
-  const pr = await deps.pr(userId, run.prId);
+  const [pr, commits] = await Promise.all([deps.pr(userId, run.prId), github.commitsSince(head.owner, head.repo, beforeSha, stagedSha)]);
   const [merge, oneCommit] = await Promise.all([
-    mergeReview(deps, github, userId, run, compared, stagedSha),
+    mergeReview(deps, github, userId, run, compared, commits ?? [], stagedSha),
     pr ? offerForPush(github, pr, beforeSha, stagedSha) : undefined,
   ]);
 
@@ -474,6 +500,8 @@ export async function getDiff(deps: RunDeps, userId: string, id: string) {
     files,
     ...(merge ? { merge: { from: merge.from, otherFiles: merge.otherFiles } } : {}),
     truncated,
+    // What confirmRun gives the commit.
+    ...(commits?.length ? { message: messageFor(commits) } : {}),
     compareUrl: `https://github.com/${head.owner}/${head.repo}/compare/${beforeSha}...${stagedSha}`,
     ...(oneCommit ? { oneCommit } : {}),
   };
@@ -484,11 +512,10 @@ export async function getDiff(deps: RunDeps, userId: string, id: string) {
  * work that is already there. This leaves the files where something was decided.
  * Null for any other change, or when it can't be told apart for certain.
  */
-async function mergeReview(deps: RunDeps, github: RunGitHub, userId: string, run: RunRow, full: Comparison, stagedSha: string) {
+async function mergeReview(deps: RunDeps, github: RunGitHub, userId: string, run: RunRow, full: Comparison, commits: CommitNode[], stagedSha: string) {
   const { head, beforeSha } = run.handle!;
   if (full.truncated) return null;
-  const commits = await github.commitsSince(head.owner, head.repo, beforeSha, stagedSha);
-  const merged = [...new Set((commits ?? []).flatMap((c) => c.parents.slice(1)))];
+  const merged = [...new Set(commits.flatMap((c) => c.parents.slice(1)))];
   const pr = merged.length === 1 ? await deps.pr(userId, run.prId) : null;
   if (!pr) return null;
   const { baseBranch } = await github.getPull(pr);

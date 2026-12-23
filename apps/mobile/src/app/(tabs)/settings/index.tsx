@@ -6,6 +6,7 @@ import { ActivityIndicator, Alert, AppState, StyleSheet, Text, View } from "reac
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
 import { ApiError } from "../../../inbox/http";
+import { forgetModel } from "../../../inbox/ModelChoice";
 import { forgetReplies } from "../../../inbox/SavedReplies";
 import { prSource } from "../../../inbox/source";
 import type { Me } from "../../../inbox/types";
@@ -74,7 +75,7 @@ export default function SettingsScreen() {
     setBusy("delete");
     try {
       await prSource.deleteAccount();
-      if (session) await forgetReplies(session.user.id);
+      if (session) await Promise.all([forgetReplies(session.user.id), forgetModel(session.user.id)]);
     } catch (e) {
       setBusy(null);
       if (e instanceof ApiError && e.code === "unauthenticated") {
@@ -91,7 +92,7 @@ export default function SettingsScreen() {
   const confirmDelete = () =>
     Alert.alert(
       "Delete your account and data?",
-      "PRPocket removes:\n• the GitHub tokens it stored for you\n• your list of pull requests\n• your projects\n• your Claude run history\n• the saved replies on this phone\n\nNothing on GitHub changes: your pull requests, branches, forks and the Claude workflow stay as they are.",
+      "PRPocket removes:\n• the GitHub tokens it stored for you\n• your list of pull requests\n• your projects\n• your Claude run history\n• the saved replies and choice of model on this phone\n\nNothing on GitHub changes: your pull requests, branches, forks and the Claude workflow stay as they are.",
       [
         { text: "Cancel", style: "cancel" },
         {

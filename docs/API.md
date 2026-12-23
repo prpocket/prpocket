@@ -143,6 +143,8 @@ interface RunView {
   answer?: string;            // Markdown, once a question is answered
   readSha?: string;           // only for someone else's PR: the commit Claude read
   replaces?: string;          // the earlier change this one builds on
+  model?: "faster" | "stronger"; // the user's choice. Missing when it was left to Claude
+  question?: RunView;         // the last question about a staged change, such as a second opinion. Only from GET /runs/:id
   stagedSha?: string;         // only when staged or confirmed
   reason?: string;            // only when failed
   logUrl?: string;
@@ -183,7 +185,13 @@ interface RunHistory {
 - A follow-up to a change that isn't pushed yet starts from that change's staging branch and takes its place (`replaced`). If the follow-up fails or is discarded, the earlier change is `staged` again. Its branch is deleted once the follow-up is pushed.
 - It is refused with `branch_moved` when the PR branch changed since that change, because the result could undo someone's commits.
 - A follow-up to anything else starts from the PR branch, with the earlier request and result as background.
-- Both need the current version of the workflow, except follow-ups that start from the PR branch. An older copy gets `setup_incomplete`.
+- Both need version 6 of the workflow or newer, except follow-ups that start from the PR branch. An older copy gets `setup_incomplete`.
+- A reply to a follow-up that failed goes on from the change that came back.
+- A question about a change that isn't pushed yet reads that change's staging branch, and Claude is told how to see exactly what it changed. A second opinion is such a question, with a text the app writes. The change shows it as `question`.
+
+### Choice of model
+
+`model` is `faster` (Haiku) or `stronger` (Opus). Without it Claude Code chooses: at the time of writing Sonnet for a `claude setup-token` token and Opus for an API key. The workflow holds the names, as Anthropic's aliases, so they follow new models. It needs version 7 of the workflow. An older copy gets `setup_incomplete` when a model was chosen, and otherwise works as before.
 - Claude's report and answer come from the run's log, which anyone can read on a public fork. The backend stores them with the run.
 
 `role=reviewer` lists open PRs by other people where the user's review was requested, that the user already reviewed, or that are in the user's own repositories. The default is `author`. Changes by Claude and updating or combining the branch are refused on them (`invalid_request`), because the branch belongs to someone else.
@@ -232,7 +240,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `GET /prs/:id/checkup` | | `{ items: { id, status: "ok" \| "warn" \| "unknown", title, detail, url?, ask? }[] }`: what the project expects of a PR, checked by rules, not AI |
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command Claude will run, or null |
 | `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while Claude has a run on the PR |
-| `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups) |
+| `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows?, model? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups). `model`: see [Choice of model](#choice-of-model) |
 | `GET /projects` | | `{ items: ProjectView[], suggestions: { owner, repo }[], issues: { id, owner, repo, number, title, url }[] }`: `issues` are those Claude started on |
 | `PUT /projects/:owner/:repo` | | `ProjectView`. `not_found` when it is private or doesn't exist |
 | `DELETE /projects/:owner/:repo` | | `204` |
@@ -258,7 +266,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `GET /runs?before=&filter=` | | `RunHistory`: all the user's runs. `filter` is `changes` or `questions` and applies to `items` only |
 | `GET /runs/:id` | | `RunView` |
 | `DELETE /runs/:id` | | `204`: forgets a finished run. Nothing changes on GitHub. `run_active` while it is working or waiting, or while a later change that builds on it is |
-| `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions, note? }[], merge?: { from, otherFiles }, truncated, compareUrl, oneCommit? }` |
+| `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions, note? }[], merge?: { from, otherFiles }, truncated, message?, compareUrl, oneCommit? }`. `message` is what the pushed commit will say |
 | `POST /prs/:id/squash` | `{ headSha }` | `{ headSha }`: combines the PR's commits into one, as the user. Replaces the branch's history |
 | `POST /runs/:id/confirm` | `{ stagedSha, oneCommit? }` | `RunView` |
 | `POST /runs/:id/discard` | | `RunView` (gives up on a run; the PR is untouched) |

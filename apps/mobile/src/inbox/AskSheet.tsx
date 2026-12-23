@@ -6,6 +6,8 @@ import { useTheme } from "../theme";
 import { Icon, SectionTitle, text, TextButton } from "../ui";
 import { type Attachment, attachChecks, buildInstruction, CONFLICT, plainText, timeAgo } from "./logic";
 import { ModeChoice } from "./ModeChoice";
+import { ModelChoice, useModel } from "./ModelChoice";
+import { withModel } from "./models";
 import { attachConversation, type Conversation, overLimit } from "./review";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
@@ -34,6 +36,7 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
   // Someone else's branch can only be asked about.
   const readOnly = pr.role === "reviewer";
   const [mode, setMode] = useState<RunMode>(readOnly ? "ask" : "change");
+  const [model, setModel] = useModel();
   const home = pr.home ?? pr.head;
   // Kept for the same text, so a retry after a lost answer can't start Claude twice.
   const request = useRef({ text: "", key: "" });
@@ -54,12 +57,12 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
     .slice(0, RECENT);
 
   const send = async () => {
-    const same = `${mode} ${instruction}`;
+    const same = `${mode} ${model} ${instruction}`;
     if (request.current.text !== same) request.current = { text: same, key: Crypto.randomUUID() };
     setBusy(true);
     setError(null);
     try {
-      onStarted(await prSource.startRun(pr.id, instruction, request.current.key, { mode, includeFailures: has("checks") }));
+      onStarted(await prSource.startRun(pr.id, instruction, request.current.key, { mode, ...withModel(model), includeFailures: has("checks") }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
       setBusy(false);
@@ -127,6 +130,7 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
           Too long by {over} characters. Remove something you attached, and ask about it next.
         </Text>
       )}
+      <ModelChoice model={model} onModel={setModel} disabled={busy} />
       <View style={styles.hint}>
         <Icon name="shield-check" color={theme.muted} />
         <Text style={[text.small, styles.grow, { color: theme.muted }]}>

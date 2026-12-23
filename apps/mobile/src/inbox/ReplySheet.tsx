@@ -7,6 +7,8 @@ import { useTheme } from "../theme";
 import { text } from "../ui";
 import { ModeChoice } from "./ModeChoice";
 import { againOf } from "./history";
+import { ModelChoice, useModel } from "./ModelChoice";
+import { type ModelPick, withModel } from "./models";
 import { MAX_INSTRUCTION } from "./logic";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
@@ -16,7 +18,7 @@ interface Props {
   run: RunView;
   prId: string;
   /** `again` asks for the same thing once more, instead of answering what came of it. */
-  start: { mode: RunMode; words: string; again?: boolean };
+  start: { mode: RunMode; words: string; again?: boolean; model?: ModelPick };
   onClose: () => void;
   onStarted: (run: RunView) => void;
 }
@@ -25,6 +27,7 @@ interface Props {
 export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
   const theme = useTheme();
   const [mode, setMode] = useState(start.mode);
+  const [model, setModel] = useModel(start.model);
   const [words, setWords] = useState(start.words);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,12 +39,19 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
 
   const send = async () => {
     const instruction = words.trim();
-    const same = `${mode} ${instruction}`;
+    const same = `${mode} ${model} ${instruction}`;
     if (request.current.text !== same) request.current = { text: same, key: Crypto.randomUUID() };
     setBusy(true);
     setError(null);
     try {
-      onStarted(await prSource.startRun(prId, instruction, request.current.key, { mode, ...(again ? { follows: run.follows, includeFailures: freshChecks } : { follows: run.id }), ...(run.issue ? { onIssue: true } : {}) }));
+      onStarted(
+        await prSource.startRun(prId, instruction, request.current.key, {
+          mode,
+          ...withModel(model),
+          ...(again ? { follows: run.follows, includeFailures: freshChecks } : { follows: run.id }),
+          ...(run.issue ? { onIssue: true } : {}),
+        }),
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
       setBusy(false);
@@ -69,6 +79,7 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
         onChangeText={setWords}
         style={[styles.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.accent }]}
       />
+      <ModelChoice model={model} onModel={setModel} disabled={busy} />
       <Text style={[text.small, { color: theme.muted }]}>{again ? hintAgain(run, mode, freshChecks) : hint(run, mode)}</Text>
       <Button icon="arrow-up" label="Send" busy={busy} disabled={busy || words.trim() === "" || over > 0} onPress={() => void send()} />
     </Sheet>
