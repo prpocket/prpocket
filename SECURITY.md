@@ -24,7 +24,7 @@ These values are public on purpose, so finding them is not a problem: the Supaba
 
 **Your data from other users.** The app's database role has no access to any table. Only the backend's functions do, and they filter every query by your user id.
 
-**Your pull requests.** The backend has no way to merge one. A push needs the exact commit you reviewed and is refused if either branch has moved. The only push that can replace history is the one where you choose to combine commits.
+**Your pull requests.** The backend has no way to merge one. A push needs the exact commit you reviewed and is refused if either branch has moved. The only push that can replace history is the one where you choose to combine commits. Reviews, replies and resolved conversations are sent only after you confirm them, and the backend first checks that the lines and the conversation belong to that pull request.
 
 **Sign-in.** It uses PKCE and one-time codes, so another app that catches the redirect can't use it.
 

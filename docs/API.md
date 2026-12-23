@@ -15,13 +15,13 @@ This shapes everything below.
 
 So in v1:
 - Maintainer comments, checks and conflicts are found by **polling**.
-- The app **drafts** replies, and the user posts them on GitHub through a link.
+- Replies in review conversations are posted from the app where the project has the PRPocket app installed. Elsewhere GitHub refuses, and the app keeps the text and opens the page on GitHub.
 - Claude's work, and Confirm, happen entirely in the fork. Confirm updates the upstream PR because the PR follows the fork branch.
 - Private upstream projects are not supported.
 
 GitHub's notifications API accepts only classic personal tokens, so we don't use it.
 
-Posting replies from inside the app would need a second sign-in (an OAuth app with `public_repo`), which grants write access to all the user's public repos. It is not in v1.
+Posting replies to every project from inside the app would need a second sign-in (an OAuth app with `public_repo`), which grants write access to all the user's public repos. It is not in v1.
 
 ## 2. Sign-in and secrets
 
@@ -59,7 +59,8 @@ interface PrDetail extends PrSummary {
   headSha: string;
   head: { owner: string; repo: string; branch: string };
   threads: { id: string; author: string; isBot: boolean; body: string; path?: string; line?: number; url: string; at: string;
-             conversation?: string; resolved?: boolean; outdated?: boolean }[]; // inline comments only; missing when GitHub did not say
+             conversation?: string; resolved?: boolean; outdated?: boolean; // inline comments only; missing when GitHub did not say
+             thread?: string; canReply?: boolean; canResolve?: boolean }[]; // the conversation's id on GitHub, and what the user may do in it. canResolve also covers opening it again
   checks: { name: string; state: "passed" | "failed" | "running" | "waiting_approval"; url: string }[];
   setup: SetupReport;         // from packages/agents/src/setup.ts
   oneCommit?: OneCommit;      // set when the PR has several commits that can be combined
@@ -171,8 +172,10 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `GET /prs?cursor=&role=` | | `{ items: PrSummary[], nextCursor?, syncedAt }` |
 | `POST /prs/refresh` | | `{ syncedAt }` (at most once a minute) |
 | `GET /prs/:id` | | `PrDetail` |
-| `GET /prs/:id/files` | | `{ headSha, files: { path, patch?, additions, deletions }[], truncated, url }`: the whole change, to read before a review |
-| `POST /prs/:id/review` | `{ event: "approve" \| "request_changes" \| "comment", body, headSha }` | `{ url }`: posts a review as the user. `branch_moved` when the PR is no longer at `headSha` |
+| `GET /prs/:id/files` | | `{ headSha, files: { path, patch?, additions, deletions }[], truncated, url, lineComments }`: the whole change, to read before a review. `lineComments` is how many comments on lines a review may have (50); a backend without it would ignore them |
+| `POST /prs/:id/review` | `{ event: "approve" \| "request_changes" \| "comment", body, headSha, comments?: { path, line, side: "LEFT" \| "RIGHT", body }[] }` | `{ url }`: posts a review as the user, with its comments on lines, in one request to GitHub. `branch_moved` when the PR is no longer at `headSha`. See [Comments on lines](#comments-on-lines) |
+| `POST /prs/:id/conversations/:thread/reply` | `{ body }` | `{ url }`: posts a reply as the user. `not_found` when the conversation is not on this PR |
+| `POST /prs/:id/conversations/:thread/resolve` | `{ resolved: boolean }` | `{ resolved }`: resolves the conversation, or opens it again. Answers without a change when it is already so |
 | `GET /prs/:id/checkup` | | `{ items: { id, status: "ok" \| "warn" \| "unknown", title, detail, url?, ask? }[] }`: what the project expects of a PR, checked by rules, not AI |
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command Claude will run, or null |
 | `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while Claude has a run on the PR |
@@ -212,6 +215,12 @@ Rules:
 - `confirm` moves the branch only if the staging branch is still at the `stagedSha` the user reviewed, and the PR branch hasn't moved. It never forces, with one exception: `oneCommit: true`, chosen by the user on the confirm step, replaces the branch's history with a single commit holding exactly the reviewed files. That and `squash` are the only places history is rewritten. They name the commit they expect to replace, so newer work is never overwritten, and are refused when someone else's commits would lose their author. Otherwise the branch gets one new commit made by the user, with exactly the reviewed files, so Claude is not its author.
 - When Claude merged the project's base branch, `merge` is set and `files` has only the files where the result differs from putting both sides together. `otherFiles` counts the rest. If that can't be told for certain, every file is listed.
 - A diff with `truncated: true` or a file without `patch` must link to GitHub before Confirm is offered.
+
+### Comments on lines
+
+`side` is `RIGHT` for added and unchanged lines, with the line's number in the new file, and `LEFT` for removed ones, with its number in the old file. The backend reads the PR's files again and refuses the whole review (`invalid_request`) when a line isn't in what `GET /prs/:id/files` shows, so nothing is posted by halves. Up to 50 comments, 5,000 characters each. `comment` needs no `body` when there are comments on lines; `request_changes` always does. A suggested change is an ordinary comment holding a GitHub `suggestion` block.
+
+These writes, and the two on conversations, are sent to GitHub once and never repeated by the backend. `setup_incomplete` means GitHub refused because the app isn't installed on the project; `github_error` means it may have worked, so the user has to look first.
 
 ## 5. Errors
 

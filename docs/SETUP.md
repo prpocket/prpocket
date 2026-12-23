@@ -35,7 +35,7 @@ Repository permissions. Leave everything else as "No access":
 | Checks | Read | Show check results |
 | Contents | Read and write | Move your branch when you confirm |
 | Issues | Read and write | Answer and close issues, set labels |
-| Pull requests | Read and write | Read them, open the setup pull request, post reviews |
+| Pull requests | Read and write | Read them, open the setup pull request, post reviews and replies, resolve conversations |
 | Secrets | Read | See that a Claude token is saved. GitHub gives names only, never values |
 | Workflows | Read and write | Add `prpocket-fix.yml` through a setup pull request |
 
