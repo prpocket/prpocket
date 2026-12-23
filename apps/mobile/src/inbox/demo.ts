@@ -13,6 +13,8 @@ import type { TeamLine } from "../team/team.ts";
 import type { JiraView, TicketCard } from "./tickets.ts";
 import type { Board, BoardIssue, BoardPull, IssueView, Label, NewsItem, PrDetail, PrSource, PrSummary, PrThread, ProjectRef, RunDiff, RunLine, RunReport, RunStage, RunView, SetupReport } from "./types.ts";
 
+import { demoNotes } from "./demo-notes.ts";
+
 const HOME = "https://github.com/prpocket/prpocket";
 const ME = "octocat";
 const SHA = "d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0";
@@ -497,6 +499,8 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       const [open, waiting] = [inProject(pulls, project), openIssues(project)];
       return { owner: project.owner, repo: project.repo, url: HOME, totalPulls: open.length, totalIssues: waiting.length, pulls: open.map(boardPull), issues: waiting.map(boardIssue) };
     },
+    // notes-app has a release, ui-kit has none, and nothing was merged in any other.
+    getReleaseNotes: async ({ owner, repo }) => demoNotes(owner, repo, now()),
     async openPull(project, number) {
       const found = inProject(pulls, project).find((p) => p.number === number);
       if (!found) throw missing("pull request");

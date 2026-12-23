@@ -113,6 +113,16 @@ test("turns API errors into ApiError", async () => {
   await assert.rejects(source(() => Response.json({})).prs.list(), /unexpected/);
 });
 
+test("release notes are read, and an older backend says calmly that it has none", async () => {
+  const notes = { owner: "octocat", repo: "notes-app", since: "2026-12-10T09:00:00Z", total: 0, groups: [], thanks: [], markdown: "" };
+  const { prs, calls } = source(() => Response.json(notes));
+  assert.deepEqual(await prs.getReleaseNotes(notes), notes);
+  assert.equal(calls[0].url, "https://x.test/functions/v1/projects/octocat/notes-app/changes");
+  await assert.rejects(source(() => Response.json({ error: { code: "not_found", message: "no such endpoint" } }, { status: 404 })).prs.getReleaseNotes(notes), /aren't available yet/);
+  await assert.rejects(source(fail(404, "not_found")).prs.getReleaseNotes(notes), { message: "why" });
+  await assert.rejects(source(() => Response.json({})).prs.getReleaseNotes(notes), /unexpected/);
+});
+
 test("does not call the server without a session", async () => {
   const { prs, calls } = source(() => Response.json({}), null);
   await assert.rejects(prs.list(), ApiError);

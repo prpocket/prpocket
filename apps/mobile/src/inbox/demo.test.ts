@@ -95,6 +95,18 @@ test("Claude seems to work, the change can be read and pushed, and the pull requ
   assert.ok(writes() > 0);
 });
 
+test("release notes: since a release, without one, and with nothing merged", async () => {
+  const { demo, writes } = world();
+  const [since, without, none] = await Promise.all(["notes-app", "ui-kit", "api-server"].map((repo) => demo.getReleaseNotes({ owner: "octocat", repo })));
+  assert.deepEqual([since.release?.tag, without.release, none.total, none.markdown], ["v1.4", undefined, 0, ""]);
+  for (const { total, groups, thanks, markdown } of [since, without]) {
+    const pulls = groups.flatMap((g) => g.pulls);
+    assert.equal(pulls.length, total);
+    assert.ok(pulls.every((p) => markdown.includes(p.title)) && thanks.every((login) => markdown.includes(`@${login}`)));
+  }
+  assert.equal(writes(), 0);
+});
+
 test("the inbox can be read, tidied up, and hears when the AI is done", async () => {
   const { demo, wait } = world();
   const { items, unread } = await demo.listNews({});

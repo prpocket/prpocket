@@ -12,6 +12,7 @@ import { JiraSheet } from "../../../inbox/JiraSheet";
 import { boardKey, isFresh, pendingId } from "../../../inbox/known";
 import { LoadNote } from "../../../inbox/LoadNote";
 import { timeAgo } from "../../../inbox/logic";
+import { OptionRow, Options } from "../../../inbox/OptionRow";
 import { knownNow } from "../../../inbox/remember";
 import { SearchBox } from "../../../inbox/SearchBox";
 import { Skeleton } from "../../../inbox/Skeleton";
@@ -264,6 +265,11 @@ export default function ProjectScreen() {
                 value={tab}
                 onChange={setTab}
               />
+              {mode === "maintaining" && tab === "pulls" && (
+                <Options>
+                  <OptionRow icon="log" label="What's new since the last release" onPress={() => go({ pathname: "/project/[owner]/[repo]/changes", params: { owner, repo } })} />
+                </Options>
+              )}
               {tab === "pulls" && late && (
                 <View style={[styles.late, { backgroundColor: theme.notice }]}>
                   <Icon name="hourglass" color={theme.onNotice} />

@@ -413,6 +413,19 @@ export interface StartedIssue extends ProjectRef {
   title: string;
 }
 
+/** What was merged since a project's latest release. */
+export interface ReleaseNotes extends ProjectRef {
+  /** Missing when there is none. Then it is about the last 30 days. */
+  release?: { tag: string; url: string };
+  since: string;
+  /** How many were merged. The groups can have fewer. */
+  total: number;
+  groups: { title: string; pulls: { number: number; title: string; url: string; author: string }[] }[];
+  thanks: string[];
+  /** All of it, ready to paste. */
+  markdown: string;
+}
+
 /** What is open in a project. */
 export interface Board extends ProjectRef {
   url: string;
@@ -525,6 +538,8 @@ export interface PrSource extends TicketSource, EditSource, AssignedSource, Team
   addProject(project: ProjectRef): Promise<ProjectView>;
   removeProject(project: ProjectRef): Promise<void>;
   getBoard(project: ProjectRef, after?: string): Promise<Board>;
+  /** Refused with "not_found" by an older backend. */
+  getReleaseNotes(project: ProjectRef): Promise<ReleaseNotes>;
   /** Makes one of an added project's pull requests readable, and answers the id to read it by. */
   openPull(project: ProjectRef, number: number): Promise<{ id: string }>;
   openIssue(project: ProjectRef, number: number): Promise<{ id: string }>;

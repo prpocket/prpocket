@@ -6,7 +6,7 @@ import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts
 import { readProfile } from "../profile/profile.ts";
 import { teamCalls } from "../team/http.ts";
 import { ticketCalls } from "./ticketsHttp.ts";
-import type { Board, CheckupItem, Choices, IssuePage, IssueView, Label, LabelChoice, Me, NewsPage, PrDetail, PrFiles, PrPage, PullDraft, ProjectRef, ProjectView, PrSource, RunDiff, RunHistory, RunLine, RunView, StartedIssue } from "./types.ts";
+import type { Board, CheckupItem, Choices, IssuePage, IssueView, Label, LabelChoice, Me, NewsPage, PrDetail, PrFiles, PrPage, PullDraft, ProjectRef, ProjectView, PrSource, ReleaseNotes, RunDiff, RunHistory, RunLine, RunView, StartedIssue } from "./types.ts";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -134,6 +134,15 @@ export function httpPrSource({ supabaseUrl, region, agent, getToken, onWrite, on
       const page = (await call(projectPath(project, `/issues${query && `?${query}`}`), "GET")) as IssuePage | null;
       if (!Array.isArray(page?.issues)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return page;
+    },
+    async getReleaseNotes(project) {
+      const notes = (await call(projectPath(project, "/changes"), "GET").catch((error: unknown) => {
+        // An older backend doesn't know the address. Its own words for that are no help.
+        if (error instanceof ApiError && error.message === "no such endpoint") throw new ApiError(error.code, error.status, "Release notes aren't available yet. They come with the next update of PRPocket's server.");
+        throw error;
+      })) as ReleaseNotes | null;
+      if (!Array.isArray(notes?.groups) || !Array.isArray(notes.thanks) || typeof notes.markdown !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return notes;
     },
     async openPull(project, number) {
       const opened = (await call(projectPath(project, `/pulls/${number}`), "POST")) as { id: string } | null;
