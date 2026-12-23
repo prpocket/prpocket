@@ -30,7 +30,7 @@ These values are public on purpose, so finding them is not a problem: the Supaba
 
 **Text written by strangers.** Comments, issues, titles, diffs and check output are treated as data. The app shows you the instruction before it is sent, and an issue's text is marked in it as other people's words. When you attach failing checks, the backend adds their error output, and the run page then shows the full text.
 
-**The workflow in your fork.** It runs only when started by hand or from the app, refuses the default branch, has a read-only workflow token, and allows Claude a short list of commands. Claude pushes with the access you gave the Claude GitHub App; the command list only lets it push the staging branch.
+**The workflow in your fork.** It runs only when started by hand or from the app, refuses the default branch, has a read-only workflow token, and allows Claude a short list of commands. Claude pushes with the access you gave the Claude GitHub App; the command list only lets it push the staging branch. The choice of model is one of three fixed words, which the file itself turns into an argument. The workflow doesn't save or restore dependency caches, because a run could leave something in one for a later run.
 
 **Reading a stranger's pull request.** Explaining someone else's pull request uses a separate job. Its GitHub token can only read. It installs and runs nothing from the project. Claude gets tools to read and search files, but no commands, no editing and no web. Links become plain text files, and files that could configure or instruct Claude are removed first, though changes to them stay visible in the diff.
 
