@@ -12,6 +12,7 @@ function world() {
     projects: [] as ProjectRef[],
     reviewed: [] as ProjectRef[],
     visits: [] as [string, FoundPull][],
+    url: "u",
     isPrivate: false,
     exists: true,
     open: true,
@@ -37,7 +38,7 @@ function world() {
       listOwnProjects: async () => [{ owner: "me", repo: "tool" }, { owner: "up", repo: "app" }],
       getPull: async (pr) => {
         if (pr.number === 404) throw new GitHubError("gone", 404);
-        return { title: "T", url: "u", author: state.author, updatedAt: "2026-12-21T00:00:00Z", open: state.open, headSha: "s", branch: "b", head: null, mergeable: true };
+        return { title: "T", url: state.url, author: state.author, updatedAt: "2026-12-21T00:00:00Z", open: state.open, headSha: "s", branch: "b", head: null, mergeable: true };
       },
     }),
   };
@@ -90,6 +91,9 @@ test("an open pull request of an added project can be opened, as its author or n
   state.author = "Me";
   await openPull(deps, me, { owner: "up", repo: "app" }, 6);
   assert.deepEqual(state.visits.map(([role, p]) => [role, p.owner, p.number, p.author]), [["reviewer", "up", 5, "ann"], ["author", "up", 6, "Me"]]);
+  state.url = "https://github.com/up/new-name/pull/7";
+  await openPull(deps, me, { owner: "up", repo: "app" }, 7);
+  assert.equal(state.visits[2][1].repo, "new-name", "stored as search finds it, so it is there once");
   await assert.rejects(openPull(deps, me, { owner: "up", repo: "app" }, 404), code("not_found"));
   state.open = false;
   await assert.rejects(openPull(deps, me, { owner: "up", repo: "app" }, 5), code("not_found"));
