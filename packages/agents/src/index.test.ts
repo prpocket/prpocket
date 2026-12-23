@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { CHECK_TITLE } from "./check.ts";
 import {
   ClaudeCommentAdapter,
   WorkflowAdapter,
@@ -24,6 +25,7 @@ function fakeGitHub() {
     branches: { "fix/total": "aaa" } as Record<string, string>,
     run: null as WorkflowRun | null,
     note: null as string | null,
+    check: null as string | null,
     started: [] as unknown[],
     comments: [] as unknown[],
     queries: [] as unknown[],
@@ -46,7 +48,7 @@ function fakeGitHub() {
       state.queries.push(query);
       return state.run;
     },
-    getRunNote: async () => state.note,
+    getRunNote: async (_owner, _repo, _id, title) => (title ? state.check : state.note),
     getRunSteps: async () => [],
   };
   return { state, client };
@@ -136,6 +138,34 @@ test("a successful run counts as staged only when the staging branch has a new c
   state.branches["prpocket/fix-id1"] = "bbb";
   assert.deepEqual(await adapter.status(run), { state: "staged", commitSha: "bbb", url: "https://example.test/run" });
   assert.equal(state.branches["fix/total"], "aaa", "the PR branch must not move before confirm");
+});
+
+test("the project's own check is only asked for on request, and its result comes with the change", async () => {
+  const { state, client } = fakeGitHub();
+  const adapter = new WorkflowAdapter(client, () => "id1", "gemini");
+  const run = await adapter.dispatch({ ...task, check: true });
+  assert.deepEqual((state.started[0] as { inputs: object }).inputs, { branch: "fix/total", instruction: "fix the failing test", request_id: "id1", mode: "checked", agent: "gemini" });
+  assert.deepEqual([run.check, run.mode, run.stagingBranch], [true, undefined, "prpocket/fix-id1"]);
+  state.run = done("success");
+  const sha = "b".repeat(40);
+  state.branches["prpocket/fix-id1"] = sha;
+  const checkOf = async () => ((await adapter.status(run)) as { check?: unknown }).check;
+  assert.deepEqual(await checkOf(), { state: "not-run", reason: "unknown" });
+  state.check = `failed ${sha}\n1 test failed`;
+  assert.deepEqual(await checkOf(), { state: "failed", output: "1 test failed" });
+  await assert.rejects(() => adapter.dispatch({ ...task, mode: "ask", check: true }), /no change to check/);
+});
+
+test("the project's check runs without a key, a secret or a way to write", () => {
+  const yml = readFileSync(new URL(`../templates/${FIX_WORKFLOW}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const job = yml.slice(yml.indexOf("\n  check:\n"), yml.indexOf("\n  read:\n"));
+  assert.match(job, /^    permissions:\n      contents: read\n    steps:$/m);
+  assert.match(job, /inputs\.mode == 'checked'/);
+  assert.match(job, /^          persist-credentials: false$/m);
+  assert.ok(!/secrets\.|github\.token|id-token|uses: (?!actions\/)/.test(job));
+  // Inputs reach the script as variables, never as part of its text.
+  assert.ok(!job.slice(job.indexOf("        run: |")).includes("${{"));
+  assert.ok(job.includes(`title=${CHECK_TITLE}::`));
 });
 
 test("confirm moves the PR branch to the staged work, in the user's own commit", async () => {

@@ -1,4 +1,4 @@
-# prpocket-workflow: 9
+# prpocket-workflow: 10
 # PRPocket: lives at .github/workflows/prpocket-fix.yml on the DEFAULT branch of your fork.
 #
 # The AI works on a staging branch (prpocket/fix-<id>). Your PR only moves when you confirm in the app.
@@ -30,7 +30,7 @@ on:
         description: Id the app uses to find this run
         required: true
       mode:
-        description: '"change" to edit files, "ask" to only answer a question'
+        description: '"change" to edit files, "checked" to also run the project check on the result, "ask" to only answer a question'
         default: change
       start:
         description: Branch to start from, when it is not the PR branch
@@ -56,7 +56,7 @@ on:
         default: "0"
 
 concurrency:
-  group: prpocket-fix-${{ inputs.branch }}-${{ inputs.mode }}
+  group: prpocket-fix-${{ inputs.branch }}-${{ inputs.mode == 'ask' && 'ask' || 'change' }}
 
 jobs:
   fix:
@@ -548,6 +548,56 @@ jobs:
           }
           retry git push origin "HEAD:refs/heads/$BRANCH"
           [ "$(retry git ls-remote origin "refs/heads/$BRANCH" | cut -f 1)" = "$(git rev-parse HEAD)" ]
+
+  # Runs the project's own check on the finished change, without an AI: the result is the machine's, not an AI's word.
+  # The project's code runs here, so this job gets no key and no secret, and can only read. It never fails the run:
+  # the change is saved already, and what came out is passed on.
+  check:
+    needs: [fix, save]
+    if: "!cancelled() && inputs.mode == 'checked' && (needs.fix.result == 'success' || needs.save.result == 'success')"
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - name: Get the finished change for the project's check
+        uses: actions/checkout@v6
+        with:
+          ref: refs/heads/prpocket/fix-${{ inputs.request_id }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run the project's check
+        env:
+          BRANCH: ${{ inputs.branch }}
+          INSTALL: true
+          CHECK: npm test
+        run: |
+          log="$RUNNER_TEMP/check.log"
+          # What it prints goes to a file: in the log of this run, a line of it could pass for a message from PRPocket.
+          try() {
+            part=$1 code=0
+            timeout -k 10s "$2" env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
+              bash -c "$3" > "$log" 2>&1 < /dev/null || code=$?
+            return "$code"
+          }
+          check() { try install 8m "$INSTALL" && try check 15m "$CHECK"; }
+          commit=$(git rev-parse HEAD)
+          if check; then result=passed
+          elif [ "$code" = 124 ] || [ "$code" = 137 ]; then result=too-long
+          else
+            failed=$part
+            mv "$log" "$log.first"
+            # Whether it failed before the change as well.
+            git checkout -q -f --detach "$(git merge-base "$commit" "refs/remotes/origin/$BRANCH")"
+            if check; then result=failed
+            elif [ "$failed" = install ]; then result=not-installed
+            else result=failed-before; fi
+            mv "$log.first" "$log"
+          fi
+          tail -n 60 "$log" | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' | jq -Rrs --arg about "$result $commit" '.[-3000:]
+            | ($about + "\n" + .) | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A") | "::notice title=PRPocket check::" + .'
 
   # Reads a pull request that someone else opened. Its code, text and commits may try to mislead the AI,
   # so this job can write nowhere and runs none of that code. Claude and Gemini get no commands, no web and
