@@ -951,13 +951,14 @@ const unique = (pulls: FoundPull[]): FoundPull[] =>
   [...new Map(pulls.map((p) => [`${p.owner}/${p.repo}#${p.number}`, p])).values()];
 
 function changedFile(data: unknown): ChangedFile {
-  const { patch, sha } = data as { patch?: unknown; sha?: unknown };
+  const { patch, sha, previous_filename: from } = data as { patch?: unknown; sha?: unknown; previous_filename?: unknown };
   return {
     path: str(data, "filename"),
     additions: num(data, "additions"),
     deletions: num(data, "deletions"),
     status: str(data, "status"),
     ...(typeof sha === "string" ? { sha } : {}),
+    ...(typeof from === "string" ? { from } : {}),
     ...(typeof patch === "string" ? { patch } : {}),
   };
 }

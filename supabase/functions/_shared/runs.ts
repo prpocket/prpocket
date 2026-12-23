@@ -5,7 +5,7 @@ import { readReport, type RunReport } from "../../../packages/agents/src/report.
 import { type JobStep, type Stage, stagesOf } from "../../../packages/agents/src/stages.ts";
 import { checkForkSetup, type ForkInspector } from "../../../packages/agents/src/setup.ts";
 import { GitHubError, type Comparison, type GitHubRest } from "../../../packages/github/src/index.ts";
-import { type ChangedFile, decidedFiles } from "../../../packages/github/src/staged.ts";
+import { type ChangedFile, decidedFiles, noteFor } from "../../../packages/github/src/staged.ts";
 import { ApiError } from "./errors.ts";
 import { readingHome } from "./home.ts";
 import type { PrRow } from "./inbox.ts";
@@ -436,7 +436,8 @@ export async function getDiff(deps: RunDeps, userId: string, id: string) {
 
   let budget = MAX_PATCHES;
   let truncated = compared.truncated;
-  const files = (merge?.files ?? compared.files).map(({ patch, status: _, sha: __, ...file }: ChangedFile & { note?: string }) => {
+  const files = (merge?.files ?? compared.files).map(({ patch, status, sha: _, from, note, ...rest }: ChangedFile & { note?: string }) => {
+    const file = { ...rest, ...noteFor({ ...rest, status, from, note }) };
     if (patch === undefined || patch.length > MAX_PATCH || patch.length > budget) {
       truncated = true;
       return file;

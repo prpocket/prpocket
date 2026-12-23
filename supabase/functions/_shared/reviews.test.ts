@@ -46,6 +46,12 @@ test("the files come with the commit they belong to", async () => {
   await assert.rejects(getFiles(world({ heads: ["a", "b", "c"] }).deps, me, PR), code("branch_moved"));
 });
 
+test("a renamed file says what it was called", async () => {
+  const moved = { ...file("scripts/run.sh", "@@"), status: "renamed", from: "docs/example.sh" };
+  const { files } = await getFiles(world({ files: [moved] }).deps, me, PR);
+  assert.deepEqual(files, [{ path: "scripts/run.sh", additions: 1, deletions: 0, note: "Renamed from docs/example.sh.", patch: "@@" }]);
+});
+
 test("anything left out of the files is said", async () => {
   const get = (over: Parameters<typeof world>[0]) => getFiles(world(over).deps, me, PR);
   assert.equal((await get({ truncated: true })).truncated, true);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decidedFiles, messageFor } from "./staged.ts";
+import { decidedFiles, messageFor, noteFor } from "./staged.ts";
 
 const file = (path: string, patch?: string, more = {}) => ({ path, additions: 1, deletions: 0, status: "modified", sha: path, ...(patch ? { patch } : {}), ...more });
 
@@ -9,6 +9,12 @@ test("a message keeps the work and drops the credit to Claude", () => {
   assert.equal(messageFor([{ message: "Fix\n\nCo-authored-by: Ada <ada@example.test>" }]), "Fix\n\nCo-authored-by: Ada <ada@example.test>");
   assert.equal(messageFor([{ message: "Fix total\n\nlong" }, { message: "Add a test" }]), "Fix total\n\n- Add a test");
   assert.equal(messageFor([{ message: "Co-authored-by: Claude <x>" }]), "Update");
+});
+
+test("a new name is said, together with what a merge did", () => {
+  assert.deepEqual(noteFor(file("b", "x")), {});
+  assert.deepEqual(noteFor(file("b", "x", { from: "a", status: "renamed" })), { note: "Renamed from a." });
+  assert.deepEqual(noteFor(file("b", "x", { from: "a", status: "copied", note: "Kept." })), { note: "Copied from a. Kept." });
 });
 
 test("a file whose own change reads the same after the merge is left out", () => {

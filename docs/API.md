@@ -171,7 +171,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `GET /prs?cursor=&role=` | | `{ items: PrSummary[], nextCursor?, syncedAt }` |
 | `POST /prs/refresh` | | `{ syncedAt }` (at most once a minute) |
 | `GET /prs/:id` | | `PrDetail` |
-| `GET /prs/:id/files` | | `{ headSha, files: { path, patch?, additions, deletions }[], truncated, url }`: the whole change, to read before a review |
+| `GET /prs/:id/files` | | `{ headSha, files: { path, patch?, additions, deletions, note? }[], truncated, url }`: the whole change, to read before a review. `note` says what the patch doesn't show, such as the name a file had before |
 | `POST /prs/:id/review` | `{ event: "approve" \| "request_changes" \| "comment", body, headSha }` | `{ url }`: posts a review as the user. `branch_moved` when the PR is no longer at `headSha` |
 | `GET /prs/:id/checkup` | | `{ items: { id, status: "ok" \| "warn" \| "unknown", title, detail, url?, ask? }[] }`: what the project expects of a PR, checked by rules, not AI |
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command Claude will run, or null |

@@ -39,7 +39,7 @@ export function FileHeader({ file, open, onToggle }: { file: File; open: boolean
       {isWorkflow(file.path) && (
         <Text style={[text.small, styles.note, { color: theme.warning }]}>This changes what runs automatically in the repository.</Text>
       )}
-      {file.note && <Text style={[text.small, styles.note, { color: theme.warning }]}>{file.note}</Text>}
+      {file.note && <Text style={[text.small, styles.note, { color: theme.warning }]}>{showHidden(file.note)}</Text>}
     </>
   );
 }

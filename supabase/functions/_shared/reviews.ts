@@ -1,5 +1,6 @@
 // Reading and reviewing pull requests other people opened.
 import { GitHubError } from "../../../packages/github/src/index.ts";
+import { noteFor } from "../../../packages/github/src/staged.ts";
 import { ApiError } from "./errors.ts";
 import { livePull, storedPr, type InboxDeps, type PrRow, type User } from "./inbox.ts";
 
@@ -41,8 +42,9 @@ export async function getFiles(deps: InboxDeps, user: User, id: string): Promise
     }
     let budget = MAX_PATCHES;
     let truncated = cutOff;
-    const files = all.map(({ path, additions, deletions, patch }) => {
-      const file = { path, additions, deletions };
+    const files = all.map(({ patch, ...changed }) => {
+      const { path, additions, deletions } = changed;
+      const file = { path, additions, deletions, ...noteFor(changed) };
       if (patch === undefined || patch.length > MAX_PATCH || patch.length > budget) {
         truncated = true;
         return file;

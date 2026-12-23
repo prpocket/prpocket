@@ -247,6 +247,12 @@ test("the staging branch goes after a confirm or a discard, if it has not moved,
   assert.equal(foreign.world.branches["someones-branch"], "b2");
 });
 
+test("a file Claude renamed says so before the push", async () => {
+  const { deps, world } = await staged();
+  world.compared["a1...b2"] = [{ path: "b.js", from: "a.js", additions: 1, deletions: 0, status: "renamed", sha: "s", patch: "+x" }];
+  assert.deepEqual((await getDiff(deps, "u", ID)).files, [{ path: "b.js", additions: 1, deletions: 0, note: "Renamed from a.js.", patch: "+x" }]);
+});
+
 test("a merge shows only the files Claude decided on, and only if the project has that code", async () => {
   const { deps, world, stage } = setup();
   await startRun(deps, "u", PR, body);
