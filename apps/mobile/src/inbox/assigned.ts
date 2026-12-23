@@ -88,6 +88,14 @@ export function assignedCalls(call: Call, projectPath: (project: ProjectRef, res
 const RECENT_MS = 5 * 60_000;
 export const isRecent = (at: number, changedAt: number, now: number): boolean => at > changedAt && now >= at && now - at < RECENT_MS;
 
+const YEAR_MS = 365 * 24 * 60 * 60_000;
+
+/** Where nothing happened for a year is probably not waiting for anyone, so it stands apart. */
+export function byAge(items: readonly AssignedItem[], now: number): { recent: AssignedItem[]; older: AssignedItem[] } {
+  const isOld = ({ updatedAt }: AssignedItem) => now - Date.parse(updatedAt) > YEAR_MS;
+  return { recent: items.filter((item) => !isOld(item)), older: items.filter(isOld) };
+}
+
 export const nameOf = ({ repo, number, ticket }: AssignedItem): string => `${repo} ${ticket ?? `#${number}`}`;
 
 /** "notes-app #12 · 3 d ago", from when it was made. */

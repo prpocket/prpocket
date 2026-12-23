@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { type Assigned, type AssignedItem, factsOf, findPeople, isRecent, nameless, pageOf, pointTo, progressOf } from "./assigned.ts";
+import { type Assigned, type AssignedItem, byAge, factsOf, findPeople, isRecent, nameless, pageOf, pointTo, progressOf } from "./assigned.ts";
 import { httpPrSource } from "./http.ts";
 import { parsePending } from "./known.ts";
 import { openPointed } from "./pointed.ts";
@@ -20,6 +20,13 @@ test("a row says where it is from, how old it is and how far", () => {
   assert.deepEqual([item(), item({ startedId: "i" }), item({ startedId: "i", pull: own }), item({ startedId: "i", pull: other })].map((i) => progressOf(i).map((p) => p.text)), [
     [], ["You started on it"], ["Your pull request #20"], ["You started on it", "hubot has a pull request, #21"],
   ]);
+});
+
+test("what nobody touched for a year stands apart, however old the rest is", () => {
+  const old = item({ number: 1, createdAt: "2022-01-01T00:00:00Z", updatedAt: "2022-02-01T00:00:00Z" });
+  const alive = item({ number: 2, createdAt: "2022-01-01T00:00:00Z" });
+  assert.deepEqual(byAge([old, alive, item()], NOW), { recent: [alive, item()], older: [old] });
+  assert.equal(byAge([item({ updatedAt: "" })], NOW).recent.length, 1);
 });
 
 test("it leads to the user's own pull request first, then to what they started", () => {

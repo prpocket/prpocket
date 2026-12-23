@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Asking, changesNothing, isFresh, Known, parsePending, pendingId, Recent } from "./known.ts";
+import { Asking, changesNothing, isFresh, Known, parsePending, pendingId, Recent, toOffer } from "./known.ts";
 
 test("a page read seconds ago is not read again, unless something changed since it was asked for", () => {
   assert.equal(isFresh(undefined, 0, 1000), false);
@@ -20,6 +20,12 @@ test("a stand-in id names one pull request, and a real id is never taken for one
   const project = { owner: "octo-cat", repo: "notes.app_2" };
   assert.deepEqual(parsePending(pendingId(project, 12)), { ...project, number: 12 });
   for (const id of ["0b9a8c1e-1111-4222-8333-444455556666", "a~b", "a~b~0x1", "a~../b~1", "a~b~1~2", ""]) assert.equal(parsePending(id), null, id);
+});
+
+test("projects the user works on are offered first, each once, and none that is there already", () => {
+  const p = (name: string) => ({ owner: name.split("/")[0], repo: name.split("/")[1] });
+  const offers = toOffer(["hubot/notes-app", "Hubot/Notes-App", "hubot/tools"].map(p), ["octocat/site", "hubot/tools", "octocat/old"].map(p), [p("octocat/OLD")]);
+  assert.deepEqual(offers.map((o) => [`${o.project.owner}/${o.project.repo}`, o.contributes]), [["hubot/notes-app", true], ["hubot/tools", true], ["octocat/site", false]]);
 });
 
 test("the last few are kept, and reading one again counts as new", () => {

@@ -5,10 +5,11 @@ import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "re
 import { go } from "../../../go";
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
+import { byAge } from "../../../inbox/assigned";
 import { AssignedCard } from "../../../inbox/AssignedCard";
 import { countOf, parseItem, parseProject } from "../../../inbox/board";
 import { ApiError } from "../../../inbox/http";
-import { boardKey, isFresh, pendingId } from "../../../inbox/known";
+import { boardKey, isFresh, pendingId, toOffer } from "../../../inbox/known";
 import { LoadNote } from "../../../inbox/LoadNote";
 import { keep, knownNow } from "../../../inbox/remember";
 import { Skeleton } from "../../../inbox/Skeleton";
@@ -32,7 +33,8 @@ export default function ProjectsScreen() {
   const theme = useTheme();
   const contributing = useMode() === "contributing";
   const assigned = useAssigned(contributing);
-  const reviews = useSharedInbox().lists.reviewer.items;
+  const { author, reviewer } = useSharedInbox().lists;
+  const reviews = reviewer.items;
   const { signOut } = useAuth();
   const [known] = useState(knownNow);
   // Starts with the copy on the phone.
@@ -105,6 +107,9 @@ export default function ProjectsScreen() {
     setAdding(null);
   };
 
+  const offers = found ? toOffer(contributing ? (author.items ?? []) : [], found.suggestions, found.items) : [];
+  // Old work that nobody touches is no reason to push the projects down.
+  const onlyOld = assigned.found !== null && assigned.found.items.length > 0 && assigned.found.problems.length === 0 && byAge(assigned.found.items, assigned.now).recent.length === 0;
   const projects = contributing ? found?.items.map((project) => ({ project, waiting: 0 })) : byWaiting(found?.items ?? [], reviews ?? []);
   const started = found?.issues && found.issues.length > 0 && (
     <>
@@ -140,7 +145,7 @@ export default function ProjectsScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void pull()} tintColor={theme.accent} />}
       >
         <LoadNote problem={error} loading={loading && !refreshing} at={found?.at} now={now} onRetry={() => void load()} />
-        {contributing && <AssignedCard assigned={assigned} />}
+        {contributing && !onlyOld && <AssignedCard assigned={assigned} />}
         {!found && !error && <Skeleton label="Loading your projects" />}
 
         {found?.items.length === 0 && (
@@ -189,7 +194,7 @@ export default function ProjectsScreen() {
 
         {found && (
           <>
-            <SectionTitle>Add a project</SectionTitle>
+            {found.items.length > 0 && <SectionTitle>Add a project</SectionTitle>}
             <Card>
               <View style={styles.row}>
                 <TextInput
@@ -212,19 +217,22 @@ export default function ProjectsScreen() {
                   {addError}
                 </Text>
               )}
-              {found.suggestions.map((project) => (
+              {offers.map(({ project, contributes }) => (
                 <Pressable
                   key={nameOf(project)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Add ${nameOf(project)}`}
+                  accessibilityLabel={`Add ${nameOf(project)}${contributes ? ", you have an open pull request there" : ""}`}
                   disabled={adding !== null}
                   onPress={() => void add(project)}
                   style={({ pressed }) => [styles.suggestion, { opacity: pressed || adding !== null ? 0.5 : 1 }]}
                 >
                   <Avatar login={project.owner} size={22} />
-                  <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.text }]}>
-                    {nameOf(project)}
-                  </Text>
+                  <View style={styles.grow}>
+                    <Text numberOfLines={1} style={[text.small, { color: theme.text }]}>
+                      {nameOf(project)}
+                    </Text>
+                    {contributes && <Text style={[text.small, { color: theme.muted }]}>You have an open pull request here</Text>}
+                  </View>
                   <Icon name="plus-circle" size={20} color={theme.accent} />
                 </Pressable>
               ))}
@@ -232,6 +240,7 @@ export default function ProjectsScreen() {
             </Card>
           </>
         )}
+        {contributing && onlyOld && <AssignedCard assigned={assigned} />}
       </PageScroll>
     </Screen>
   );
