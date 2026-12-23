@@ -35,6 +35,21 @@ test("opens a setup PR inside the fork, and only there", async () => {
   assert.equal(calls[2][2], "dev");
 });
 
+test("a newer workflow starts from the fork's newest code, not from the branch of the setup before", async () => {
+  const branches: Record<string, string> = { dev: "d2", [SETUP_BRANCH]: "s1" };
+  const { calls, deps } = world({
+    getBranchSha: async ({ branch }: { branch: string }) => branches[branch] ?? null,
+    deleteBranch: async ({ branch }: { branch: string }, sha: string) => branches[branch] === sha && delete branches[branch],
+    createBranch: async ({ branch }: { branch: string }, sha: string) => {
+      if (branches[branch]) throw new GitHubError("Reference already exists", 422);
+      branches[branch] = sha;
+    },
+  });
+  await openSetupPull(deps, "u", PR);
+  assert.equal(branches[SETUP_BRANCH], "d2");
+  assert.deepEqual(calls.map((c) => c[0]), ["file", "pull"]);
+});
+
 test("returns the open setup PR instead of a second one", async () => {
   const { calls, deps } = world({ findOwnPull: async () => "https://github.com/me/r/pull/9" });
   assert.equal((await openSetupPull(deps, "u", PR)).url, "https://github.com/me/r/pull/9");
