@@ -1,7 +1,8 @@
 // Looks at GitHub for users whose app is closed, and tells their phones what changed.
 import { AuthError } from "./auth.ts";
 import { type InboxDeps, refresh, type User } from "./inbox.ts";
-import { type Notice, prNotices, runNotice, SIGNED_OUT } from "./push.ts";
+import type { Choices } from "./notify.ts";
+import { type Notice, prNotices, readTooEarly, runNotice, SIGNED_OUT } from "./push.ts";
 import { getRun, type RunDeps } from "./runs.ts";
 
 /** How often a user's pull requests are read. Claude's runs are followed on every turn. */
@@ -17,6 +18,7 @@ export interface WatchStore {
   forget(tokens: string[]): Promise<void>;
   /** Ids of the runs Claude is still working on, newest first. */
   workingRuns(userId: string): Promise<string[]>;
+  choices(userId: string): Promise<Choices>;
 }
 
 export interface WatchDeps {
@@ -44,12 +46,14 @@ const signedOut = (error: unknown): boolean =>
   (error instanceof AuthError && error.code === "unauthenticated") || (error as { status?: unknown } | null)?.status === 401;
 
 async function look(deps: WatchDeps, user: User): Promise<void> {
+  // Before anything is read: what is read now won't be news again, so a choice made meanwhile counts from the next look.
+  const choices = await deps.store.choices(user.id);
   const notices: Notice[] = [];
   let out = false;
   // Each part stands alone: what one finds is sent even if the other fails.
   for (const part of [runsOf, inboxOf]) {
     try {
-      notices.push(...(await part(deps, user)));
+      notices.push(...(await part(deps, user, choices)));
     } catch (error) {
       if (signedOut(error)) {
         out = true;
@@ -66,7 +70,7 @@ async function look(deps: WatchDeps, user: User): Promise<void> {
   await deps.store.forget(out ? tokens : gone);
 }
 
-async function runsOf(deps: WatchDeps, user: User): Promise<Notice[]> {
+async function runsOf(deps: WatchDeps, user: User, choices: Choices): Promise<Notice[]> {
   const ids = (await deps.store.workingRuns(user.id)).slice(0, MAX_RUNS);
   if (ids.length === 0) return [];
   const runs = deps.runs(user);
@@ -76,7 +80,8 @@ async function runsOf(deps: WatchDeps, user: User): Promise<Notice[]> {
     try {
       const run = await getRun(runs, user.id, id);
       const notice = runNotice(run, await store.getRow(user.id, run.prId));
-      if (notice) notices.push(notice);
+      // Followed also when nobody wants to hear it, so that it is not news later.
+      if (notice && choices.claude.on) notices.push(notice);
     } catch (error) {
       if (signedOut(error)) throw error;
       console.error("could not follow a run:", error instanceof Error ? error.message : error);
@@ -85,7 +90,7 @@ async function runsOf(deps: WatchDeps, user: User): Promise<Notice[]> {
   return notices;
 }
 
-async function inboxOf(deps: WatchDeps, user: User): Promise<Notice[]> {
+async function inboxOf(deps: WatchDeps, user: User, choices: Choices): Promise<Notice[]> {
   const inbox = deps.inbox(user);
   const [own, reviews] = await Promise.all([inbox.store.getSyncedAt(user.id, "author"), inbox.store.getSyncedAt(user.id, "reviewer")]);
   // Before the first look there is nothing to compare with. The app takes that one.
@@ -93,12 +98,12 @@ async function inboxOf(deps: WatchDeps, user: User): Promise<Notice[]> {
   const before = await inbox.store.listRows(user.id);
   let failure: unknown;
   try {
-    await refresh(inbox, user);
+    await refresh({ ...inbox, readAgain: (row) => readTooEarly(choices, row) }, user);
   } catch (error) {
     // What was read before the failure is saved and won't be news again, so tell it now.
     failure = error;
   }
   if (signedOut(failure)) throw failure;
   if (failure) console.error("a look at the inbox stopped early:", failure instanceof Error ? failure.message : failure);
-  return prNotices(before, await inbox.store.listRows(user.id), reviews !== null, deps.now());
+  return prNotices(before, await inbox.store.listRows(user.id), reviews, deps.now(), choices);
 }

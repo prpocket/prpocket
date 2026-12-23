@@ -1,8 +1,10 @@
 import { AuthError, githubTokenFor } from "../_shared/auth.ts";
+import { runDeps, userGitHub } from "../_shared/context.ts";
 import { ApiError } from "../_shared/errors.ts";
+import { choose, readChoices } from "../_shared/notify.ts";
 import { isPushToken, sendNotices, WELCOME } from "../_shared/push.ts";
 import { admin, deps, json, serve } from "../_shared/server.ts";
-import { addDevice, removeDevice } from "../_shared/watch-store.ts";
+import { addDevice, removeDevice, watchStore } from "../_shared/watch-store.ts";
 
 serve(async (request) => {
   const db = admin();
@@ -23,6 +25,15 @@ serve(async (request) => {
     // The first one shows the user that notifications really arrive.
     const welcome = added ? await sendNotices(fetch, [expoToken], [WELCOME]) : null;
     return json({ welcome: welcome === null ? "not_needed" : welcome.sent > 0 ? "sent" : "failed" });
+  }
+
+  if (new URL(request.url).pathname.endsWith("/notifications")) {
+    const store = watchStore(db);
+    if (request.method === "GET") return json(await readChoices(store, userId));
+    // Never on to DELETE below, which is for the whole account.
+    if (request.method !== "PUT") throw new AuthError("invalid_request", "use GET or PUT");
+    const body = (await request.json().catch(() => null)) ?? {};
+    return json(await choose({ store, runs: runDeps(db, userGitHub(db, userId)), now: Date.now }, userId, body));
   }
 
   if (request.method === "DELETE") {

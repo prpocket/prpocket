@@ -53,6 +53,7 @@ interface PrSummary {
   author?: string;            // only for "reviewer"
   updatedAt: string;          // ISO 8601
   activeRun?: RunView;
+  muted?: boolean;            // no notifications about it. Missing on one that is on neither list, since there are none anyway
 }
 
 interface PrDetail extends PrSummary {
@@ -254,6 +255,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /prs/:id/conversations/:thread/resolve` | `{ resolved: boolean }` | `{ resolved }`: resolves the conversation, or opens it again. Answers without a change when it is already so |
 | `GET /prs/:id/checkup` | | `{ items: { id, status: "ok" \| "warn" \| "unknown", title, detail, url?, ask? }[] }`: what the project expects of a PR, checked by rules, not AI |
 | `GET /prs/:id/tickets` | | `{ tickets: (Partial<TicketCard> & { key, url, main: boolean })[] }`: up to 5 Jira tickets that the description links to or the title names. `main`: the title names it. Only `key` and `url` when Jira could not say more |
+| `PUT /prs/:id/mute` | `{ muted: boolean }` | `{ muted }`: stops the notifications about it, or starts them again. See [Choosing](#choosing-what-to-hear-about) |
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command Claude will run, or null |
 | `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while Claude has a run on the PR |
 | `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows?, model? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups). `model`: see [Choice of model](#choice-of-model) |
@@ -294,6 +296,8 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `DELETE /me/anthropic-key` | | `204` |
 | `PUT /me/push-token` | `{ expoToken }` | `{ welcome: "sent" \| "failed" \| "not_needed" }`: sends notifications to this phone, starting with one that shows they arrive |
 | `DELETE /me/push-token` | `{ expoToken }` | `204` |
+| `GET /me/notifications` | | `{ kinds: { claude, comments, reviews, checks, conflicts, approvals } }`: each `true` or `false`. An older backend answers as for `GET /me`, without `kinds` |
+| `PUT /me/notifications` | `{ kind, on: boolean }` | The same, as it is now. `invalid_request` for a kind it doesn't know |
 | `POST /watch` | | `202`. Only for the database's timer, which sends its own key |
 | `DELETE /me` | | `204`, removes all stored data and tokens |
 
@@ -349,6 +353,22 @@ Data: `{ kind, prId?, runId? }`. `kind` is a badge (`needs_reply`, `review_reque
 - More than 3 PRs with news at once become one notification.
 - When GitHub needs a new sign-in, one notification says so and the phone is forgotten until the app is opened again.
 - Expo's delivery receipts are not read. A phone Expo calls unregistered is removed at the next send.
+
+### Choosing what to hear about
+
+| `kind` | Turns off |
+|---|---|
+| `claude` | `run` |
+| `comments` | `needs_reply` |
+| `reviews` | `review_requested`, `new_commits` |
+| `checks` | `ci_failing` |
+| `conflicts` | `conflict` |
+| `approvals` | `approved` |
+
+- A choice belongs to the user, so it counts for all their phones, and it stays when notifications are turned off or the user signs out. Everything starts on. `signed_out` and `welcome` can't be turned off.
+- Muting a pull request stops everything about it except `run`, which the user asked for. It ends when the user unmutes it, or when the pull request leaves the inbox.
+- What happened while something was off is never told later. The backend goes on looking, so most of it is no longer news. After something is turned on again, a change is told only when the backend read the pull request since then without it. So news from the first few minutes after turning it on can be missed too; the app shows it as always.
+- Before `claude` is turned on, runs that ended in the meantime are settled, so they are not told either.
 
 ## 8. To test before building on it
 

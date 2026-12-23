@@ -5,6 +5,7 @@ import { getPr, listPrs, refresh, route, storedPr, toApiError, type InboxDeps } 
 import { inboxStore } from "../_shared/inbox-store.ts";
 import { getCheckup } from "../_shared/checkup.ts";
 import { replyToConversation, resolveConversation } from "../_shared/conversations.ts";
+import { mutePr } from "../_shared/notify.ts";
 import { publicJira } from "../_shared/jira.ts";
 import { prTickets } from "../_shared/tickets.ts";
 import { ticketStore } from "../_shared/tickets-store.ts";
@@ -14,6 +15,7 @@ import { startRun } from "../_shared/runs.ts";
 import { openSetupPull } from "../_shared/setup-pull.ts";
 import { updateBranch } from "../_shared/update-branch.ts";
 import { admin, json, serve } from "../_shared/server.ts";
+import { watchStore } from "../_shared/watch-store.ts";
 
 serve(async (request) => {
   const db = admin();
@@ -31,6 +33,7 @@ serve(async (request) => {
     if (to.name === "reply") return json(await replyToConversation(inbox.store, github, user, to, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "resolve") return json(await resolveConversation(inbox.store, github, user, to, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "squash") return json(await squash(runs, user.id, to.id, (await request.json().catch(() => null)) ?? {}));
+    if (to.name === "mute") return json(await mutePr(watchStore(db), inbox, user, to.id, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "checkup") return json(await getCheckup(inbox, user, to.id));
     if (to.name === "tickets") return json(await prTickets({ store: ticketStore(db), jira: publicJira(), github }, user, await storedPr(inbox, user, to.id)));
     if (to.name === "setup") return json(await openSetupPull({ pr: runs.anyPr, github }, user.id, to.id));

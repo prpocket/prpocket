@@ -39,7 +39,7 @@ function memoryStore() {
         if (old) Object.assign(old, p);
         else {
           const id = uuid(++ids);
-          rows.set(id, { ...p, id, userId: u, facts: null, factsUpdatedAt: null, checkedAt: null });
+          rows.set(id, { ...p, id, userId: u, facts: null, factsUpdatedAt: null, checkedAt: null, muted: false, unmutedAt: null });
         }
       }
     },
@@ -419,19 +419,20 @@ test("the detail of someone else's PR has no setup without a fork, and names no 
 test("a PR opened from a project is on no list, survives a refresh, and joins a list once GitHub says so", async () => {
   const { deps, state, rows } = world([]);
   await refresh(deps, me);
-  const visited = { ...theirs(5), id: uuid(500), userId: me.id, role: "reviewer" as const, author: "ann", facts: null, factsUpdatedAt: null, checkedAt: null, visitedAt: new Date(state.now).toISOString() };
+  const visited = { ...theirs(5), id: uuid(500), userId: me.id, role: "reviewer" as const, author: "ann", facts: null, factsUpdatedAt: null, checkedAt: null, visitedAt: new Date(state.now).toISOString(), muted: false, unmutedAt: null };
   rows.set(visited.id, visited);
   state.now += 60_000;
   state.calls = [];
   await refresh(deps, me);
   assert.deepEqual((await listPrs(deps, me, null, "reviewer")).items, []);
   assert.ok(!state.calls.includes("pull:5"), "it is read when it is opened, not in the background");
-  assert.equal((await getPr(deps, me, visited.id)).number, 5);
+  const opened = await getPr(deps, me, visited.id);
+  assert.deepEqual([opened.number, opened.muted], [5, undefined]);
 
   state.toReview = [theirs(5, { author: "ann" })];
   state.now += 60_000;
   await refresh(deps, me);
-  assert.deepEqual((await listPrs(deps, me, null, "reviewer")).items.map((i) => i.id), [visited.id]);
+  assert.deepEqual((await listPrs(deps, me, null, "reviewer")).items.map((i) => [i.id, i.muted]), [[visited.id, false]]);
 
   rows.get(visited.id)!.visitedAt = new Date(state.now).toISOString();
   state.toReview = [];
@@ -448,6 +449,7 @@ test("routes and GitHub errors follow the API", () => {
   assert.deepEqual(route("GET", `${base}/prs/abc/files`), { name: "files", id: "abc" });
   assert.deepEqual(route("POST", `${base}/prs/abc/review`), { name: "review", id: "abc" });
   assert.deepEqual(route("GET", `${base}/prs/abc/checkup`), { name: "checkup", id: "abc" });
+  assert.deepEqual(route("PUT", `${base}/prs/abc/mute`), { name: "mute", id: "abc" });
   assert.deepEqual(route("POST", `${base}/prs/refresh`), { name: "refresh" });
   assert.deepEqual(route("GET", `${base}/prs/abc`), { name: "detail", id: "abc" });
   assert.deepEqual(route("POST", `${base}/prs/abc/runs`), { name: "startRun", id: "abc" });
