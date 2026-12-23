@@ -2,8 +2,9 @@ import { GitHubError } from "../../../packages/github/src/index.ts";
 import { AuthError } from "../_shared/auth.ts";
 import { requireUser, runDeps, userGitHub } from "../_shared/context.ts";
 import { toApiError } from "../_shared/inbox.ts";
-import { forgetIssue, getIssue, type IssueDeps, issueRoute, storedIssue } from "../_shared/issues.ts";
+import { forgetIssue, getIssue, type IssueDeps, issueRoute, storedWork } from "../_shared/issues.ts";
 import { issueStore } from "../_shared/issues-store.ts";
+import { publicJira } from "../_shared/jira.ts";
 import { startIssueRun } from "../_shared/runs.ts";
 import { openSetupPull } from "../_shared/setup-pull.ts";
 import { answerIssue, closeIssue } from "../_shared/triage.ts";
@@ -15,15 +16,15 @@ serve(async (request) => {
   const github = userGitHub(db, user.id);
   const store = issueStore(db);
   const runs = runDeps(db, github);
-  const deps: IssueDeps = { store, runs: runs.store, github };
+  const deps: IssueDeps = { store, runs: runs.store, github, jira: publicJira() };
   const to = issueRoute(request.method, request.url);
   try {
     if (to.name === "detail") return json(await getIssue(deps, user, to.id));
     if (to.name === "startRun") return json(await startIssueRun(runs, store, user.id, to.id, await request.json().catch(() => ({}))));
     if (to.name === "setup") {
       // Claude works in the user's own copy, as it does when they read someone else's pull request.
-      const issue = await storedIssue(store, user.id, to.id);
-      return json(await openSetupPull({ pr: async () => ({ ...issue, role: "reviewer" }), github }, user.id, to.id));
+      const issue = await storedWork(store, user.id, to.id);
+      return json(await openSetupPull({ pr: async () => ({ owner: issue.owner, repo: issue.repo, number: issue.number ?? 0, role: "reviewer" }), github }, user.id, to.id));
     }
     if (to.name === "answer") return json(await answerIssue({ issues: store, github }, user, to.id, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "close") {

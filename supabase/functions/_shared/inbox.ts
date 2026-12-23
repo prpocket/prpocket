@@ -473,6 +473,7 @@ export type Route = { name: "list"; cursor: string | null; role: Role } | { name
   | { name: "files"; id: string }
   | { name: "review"; id: string }
   | { name: "checkup"; id: string }
+  | { name: "tickets"; id: string }
   | { name: "squash"; id: string }
   | { name: "startRun"; id: string }
   | { name: "setup"; id: string }
@@ -496,6 +497,7 @@ export function route(method: string, url: string): Route {
     if (method === "POST" && rest.length === 2 && rest[1] === "review") return { name: "review", id: rest[0] };
     if (method === "POST" && rest.length === 2 && rest[1] === "squash") return { name: "squash", id: rest[0] };
     if (method === "GET" && rest.length === 2 && rest[1] === "checkup") return { name: "checkup", id: rest[0] };
+    if (method === "GET" && rest.length === 2 && rest[1] === "tickets") return { name: "tickets", id: rest[0] };
     if (method === "GET" && rest.length === 1) return { name: "detail", id: rest[0] };
   }
   throw new ApiError("not_found", "no such endpoint");

@@ -1,4 +1,4 @@
-// Solving an issue. PRPocket makes a branch for it in the user's own fork, and from there
+// Solving an issue, or a ticket in a public Jira. PRPocket makes a branch for it in the user's own fork, and from there
 // everything works as it does for a pull request: Claude's change is staged, read and
 // confirmed. The user opens the pull request on GitHub.
 import type { HeadRef } from "../../../packages/agents/src/index.ts";
@@ -9,7 +9,9 @@ import type { IssueDetail } from "../../../packages/github/src/issues.ts";
 import { ApiError } from "./errors.ts";
 import { type Home, readingHome } from "./home.ts";
 import type { User } from "./inbox.ts";
+import { type Jira, numberOf, parseRef } from "./jira.ts";
 import { type RunStore, type RunView, viewOf } from "./runs.ts";
+import { readTicket, type TicketInfo } from "./tickets.ts";
 
 export interface IssueBranch extends HeadRef {
   /** The project's commit it was started from. While it is still there, nothing was pushed. */
@@ -20,11 +22,18 @@ export interface IssueRow {
   id: string;
   owner: string;
   repo: string;
-  number: number;
+  /** Null for a ticket. */
+  number: number | null;
+  /** A ticket in a public Jira, as "host/KEY-12". Not set for an issue on GitHub. */
+  ticket?: string | null;
   title: string;
   url: string;
   branch: IssueBranch | null;
 }
+
+/** What people call it: "owner/repo#12" or "owner/repo WEB-12". */
+export const nameOf = ({ owner, repo, number, ticket }: Pick<IssueRow, "owner" | "repo" | "number" | "ticket">): string =>
+  ticket ? `${owner}/${repo} ${parseRef(ticket).key}` : `${owner}/${repo}#${number}`;
 
 export interface IssueStore {
   get(userId: string, id: string): Promise<IssueRow | null>;
@@ -36,16 +45,19 @@ export interface IssueStore {
   remove(userId: string, id: string): Promise<void>;
 }
 
-export type IssueGitHub = ForkInspector & Pick<GitHubRest, "getIssue" | "findFork" | "getBranchSha" | "deleteBranch" | "findGuides">;
+export type IssueGitHub = ForkInspector & Pick<GitHubRest, "getIssue" | "findFork" | "getBranchSha" | "deleteBranch" | "findGuides" | "getDefaultBranch" | "findMentions">;
 
 export interface IssueDeps {
   store: IssueStore;
   runs: Pick<RunStore, "latestFor">;
   github: () => Promise<IssueGitHub>;
+  jira: Jira;
 }
 
 export interface IssueView extends Omit<IssueDetail, "isPrivate" | "defaultBranch"> {
   id: string;
+  /** Only for a ticket. `number` is then the one in its key. */
+  ticket?: TicketInfo;
   setup: SetupReport;
   /** Where Claude works. Missing when the user has no fork of the project yet. */
   home?: Home;
@@ -61,10 +73,25 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BODY = 10_000;
 const gone = () => new ApiError("not_found", "no such issue");
 
-export async function storedIssue(store: Pick<IssueStore, "get">, userId: string, id: string): Promise<IssueRow> {
+/** An issue on GitHub, for everything that changes it there. */
+export async function storedIssue(store: Pick<IssueStore, "get">, userId: string, id: string): Promise<IssueRow & { number: number }> {
+  const row = await storedWork(store, userId, id);
+  if (row.number === null) throw new ApiError("invalid_request", "This ticket is in Jira. PRPocket only reads there, so do that in Jira.");
+  return { ...row, number: row.number };
+}
+
+/** An issue or a ticket: what Claude can work on. */
+export async function storedWork(store: Pick<IssueStore, "get">, userId: string, id: string): Promise<IssueRow> {
   const row = UUID.test(id) ? await store.get(userId, id) : null;
   if (!row) throw gone();
   return row;
+}
+
+/** For the list of what the user started on. */
+export function startedView({ branch: _, ticket, number, ...rest }: IssueRow): Omit<IssueRow, "branch"> {
+  if (!ticket) return { ...rest, number };
+  const { key } = parseRef(ticket);
+  return { ...rest, number: numberOf(key), ticket: key };
 }
 
 /** Makes an issue available under /issues/:id. */
@@ -76,10 +103,11 @@ export async function openIssue(deps: IssueDeps, user: User, ref: { owner: strin
 }
 
 export async function getIssue(deps: IssueDeps, user: User, id: string): Promise<IssueView> {
-  const row = await storedIssue(deps.store, user.id, id);
+  const row = await storedWork(deps.store, user.id, id);
+  const { ticket } = row;
   const github = await deps.github();
   const [issue, home, run, question, tip] = await Promise.all([
-    github.getIssue(row.owner, row.repo, row.number),
+    ticket ? readTicket(deps.jira, github, { ...row, ticket }, user.login) : github.getIssue(row.owner, row.repo, row.number!),
     readingHome(github, row, user.login),
     deps.runs.latestFor(user.id, id, "change"),
     deps.runs.latestFor(user.id, id, "ask"),
@@ -107,18 +135,19 @@ export async function getIssue(deps: IssueDeps, user: User, id: string): Promise
 }
 
 /** PRPocket isn't installed on the project, so only the user can open the pull request there. */
-async function openPullUrl(github: IssueGitHub, issue: IssueDetail, { owner, branch }: IssueBranch, base: string): Promise<string> {
+async function openPullUrl(github: IssueGitHub, issue: IssueDetail & { ticket?: TicketInfo }, { owner, branch }: IssueBranch, base: string): Promise<string> {
   // A text of ours would replace the project's template.
   const template = await github.findGuides(issue.owner, issue.repo).then((g) => g.template !== null, () => true);
-  const query = new URLSearchParams({ expand: "1", title: issue.title, ...(template ? {} : { body: `Fixes #${issue.number}` }) });
+  const [title, body] = issue.ticket ? [`${issue.ticket.key}: ${issue.title}`, issue.url] : [issue.title, `Fixes #${issue.number}`];
+  const query = new URLSearchParams({ expand: "1", title, ...(template ? {} : { body }) });
   return `https://github.com/${issue.owner}/${issue.repo}/compare/${encodeURIComponent(base)}...${owner}:${encodeURIComponent(branch)}?${query}`;
 }
 
 /** Stops working on it. A branch that holds pushed work is kept. */
 export async function forgetIssue(deps: IssueDeps, user: User, id: string): Promise<void> {
-  const row = await storedIssue(deps.store, user.id, id);
+  const row = await storedWork(deps.store, user.id, id);
   const run = await deps.runs.latestFor(user.id, id, "change");
-  if (run && ["queued", "running", "unknown", "staged"].includes(run.state)) throw new ApiError("run_active", "Claude has an open run on this issue. Discard it first.");
+  if (run && ["queued", "running", "unknown", "staged"].includes(run.state)) throw new ApiError("run_active", `Claude has an open run on this ${row.ticket ? "ticket" : "issue"}. Discard it first.`);
   if (row.branch) {
     try {
       await (await deps.github()).deleteBranch(row.branch, row.branch.baseSha);
@@ -130,10 +159,11 @@ export async function forgetIssue(deps: IssueDeps, user: User, id: string): Prom
   await deps.store.remove(user.id, id);
 }
 
-/** "issue-12-dark-mode-is-broken" */
-export function branchNameFor(number: number, title: string): string {
+/** "issue-12-dark-mode-is-broken", or "WEB-12-dark-mode-is-broken" for a ticket. */
+export function branchNameFor(issue: number | string, title: string): string {
+  const start = typeof issue === "number" ? `issue-${issue}` : issue;
   const words = title.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z\d]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
-  return words ? `issue-${number}-${words}` : `issue-${number}`;
+  return words ? `${start}-${words}` : start;
 }
 
 export type BranchGitHub = Pick<GitHubRest, "getDefaultBranch" | "getBranchSha" | "createBranch" | "fastForwardBranch">;
@@ -160,7 +190,7 @@ export async function prepareBranch(
   }
 
   // A branch that is already there is the user's own work, so it is left alone.
-  const name = branchNameFor(issue.number, issue.title);
+  const name = branchNameFor(issue.ticket ? parseRef(issue.ticket).key : issue.number!, issue.title);
   let head: HeadRef | null = null;
   for (let n = 1; n <= 5 && !head; n++) {
     const tried = { owner: home.owner, repo: home.repo, branch: n === 1 ? name : `${name}-${n}` };

@@ -125,9 +125,10 @@ export async function openPull(deps: ProjectDeps, user: User, project: ProjectRe
   return { id: await deps.store.visit(user.id, role, found) };
 }
 
-export type ProjectRoute = { name: "list" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "issues"; after: string | null; filter: string | null } & ProjectRef) | ({ name: "add" | "remove" } & ProjectRef) | ({ name: "open" | "openIssue" | "labels" | "changeLabels"; number: number } & ProjectRef);
+export type ProjectRoute = { name: "list" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "issues"; after: string | null; filter: string | null } & ProjectRef) | ({ name: "add" | "remove" } & ProjectRef) | ({ name: "open" | "openIssue" | "labels" | "changeLabels"; number: number } & ProjectRef)
+  | ({ name: "tickets"; after: string | null; filter: string | null } & ProjectRef) | ({ name: "openTicket"; key: string } & ProjectRef) | ({ name: "connectJira" | "disconnectJira" } & ProjectRef);
 
-/** `/projects`, `/projects/:owner/:repo`, and `/pulls/:number`, `/issues/:number` or `/labels/:number` after that. */
+/** `/projects`, `/projects/:owner/:repo`, and `/pulls/:number`, `/issues/:number`, `/labels/:number`, `/tickets/:key` or `/jira` after that. */
 export function projectRoute(method: string, url: string): ProjectRoute {
   const { pathname, searchParams } = new URL(url);
   const parts = pathname.split("/").filter(Boolean);
@@ -146,6 +147,13 @@ export function projectRoute(method: string, url: string): ProjectRoute {
   }
   if ((method === "GET" || method === "POST") && kind === "labels" && /^\d{1,9}$/.test(number ?? "") && !extra) {
     return { name: method === "GET" ? "labels" : "changeLabels", owner, repo, number: Number(number) };
+  }
+  if (repo && kind === "tickets" && !extra) {
+    if (method === "GET" && !number) return { name: "tickets", owner, repo, after: searchParams.get("after"), filter: searchParams.get("filter") };
+    if (method === "POST" && number) return { name: "openTicket", owner, repo, key: number };
+  }
+  if (repo && kind === "jira" && !number && (method === "PUT" || method === "DELETE")) {
+    return { name: method === "PUT" ? "connectJira" : "disconnectJira", owner, repo };
   }
   throw new ApiError("not_found", "no such endpoint");
 }

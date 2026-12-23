@@ -10,6 +10,7 @@ import { filterBy, type IssueFilter, type IssuePage, ISSUES_QUERY, toIssuePage, 
 import { type Conversation, CONVERSATIONS_QUERY, toConversation } from "./conversations.ts";
 import { type LabelChoice, LABELS_QUERY, toLabelChoice } from "./labels.ts";
 import { ISSUE_QUERY, type IssueDetail, toIssueDetail } from "./issues.ts";
+import { MENTIONS_QUERY, type Mention, toMentions } from "./mentions.ts";
 import { errorsIn, logBeforeError } from "./failures.ts";
 import { type BranchCommit, type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
 
@@ -704,6 +705,13 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     const issue = data?.repository ? toIssueDetail(data.repository) : null;
     if (issue || errors?.some((e) => e.type === "NOT_FOUND")) return issue;
     throw graphQLFailure(errors, headers);
+  }
+
+  /** Open pull requests in a project that name a ticket such as WEB-12. */
+  async findMentions(owner: string, repo: string, key: string): Promise<Mention[]> {
+    if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error("not a ticket key");
+    const data = (await this.query(MENTIONS_QUERY, { search: `repo:${owner}/${repo} is:pr is:open "${key}"` })) as { search: Record<string, unknown> };
+    return toMentions(data.search, key);
   }
 
   /** Open pull requests and issues of several projects. Those GitHub can't show are left out. */
