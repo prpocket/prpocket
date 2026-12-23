@@ -102,7 +102,7 @@ interface TicketCard { key: string; url: string; title: string; state: TicketSta
 
 interface IssueView {         // read live
   id: string; owner: string; repo: string; number: number; title: string; url: string;
-  open: boolean; body: string; author: string; createdAt: string;
+  open: boolean; body: string; author: string; authorIsBot?: boolean; createdAt: string;
   canTriage: boolean; canClose: boolean; // canTriage: the user is on the project's team
   labels: { name, color }[]; assignees: string[];
   pulls: { number, url, author }[];  // open pull requests that solve it
@@ -260,6 +260,46 @@ Some projects turn GitHub's issues off and use a public Jira. PRPocket reads tho
 - Runs, setup and `DELETE /issues/:id` work as for an issue. The branch starts with the key (`WEB-12-dark-mode`), and so does the title in `openUrl`. Answering and closing are refused (`invalid_request`).
 - When Jira doesn't answer, a ticket the user opened before still has its title, branch and runs, and `ticket.problem` says what is missing.
 
+### Profiles
+
+```ts
+interface ProfileRepo {
+  owner: string; repo: string;
+  description?: string; language?: string;
+  color?: string;                   // the language's, six hex digits without "#"
+  stars: number; forks: number; isFork: boolean;
+}
+interface ProfileView {
+  login: string; isYou: boolean;
+  name?: string; bio?: string; company?: string; location?: string;
+  website?: string;                 // http or https
+  since?: string;                   // when they joined GitHub
+  followers?: number; following?: number; starred?: number; repositories?: number;
+  pinnedByStars: boolean;           // nothing is pinned, so `pinned` has the most starred
+  pinned: ProfileRepo[]; recent: ProfileRepo[];     // up to 6 each
+  organizations?: string[];
+  contributions?: {                 // the last year
+    from: string;                   // the first day, "2026-01-31"
+    counts: number[];               // one for each day up to today
+    levels: string;                 // GitHub's shade for each day, "0" to "4"
+    total: number; reviews: number; // public work only
+    hasPrivate: boolean;
+  };
+  pulls?: {                         // public pull requests of the last year
+    opened: number; merged: number;
+    elsewhere: number;              // merged in projects of others
+    projects: { owner: string; repo: string; merged: number; stars: number }[];   // the first 12
+    projectCount: number;
+    counted: number;                // projects are counted from this many, the newest (at most 300)
+  };
+}
+```
+
+- Read from GitHub each time, and stored nowhere. The app keeps the user's own on the phone, to show it at once.
+- Three GraphQL requests and one REST request at the same time. Every optional field can be missing: GitHub had nothing, refused it, or didn't answer that part. Only without the person themselves is there an error.
+- **Public only, for the user's own profile too.** Private repositories are left out, and private work is taken out of `total` and `reviews`. GitHub mixes it into the days without saying which. Then `hasPrivate` is true, and the app says so. Organisations come from REST, because GraphQL adds memberships that aren't public.
+- Following someone needs the "Followers" permission, which PRPocket doesn't ask for. The app opens GitHub for that.
+
 ## 4. Endpoints
 
 The app sends `x-region` with every request, so the functions run in the database's region and not near the phone: one page takes several questions to the database, and each would make the long trip. Every answer carries `Server-Timing`: `total`, `user` (when the session was checked) and `start` (only when the function had to start first), in milliseconds. While developing, the app prints them in the Expo window.
@@ -334,6 +374,8 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `DELETE /me/push-token` | `{ expoToken }` | `204` |
 | `GET /me/notifications` | | `{ kinds: { claude, comments, reviews, checks, conflicts, approvals } }`: each `true` or `false`. An older backend answers as for `GET /me`, without `kinds` |
 | `PUT /me/notifications` | `{ kind, on: boolean }` | The same, as it is now. `invalid_request` for a kind it doesn't know |
+| `GET /me/profile` | | `ProfileView` of the user |
+| `GET /me/people/:login` | | `ProfileView` of anyone on GitHub. `not_found` when no person has this name, which includes organisations and bots |
 | `POST /watch` | | `202`. Only for the database's timer, which sends its own key |
 | `DELETE /me` | | `204`, removes all stored data and tokens |
 

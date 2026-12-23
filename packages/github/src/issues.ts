@@ -15,6 +15,7 @@ export interface IssueDetail {
   /** GitHub Markdown. */
   body: string;
   author: string;
+  authorIsBot?: boolean;
   createdAt: string;
   labels: { name: string; color: string }[];
   assignees: string[];
@@ -31,7 +32,7 @@ export const ISSUE_QUERY = `query($owner: String!, $repo: String!, $number: Int!
     name isPrivate viewerPermission owner { login } defaultBranchRef { name }
     issue(number: $number) {
       number title url state body createdAt viewerDidAuthor
-      author { login }
+      author { __typename login }
       labels(first: 10) { nodes { name color } }
       assignees(first: 10) { nodes { login } }
       closedByPullRequestsReferences(first: 10, includeClosedPrs: false) { nodes { number url state author { login } } }
@@ -60,6 +61,7 @@ export function toIssueDetail(repository: Raw): IssueDetail | null {
     canClose: canTriage(repository.viewerPermission) || issue.viewerDidAuthor === true,
     body: String(issue.body ?? ""),
     author: login(issue.author),
+    authorIsBot: issue.author?.__typename === "Bot",
     createdAt: String(issue.createdAt),
     labels: nodes(issue.labels).map((l) => ({ name: String(l.name), color: String(l.color) })),
     assignees: nodes(issue.assignees).map(login),

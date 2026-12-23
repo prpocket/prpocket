@@ -1,13 +1,30 @@
 import { AuthError, githubTokenFor } from "../_shared/auth.ts";
-import { runDeps, userGitHub } from "../_shared/context.ts";
+import { GitHubError } from "../../../packages/github/src/index.ts";
+import { requireUser, runDeps, startGitHub, userGitHub } from "../_shared/context.ts";
 import { ApiError } from "../_shared/errors.ts";
+import { toApiError } from "../_shared/inbox.ts";
 import { choose, readChoices } from "../_shared/notify.ts";
+import { getProfile, profileRoute } from "../_shared/profile.ts";
 import { isPushToken, sendNotices, WELCOME } from "../_shared/push.ts";
 import { admin, deps, json, serve } from "../_shared/server.ts";
 import { addDevice, removeDevice, watchStore } from "../_shared/watch-store.ts";
 
 serve(async (request) => {
   const db = admin();
+  // Before the rest: a person can be called "notifications".
+  const whose = profileRoute(request.url);
+  if (whose) {
+    if (request.method !== "GET") throw new AuthError("invalid_request", "use GET");
+    const user = await requireUser(db, request);
+    const github = userGitHub(db, user.id);
+    startGitHub(github);
+    try {
+      return json(await getProfile({ github, now: Date.now }, user, whose.login ?? user.login));
+    } catch (error) {
+      if (error instanceof GitHubError && error.status === 401) throw new AuthError("unauthenticated", "sign in with GitHub again");
+      throw toApiError(error);
+    }
+  }
   const session = request.headers.get("Authorization")?.replace(/^Bearer /i, "") ?? "";
   const { data } = await db.auth.getUser(session);
   const userId = data.user?.id;
