@@ -34,7 +34,7 @@ export function Sheet({ title, action, close = "Cancel", onClose, list = false, 
               </Glass>
             </Pressable>
           </View>
-          <Text accessibilityRole="header" style={[text.strong, { color: theme.text }]}>
+          <Text accessibilityRole="header" style={[text.strong, styles.title, { color: theme.text }]}>
             {title}
           </Text>
           <View style={[styles.side, styles.end]}>{action}</View>
@@ -60,7 +60,8 @@ const styles = StyleSheet.create({
   sheet: { flex: 1 },
   bar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, minHeight: 64 },
   close: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  side: { flex: 1, alignItems: "flex-start" },
+  title: { flexShrink: 1, textAlign: "center" },
+  side: { flex: 1, minWidth: 44, alignItems: "flex-start" },
   end: { alignItems: "flex-end" },
   content: { paddingHorizontal: 16, paddingTop: 4, gap: 10 },
 });

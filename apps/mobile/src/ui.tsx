@@ -80,5 +80,5 @@ const styles = StyleSheet.create({
   section: { flexDirection: "row", gap: 8, paddingTop: 16, paddingBottom: 2, paddingHorizontal: 8 },
   sectionText: { fontSize: 17, fontWeight: "700", letterSpacing: -0.2 },
   textButton: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 },
-  textButtonLabel: { fontSize: 15, fontWeight: "600" },
+  textButtonLabel: { flexShrink: 1, fontSize: 15, fontWeight: "600" },
 });
