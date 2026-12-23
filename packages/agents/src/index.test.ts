@@ -81,6 +81,15 @@ test("workflow dispatch runs in the fork, from its default branch", async () => 
   });
 });
 
+test("a chosen model is sent along, for changes and for reading", async () => {
+  const { state, client } = fakeGitHub();
+  const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
+  await adapter.dispatch({ ...task, model: "stronger" });
+  await adapter.read({ pr: task.pr, home: { owner: "me", repo: "app" }, sha: "c".repeat(40), instruction: "why?", model: "faster" });
+  await adapter.read({ pr: task.pr, home: { owner: "me", repo: "app" }, sha: "c".repeat(40), instruction: "why?" });
+  assert.deepEqual(state.started.map((s) => (s as { inputs: { model?: string } }).inputs.model), ["stronger", "faster", undefined]);
+});
+
 test("workflow dispatch refuses the default branch and missing branches", async () => {
   const { state, client } = fakeGitHub();
   const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
@@ -182,6 +191,24 @@ test("the workflow template matches the adapter and keeps its safeguards", () =>
   assert.match(yml, /^          persist-credentials: false$/m);
   assert.match(yml, /^      contents: read/m);
   assert.match(yml, /inputs\.branch == github\.event\.repository\.default_branch/);
+});
+
+test("a chosen model can only become one of two fixed arguments", () => {
+  const yml = readFileSync(new URL(`../templates/${FIX_WORKFLOW}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.ok(yml.includes("type: choice\n        options: [automatic, faster, stronger]\n        default: automatic"));
+  const uses = yml.split("\n").filter((line) => line.includes("inputs.model"));
+  assert.equal(uses.length, 3, "a change, a question and reading");
+  for (const line of uses) {
+    assert.equal(line, "            ${{ inputs.model == 'faster' && '--model haiku' || inputs.model == 'stronger' && '--model opus' || '' }}");
+  }
+});
+
+test("a change isn't assumed to have a pull request, and asks for the project's kind of commit message", () => {
+  const yml = readFileSync(new URL(`../templates/${FIX_WORKFLOW}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const [fix] = yml.split(/^  read:$/m);
+  assert.ok(!fix.includes("open pull request"));
+  assert.match(fix, /commit message as the project's guide asks/);
+  assert.match(fix, /Don't mention committing or pushing/);
 });
 
 test("reading a stranger's PR gives Claude no way to write, run code or reach the web", () => {

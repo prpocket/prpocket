@@ -1,4 +1,4 @@
-# prpocket-workflow: 6
+# prpocket-workflow: 7
 # PRPocket: lives at .github/workflows/prpocket-fix.yml on the DEFAULT branch of your fork.
 #
 # Claude works on a staging branch (prpocket/fix-<id>). Your PR only moves when you confirm in the app.
@@ -38,6 +38,11 @@ on:
       commit:
         description: The commit of that pull request to read
         default: ""
+      model:
+        description: How strong a model Claude uses. "automatic" leaves it to Claude
+        type: choice
+        options: [automatic, faster, stronger]
+        default: automatic
 
 concurrency:
   group: prpocket-fix-${{ inputs.branch }}-${{ inputs.mode }}
@@ -96,7 +101,7 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
-            You are on a new staging branch for an open pull request. Do this task:
+            You are on a new staging branch. Do this task:
 
             ${{ inputs.instruction }}
 
@@ -118,6 +123,7 @@ jobs:
             Never force push and never push to another branch.
             Before you commit, read your own change with git diff. Check it against each thing you were asked for,
             and fix or undo what doesn't belong.
+            Write the commit message as the project's guide asks, or else like its recent commits. The user's own commit will carry it.
             If the task can't be done or is unclear, commit nothing and say why.
 
             End with a short report in plain words, for someone reading on a phone. Use one line for each item,
@@ -128,9 +134,11 @@ jobs:
             NOT DONE: something you were asked for and didn't do - why (leave out if there is none)
             TESTS: passed, failed or not run - which command, and any failure
             UNSURE: something the user should check before pushing (leave out if there is none)
+            Don't mention committing or pushing: the user approves the change first, so for them nothing is pushed yet.
             Be honest: say TESTS: passed only if you ran them and saw them pass.
             The report is public, so include no secrets.
           claude_args: |
+            ${{ inputs.model == 'faster' && '--model haiku' || inputs.model == 'stronger' && '--model opus' || '' }}
             --max-turns 40
             --permission-mode acceptEdits
             --allowedTools "Edit,Write,Bash(npm test),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git merge:*),Bash(git push origin HEAD)"
@@ -142,18 +150,19 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
-            You are looking at the branch of an open pull request. Answer this question about it:
+            You are on a branch the user works on. Answer this question about it:
 
             ${{ inputs.instruction }}
 
             The original project's latest code is already fetched as ${{ steps.upstream.outputs.ref }}.
-            "git diff ${{ steps.upstream.outputs.ref }}...HEAD" shows what the pull request changes.
+            "git diff ${{ steps.upstream.outputs.ref }}...HEAD" shows what the branch changes.
             Change nothing: you can only read here. If the question asks for a change, describe how you would do it.
 
             Look at the code before you answer, and name the files and lines you rely on. Say what you couldn't confirm.
             Start with the answer itself, in plain words, for someone reading on a phone. Stay under 400 words.
             The answer is public, so include no secrets.
           claude_args: |
+            ${{ inputs.model == 'faster' && '--model haiku' || inputs.model == 'stronger' && '--model opus' || '' }}
             --max-turns 30
             --permission-mode default
             --allowedTools "Bash(git status:*),Bash(git diff:*),Bash(git log:*)"
@@ -259,6 +268,7 @@ jobs:
             Start with the answer itself, in plain words, for someone reading on a phone. Stay under 450 words.
             The answer is public, so include no secrets.
           claude_args: |
+            ${{ inputs.model == 'faster' && '--model haiku' || inputs.model == 'stronger' && '--model opus' || '' }}
             --max-turns 40
             --permission-mode default
             --setting-sources user

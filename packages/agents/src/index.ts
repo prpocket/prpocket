@@ -23,9 +23,13 @@ export interface AgentTask {
   mode?: RunMode;
   /** Work to continue from, when it is not on the PR branch yet. */
   start?: { branch: string; sha: string };
+  /** Leaves the model to Claude when missing. */
+  model?: RunModel;
 }
 
 export type RunMode = "change" | "ask";
+/** The workflow turns these into model names. */
+export type RunModel = "faster" | "stronger";
 
 /** Plain data, so it can be stored and checked later. */
 export interface RunHandle {
@@ -131,7 +135,7 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     this.newId = newId;
   }
 
-  async dispatch({ head, instruction, mode = "change", start }: AgentTask): Promise<RunHandle> {
+  async dispatch({ head, instruction, mode = "change", start, model }: AgentTask): Promise<RunHandle> {
     const text = cleanInstruction(instruction);
     const { owner, repo, branch } = head;
     const defaultBranch = await this.github.getDefaultBranch(owner, repo);
@@ -154,6 +158,7 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
         request_id: runId,
         ...(mode === "ask" ? { mode } : {}),
         ...(start ? { start: start.branch } : {}),
+        ...(model ? { model } : {}),
       },
     });
     return {
@@ -167,7 +172,7 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
   }
 
   /** Answers a question about someone else's PR. Runs in `home`, a repository of the user, and can write nowhere. */
-  async read({ pr, home, sha, instruction }: { pr: PrRef; home: { owner: string; repo: string }; sha: string; instruction: string }): Promise<RunHandle> {
+  async read({ pr, home, sha, instruction, model }: { pr: PrRef; home: { owner: string; repo: string }; sha: string; instruction: string; model?: RunModel }): Promise<RunHandle> {
     const text = cleanInstruction(instruction);
     const branch = await this.github.getDefaultBranch(home.owner, home.repo);
     const runId = this.newId();
@@ -177,7 +182,7 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
       workflow: FIX_WORKFLOW,
       ref: branch,
       // `branch` is required, but only names the queue here.
-      inputs: { branch: pull, instruction: text, request_id: runId, mode: "ask", pull, commit: sha },
+      inputs: { branch: pull, instruction: text, request_id: runId, mode: "ask", pull, commit: sha, ...(model ? { model } : {}) },
     });
     return { adapter: this.name, runId, head: { ...home, branch }, beforeSha: sha, mode: "ask", pull };
   }

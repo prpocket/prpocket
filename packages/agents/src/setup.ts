@@ -22,6 +22,8 @@ export interface SetupReport {
   ready: boolean;
   /** The workflow works, but a newer one is available. */
   outdated?: boolean;
+  /** Which of our versions the workflow is. 0 when it doesn't say. */
+  version?: number;
   checks: SetupCheck[];
 }
 
@@ -66,5 +68,6 @@ export async function checkForkSetup(github: ForkInspector, owner: string, repo:
   add("claude-app", "unknown", "Make sure the Claude GitHub App has access to this fork: https://github.com/apps/claude");
 
   const outdated = file !== null && !file.includes(WORKFLOW_VERSION);
-  return { ready: checks.every((c) => c.status !== "missing"), outdated, checks };
+  const version = Number(/^# prpocket-workflow: (\d+)\s*$/m.exec(file ?? "")?.[1] ?? 0);
+  return { ready: checks.every((c) => c.status !== "missing"), outdated, version, checks };
 }

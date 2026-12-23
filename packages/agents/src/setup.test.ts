@@ -50,6 +50,13 @@ test("an old workflow that pushes to the PR branch is out of date", async () => 
   assert.equal(result.ready, false);
 });
 
+test("says which version a copy is", async () => {
+  const report = (file: string) => checkForkSetup(inspector({ file }), "me", "app");
+  const old = await report(template.replace(/^# prpocket-workflow: \d+/, "# prpocket-workflow: 6"));
+  assert.deepEqual([old.version, old.outdated, old.ready], [6, true, true]);
+  assert.equal((await report(template.replace(/^#.*\r?\n/, ""))).version, 0);
+});
+
 test("disabled Actions and a missing secret are reported", async () => {
   const result = await statuses({ state: "disabled_fork", secrets: ["OTHER"] });
   assert.equal(result.actions, "missing");
