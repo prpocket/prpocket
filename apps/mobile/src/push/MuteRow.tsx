@@ -1,5 +1,4 @@
-import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 
 import { useAgent } from "../agent";
@@ -7,21 +6,14 @@ import { prSource } from "../inbox/source";
 import type { PrSummary } from "../inbox/types";
 import { useTheme } from "../theme";
 import { Icon, text, TextButton } from "../ui";
-import { pushIsOn, pushIsOnNow } from "./push";
 
-/** Mutes one pull request. Shown on phones that get notifications, and wherever it is muted already. */
+/** Mutes one pull request: no notifications about it, and no news in the inbox except of runs. */
 export function MuteRow({ pr, onChanged }: { pr: PrSummary; onChanged: (muted: boolean) => void }) {
   const { name: ai } = useAgent();
   const theme = useTheme();
-  const [here, setHere] = useState(pushIsOnNow);
   /** The user's choice on this page. A page that was still loading can't undo it. */
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
-  useFocusEffect(
-    useCallback(() => {
-      void pushIsOn().then(setHere, () => undefined);
-    }, []),
-  );
 
   const change = async (next: boolean) => {
     const before = chosen;
@@ -49,7 +41,7 @@ export function MuteRow({ pr, onChanged }: { pr: PrSummary; onChanged: (muted: b
       </View>
     );
   }
-  return here ? <TextButton icon="bell-slash" label="Mute notifications" disabled={saving} onPress={() => void change(true)} /> : null;
+  return <TextButton icon="bell-slash" label="Mute this pull request" disabled={saving} onPress={() => void change(true)} />;
 }
 
 const styles = StyleSheet.create({

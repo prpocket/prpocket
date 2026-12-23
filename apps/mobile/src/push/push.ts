@@ -85,7 +85,9 @@ export function usePush(signedIn: boolean): void {
       });
       const open = (data: unknown) => {
         const path = pathOf(data);
-        if (path) router.push(path);
+        // A tab is already there, under whatever is open.
+        if (path === "/inbox") router.dismissTo(path);
+        else if (path) router.push(path);
       };
       // The tap that started the app came before anyone was listening.
       const first = notifications.getLastNotificationResponse();
