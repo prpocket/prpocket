@@ -6,6 +6,7 @@ import type {
 } from "../../agents/src/index.ts";
 import type { ForkInspector } from "../../agents/src/setup.ts";
 import type { JobStep } from "../../agents/src/stages.ts";
+import { ASSIGNED_QUERY, type AssignedIssues, manyMentionsQuery, mentionSearch, type TicketOf, toAssigned, toManyMentions } from "./assigned.ts";
 import { filterBy, type IssueFilter, type IssuePage, ISSUES_QUERY, toIssuePage, type Board, BOARD_QUERY, countsQuery, type ProjectCounts, toBoard, toCounts } from "./board.ts";
 import { type Conversation, CONVERSATIONS_QUERY, RESOLVE, THREAD_QUERY, toConversation, toThread, UNRESOLVE } from "./conversations.ts";
 import type { LineComment } from "./diff-lines.ts";
@@ -969,6 +970,19 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error("not a ticket key");
     const data = (await this.query(MENTIONS_QUERY, { search: `repo:${owner}/${repo} is:pr is:open "${key}"` })) as { search: Record<string, unknown> };
     return toMentions(data.search, key);
+  }
+
+  /** The same for several tickets at once. */
+  async findManyMentions(tickets: readonly TicketOf[]): Promise<Mention[][]> {
+    if (tickets.length === 0) return [];
+    const variables = Object.fromEntries(tickets.map((ticket, i) => [`s${i}`, mentionSearch(ticket)]));
+    return toManyMentions((await this.query(manyMentionsQuery(tickets.length), variables)) as Record<string, unknown>, tickets);
+  }
+
+  /** The open issues of public projects that are assigned to someone. */
+  async listAssigned(login: string): Promise<AssignedIssues> {
+    const search = `is:issue is:open is:public archived:false assignee:${login} sort:updated-desc`;
+    return toAssigned(((await this.query(ASSIGNED_QUERY, { search })) as { search: Record<string, unknown> }).search);
   }
 
   /** Open pull requests and issues of several projects, under the names asked for. Those GitHub can't show are left out. */
