@@ -51,6 +51,8 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 
 **New, still being tested**
 
+- **Release notes**: what was merged since a project's latest release, sorted and ready to paste as Markdown.
+- **Two AIs on the same task**: ask a second AI for its own try, compare the two and push the one you prefer.
 - **A team of AIs on one task**: one plans, you approve, one writes the code, a machine runs the project's tests, and one reviews. You read and push the result. It has not had a real run on GitHub yet.
 - **Assigned to you**: issues on GitHub and tickets in a public Jira that are assigned to you, in one list. One tap starts your AI on one.
 - **Start with a ticket and screenshots**: paste a link to a GitHub issue or a public Jira ticket, add up to six pictures and a screen recording, and send. Your AI works on it in your fork. The pictures are never put in the repository or its log, and are deleted when the run ends.

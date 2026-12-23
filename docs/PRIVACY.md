@@ -43,6 +43,8 @@ Your saved replies for reviews. They never leave the phone unless you post one, 
 
 A short copy of your lists (the first 15 pull requests in each, your projects, the issues you started on, and the projects it suggests), your newest inbox news, a copy of your own public GitHub profile and your GitHub username, in the same protected storage as your session, so the app opens at once. It holds no comments, code or tokens. Signing out or deleting your account removes it; on an iPhone it can outlive the app, like the session. A note that you have seen the welcome stays until you delete your account.
 
+Release notes are read from GitHub when you open them. PRPocket doesn't store or post them.
+
 The app loads profile pictures straight from github.com, so GitHub sees your phone's IP address.
 
 While notifications are on, the backend reads your pull requests from GitHub every few minutes, also when the app is closed.
