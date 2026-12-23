@@ -49,5 +49,5 @@ export function Button({ label, onPress, icon, busy = false, disabled = false, f
 const styles = StyleSheet.create({
   button: { minHeight: 50, borderRadius: 999, paddingHorizontal: 20, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
   fill: { flex: 1 },
-  label: { fontSize: 16, fontWeight: "600" },
+  label: { flexShrink: 1, textAlign: "center", fontSize: 16, fontWeight: "600" },
 });

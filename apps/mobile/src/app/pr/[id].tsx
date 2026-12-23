@@ -1,5 +1,5 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../../auth/AuthProvider";
@@ -41,11 +41,16 @@ import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextBu
 
 type Tab = "Overview" | "Comments" | "Checks";
 
+/** Starts over for another id: going back to a pull request can land on a page that showed a different one. */
 export default function PrScreen() {
-  const params = useLocalSearchParams<{ id: string }>();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <PullRequest key={id} opened={id} />;
+}
+
+function PullRequest({ opened }: { opened: string }) {
   const [known] = useState(knownNow);
   // Opened from a project it has a stand-in, until the server answers with the real one.
-  const [id, setId] = useState(() => known.ids.get(params.id) ?? params.id);
+  const [id, setId] = useState(() => known.ids.get(opened) ?? opened);
   const theme = useTheme();
   const { signOut } = useAuth();
   /** `at`: when it was read. A copy from an earlier visit shows until the new one is here. */
@@ -82,18 +87,23 @@ export default function PrScreen() {
   useRun(run, setRun);
   useRun(question, setQuestion);
 
+  // Only the newest load may change the page, so an answer from before a write never hides what it did.
+  const turn = useRef(0);
+
   const load = useCallback(async () => {
+    const mine = ++turn.current;
     setLoading(true);
     const at = Date.now();
     try {
       const pending = parsePending(id);
       if (pending) {
-        const opened = await prSource.openPull(pending, pending.number);
-        known.found(id, opened.id);
+        const real = await prSource.openPull(pending, pending.number);
+        known.found(id, real.id);
         // Loads again, by that id.
-        return setId(opened.id);
+        return setId(real.id);
       }
       const detail = await prSource.get(id);
+      if (mine !== turn.current) return;
       known.sawPull(detail, at);
       setPr({ detail, now: Date.now(), at });
       setRun(detail.latestRun ?? null);
@@ -101,14 +111,17 @@ export default function PrScreen() {
       setError(null);
       setProblem(null);
     } catch (e) {
+      if (mine !== turn.current) return;
       if (e instanceof ApiError && e.code === "unauthenticated") void signOut();
       const gone = e instanceof ApiError && e.code === "not_found";
       if (gone) known.lose(id);
       setProblem(gone ? "This pull request is no longer open." : e instanceof Error ? e.message : "Something went wrong.");
       setPr((shown) => shown && { ...shown, now: Date.now() });
     } finally {
-      setRefreshing(false);
-      setLoading(false);
+      if (mine === turn.current) {
+        setRefreshing(false);
+        setLoading(false);
+      }
     }
   }, [known, id, signOut]);
 
@@ -216,7 +229,7 @@ export default function PrScreen() {
         )}
         <View style={styles.row}>
           <Avatar login={detail.owner} size={22} />
-          <Text style={[text.small, { color: theme.muted }]}>
+          <Text style={[text.small, styles.grow, { color: theme.muted }]}>
             {detail.owner}/{detail.repo} · {!mine && detail.author ? `by ${detail.author} · ` : ""}
             {timeAgo(detail.updatedAt, now)}
           </Text>

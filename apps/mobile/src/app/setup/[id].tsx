@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams } from "expo-router";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, AppState, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../../Button";
@@ -20,6 +20,8 @@ export default function SetupScreen() {
   const [added, setAdded] = useState<{ url: string; check: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"check" | "add" | null>(null);
+  // A double tap can open the question twice, and both can be answered with yes.
+  const adding = useRef(false);
 
   const load = useCallback(
     () =>
@@ -44,7 +46,23 @@ export default function SetupScreen() {
   if (!pr) {
     return (
       <View style={[styles.center, { backgroundColor: theme.background }]}>
-        {error ? <Text style={[text.body, { color: theme.danger }]}>{error}</Text> : <ActivityIndicator size="large" color={theme.accent} />}
+        {error ? (
+          <>
+            <Text accessibilityRole="alert" style={[text.body, { color: theme.danger }]}>
+              {error}
+            </Text>
+            <Button
+              icon="sync"
+              label="Try again"
+              onPress={() => {
+                setError(null);
+                void load();
+              }}
+            />
+          </>
+        ) : (
+          <ActivityIndicator accessibilityLabel="Loading" size="large" color={theme.accent} />
+        )}
       </View>
     );
   }
@@ -63,6 +81,8 @@ export default function SetupScreen() {
       {
         text: "Open it",
         onPress: async () => {
+          if (adding.current) return;
+          adding.current = true;
           setBusy("add");
           setError(null);
           try {
@@ -71,6 +91,7 @@ export default function SetupScreen() {
             setError(message(e));
           } finally {
             setBusy(null);
+            adding.current = false;
           }
         },
       },
@@ -187,7 +208,7 @@ function Step(props: { number: number; title: string; hint: string; done: boolea
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
   content: { padding: 16, gap: 12, paddingBottom: 28 },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   grow: { flex: 1 },

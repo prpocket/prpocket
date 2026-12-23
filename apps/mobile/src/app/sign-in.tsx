@@ -1,4 +1,4 @@
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "../auth/AuthProvider";
@@ -19,7 +19,7 @@ export default function SignInScreen() {
   return (
     <Screen>
       <SafeAreaView style={styles.screen}>
-        <View style={styles.main}>
+        <ScrollView alwaysBounceVertical={false} contentContainerStyle={styles.main}>
           <Image source={require("../../assets/icon.png")} style={styles.logo} accessibilityIgnoresInvertColors />
           <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>
             PRPocket
@@ -34,7 +34,7 @@ export default function SignInScreen() {
               </View>
             ))}
           </Card>
-        </View>
+        </ScrollView>
         {error && (
           <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[text.body, { color: theme.danger }]}>
             {error}
@@ -48,7 +48,7 @@ export default function SignInScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, padding: 24, gap: 16 },
-  main: { flex: 1, justifyContent: "center", gap: 18 },
+  main: { flexGrow: 1, justifyContent: "center", gap: 18 },
   logo: { width: 84, height: 84, borderRadius: 22 },
   badge: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
   title: { fontSize: 36, fontWeight: "800", marginBottom: 8 },

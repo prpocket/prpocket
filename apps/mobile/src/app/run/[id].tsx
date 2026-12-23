@@ -38,7 +38,17 @@ export default function RunScreen() {
   const [reply, setReply] = useState<{ to?: RunView; mode: RunMode; words: string; again?: boolean; model?: ModelPick } | null>(null);
   useRun(run, setRun);
 
-  const load = useCallback(() => prSource.getRun(id).then(setRun, (e) => setError(message(e))), [id]);
+  const load = useCallback(
+    () =>
+      prSource.getRun(id).then(
+        (next) => {
+          setRun(next);
+          setError(null);
+        },
+        (e) => setError(message(e)),
+      ),
+    [id],
+  );
   useEffect(() => {
     void load();
   }, [load]);

@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useAuth } from "../../../auth/AuthProvider";
@@ -43,16 +43,21 @@ export default function ProjectsScreen() {
     },
     [signOut],
   );
+  // Only the newest load may change the list, so an answer from before a project was added never hides it.
+  const turn = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++turn.current;
     setLoading(true);
     const at = Date.now();
     try {
       const { items, suggestions, issues = [] } = await prSource.listProjects();
+      if (mine !== turn.current) return;
       setFound({ items, suggestions, issues, at });
       for (const issue of issues) known.glimpses.set(issue.id, issue, at);
       keep(known, { projects: { items, issues, at } });
       setError(null);
     } catch (e) {
+      if (mine !== turn.current) return;
       setError(messageOf(e));
     }
     setNow(Date.now());
