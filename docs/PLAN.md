@@ -45,7 +45,9 @@ Agreed in [API.md](API.md), being built in parallel. Move a line to "Done" once 
 - Workflow 7: model choice, second opinion, retry with a stronger model.
 - Public Jira tickets: read, and solve with Claude.
 - Instant opening, offline reading and a first-run welcome are built; still to test on real phones.
-- The glass look: built, seen only in a browser so far.
+- The glass look: built, seen only in a browser so far. The screens were also reviewed against the library source; a real iPhone check is still open.
+- Notification choices per kind and muting a pull request: built, not yet tried on a phone.
+- Writing the pull request's title and description: Claude's draft worked on a small test issue on GitHub on 23 December 2026, started without the app. Not yet tried on a phone.
 - Audit done: lost answers, two phones at once, parallel token refresh, hidden characters. Open: atomic branch deletion, renamed projects and forks, a notice when comments are cut.
 - Project documents, issue templates and automatic checks (CI).
 

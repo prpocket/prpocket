@@ -67,6 +67,8 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 - The app opens at once with your last lists, even offline, and a short welcome explains how it works.
 - Hidden or direction-changing characters in code and file names are shown before you push, and renamed files say so.
 - Ideas for what to ask Claude, picked from what the pull request or issue needs.
+- Write the pull request's title and description in the app, with the project's template filled in, or let Claude draft them.
+- Choose which notifications you get, and mute a single pull request.
 - Paste a link to any public pull request or issue to open it in the app.
 - A new look, with Apple's Liquid Glass on iOS 26 and a frosted version elsewhere.
 
