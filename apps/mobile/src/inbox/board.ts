@@ -28,6 +28,24 @@ export const usefulFilters = (pulls: readonly BoardPull[]): PullFilter[] =>
     return kept > 0 && kept < pulls.length;
   });
 
+/** Those that have every word in the title, "#number" or the author's name. */
+export function searchBoard<T extends Pick<BoardPull, "title" | "number" | "author">>(items: readonly T[], query: string): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return items.filter((item) => {
+    const searched = `${item.title} #${item.number} ${item.author}`.toLowerCase();
+    return words.every((word) => searched.includes(word));
+  });
+}
+
+const WEEK = 7 * 86_400_000;
+
+/** How many people the project keeps waiting, or null when nobody has waited long. `all` is false while more pull requests can be loaded. */
+export function waitingLongest(pulls: readonly BoardPull[], all: boolean, now: number): string | null {
+  const late = new Set(pulls.filter((pr) => pr.stage === "review" && !pr.isBot && now - Date.parse(pr.since) > WEEK).map((pr) => pr.author));
+  if (late.size === 0) return null;
+  return `${all ? "" : "At least "}${late.size === 1 ? "1 person has" : `${late.size} people have`} waited more than a week for a review`;
+}
+
 /** Whoever has waited longest comes first where the maintainers are the ones to act. */
 export function groupPulls(pulls: readonly BoardPull[], filter: PullFilter | null = null): { stage: Stage; title: string; data: BoardPull[] }[] {
   const kept = filter ? pulls.filter(FILTERS[filter].keep) : pulls;
