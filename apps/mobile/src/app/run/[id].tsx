@@ -1,14 +1,16 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
 
 import { go } from "../../go";
 import { Button } from "../../Button";
 import { DiffFile } from "../../inbox/Diff";
+import { Bubble, EarlierTurns } from "../../inbox/EarlierTurns";
 import { againOf } from "../../inbox/history";
 import { historyWarning, isActive, mergeNote, onlyAnswered, plainText, runLabel } from "../../inbox/logic";
 import { type ModelPick, modelLabel, strongerTry } from "../../inbox/models";
 import { OtherTry } from "../../inbox/OtherTry";
+import { ReplyPill } from "../../inbox/ReplyPill";
 import { ReplySheet } from "../../inbox/ReplySheet";
 import { ReportCard } from "../../inbox/ReportCard";
 import { Dock } from "../../inbox/DockBar";
@@ -158,6 +160,8 @@ function Run({ id, branch }: { id: string; branch?: string }) {
         {!run && !error && <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading run" />}
 
         {run && !branch && <RunAboutLink run={run} />}
+        {run && <EarlierTurns run={run} branch={branch} />}
+        {run && <Bubble value={run.instruction} />}
         {run && (
           <Card>
             <View style={styles.row}>
@@ -184,7 +188,6 @@ function Run({ id, branch }: { id: string; branch?: string }) {
             {run.logUrl && run.reason?.includes("CLAUDE_CODE_OAUTH_TOKEN") && (
               <TextButton link label="Replace the token" icon="key" onPress={() => openLink(`${run.logUrl!.split("/actions/")[0]}/settings/secrets/actions`)} />
             )}
-            <Instruction value={run.instruction} />
             {model && <Text style={[text.small, { color: theme.muted }]}>Model: {model}</Text>}
             {run.logUrl && <TextButton link label="Run log on GitHub" icon="link-external" onPress={() => openLink(run.logUrl!)} />}
             {run.state === "failed" && run.replaces && <TextButton link label="Open Claude's earlier change" icon="history" onPress={() => openRun(run.replaces!)} />}
@@ -192,6 +195,12 @@ function Run({ id, branch }: { id: string; branch?: string }) {
         )}
         {run?.answer && (
           <Card>
+            <View style={styles.row}>
+              <Icon name="sparkle-fill" size={18} color={theme.claudeMark} />
+              <Text accessibilityRole="header" style={[text.strong, { color: theme.claude }]}>
+                Claude
+              </Text>
+            </View>
             <Text selectable style={[text.body, { color: theme.text }]}>
               {plainText(run.answer)}
             </Text>
@@ -202,7 +211,7 @@ function Run({ id, branch }: { id: string; branch?: string }) {
         )}
         {run?.report && <ReportCard report={run.report} />}
         {run && <OtherTry run={run} onOpen={openRun} />}
-        {canReply && !ask && <Button kind="quiet" icon="comment-discussion" label="Reply to Claude" onPress={() => setReply({ mode: "change", words: "" })} />}
+        {canReply && !ask && <ReplyPill onPress={() => setReply({ mode: "change", words: "" })} />}
         {staged && !run.other && !diff?.merge && <TextButton icon="git-compare" label="Ask for another try and compare" onPress={() => void anotherTry(run)} />}
         {stronger && <TextButton icon="zap" label="Try again with a stronger model" onPress={() => setReply({ ...stronger, model: "stronger" })} />}
 
@@ -292,7 +301,7 @@ function Run({ id, branch }: { id: string; branch?: string }) {
       )}
       {ask && canReply && (
         <Dock row>
-          <Button kind="quiet" icon="comment-discussion" label="Ask more" fill onPress={() => setReply({ mode: "ask", words: "" })} />
+          <ReplyPill fill onPress={() => setReply({ mode: run.readSha ? "ask" : "change", words: "" })} />
           {run.state === "answered" && !run.readSha && <Button icon="pencil" label="Do it" fill onPress={() => setReply({ mode: "change", words: "Make the change you described." })} />}
         </Dock>
       )}
@@ -321,25 +330,6 @@ function Run({ id, branch }: { id: string; branch?: string }) {
   );
 }
 
-function Instruction({ value }: { value: string }) {
-  const theme = useTheme();
-  const [open, setOpen] = useState(false);
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`You asked: ${value}`}
-      accessibilityState={{ expanded: open }}
-      onPress={() => setOpen(!open)}
-      style={[styles.quote, { backgroundColor: theme.raised }]}
-    >
-      <Text style={[text.small, { color: theme.muted, fontWeight: "600" }]}>You asked</Text>
-      <Text numberOfLines={open ? undefined : 3} style={[text.small, { color: theme.text }]}>
-        {value}
-      </Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   content: { padding: 14, gap: 12, paddingBottom: 28 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -348,5 +338,4 @@ const styles = StyleSheet.create({
   numbers: { fontVariant: ["tabular-nums"] },
   summary: { paddingHorizontal: 4, paddingTop: 4 },
   notice: { borderRadius: 22, padding: 14, gap: 8 },
-  quote: { borderRadius: 18, padding: 12, gap: 3 },
 });

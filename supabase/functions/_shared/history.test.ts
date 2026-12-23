@@ -73,6 +73,11 @@ test("long texts are cut, for a list", async () => {
   assert.equal((await listRuns(deps, "u", null, null)).items[0].asked, "a".repeat(299));
 });
 
+test("a follow-up says what it follows", async () => {
+  const { deps } = setup([row(1, { follows: id(2) }), row(2)]);
+  assert.deepEqual((await listRuns(deps, "u", null, null)).items.map((r) => r.follows), [id(2), undefined]);
+});
+
 test("a run from before its pull request was stored with it still says where it ran", () => {
   const handle = { adapter: "x", runId: id(1), head: { owner: "hubot", repo: "notes-app", branch: "fix" }, beforeSha: "a1" };
   const view = (change: Partial<Row>) => viewOf(row(1, { about: null, handle, ...change }));

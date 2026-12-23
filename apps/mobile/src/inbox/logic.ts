@@ -39,7 +39,9 @@ export function wantsAnswer(words: string): boolean {
   const asked = said.replace(/^((please|can you|could you|would you|will you)\s+)+/i, "");
   if (TELL.test(asked)) return !CHANGING.test(asked);
   // "Can you rename this?" is a request, however it ends.
-  if (asked !== said || !ASKING.test(said)) return false;
+  if (asked !== said) return false;
+  // "And on Windows?" follows an answer, and is a question too.
+  if (!ASKING.test(said)) return said.endsWith("?") && !CHANGING.test(said);
   return said.endsWith("?") || (/^(what|why|how)/i.test(said) && !CHANGING.test(said));
 }
 

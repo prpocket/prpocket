@@ -3,8 +3,9 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { go } from "../go";
 import { type Theme, useTheme } from "../theme";
 import { Icon, type IconName, text } from "../ui";
-import { isWorking, linesOf, saidIn, stateLabel, whereOf } from "./history";
-import { onlyAnswered } from "./logic";
+import { type Chat, titleOf } from "./chats";
+import { isWorking, saidIn, stateLabel, whereOf } from "./history";
+import { onlyAnswered, plainText } from "./logic";
 import type { RunLine, RunView } from "./types";
 
 const look = (run: RunLine, theme: Theme): [IconName, string] => {
@@ -19,10 +20,14 @@ const look = (run: RunLine, theme: Theme): [IconName, string] => {
   : ["check-circle-fill", theme.success];
 };
 
-/** One run in the Claude tab. */
-export function ActivityRow({ run, when }: { run: RunLine & Pick<RunView, "stages">; when: string }) {
+/** One chat in the Claude tab: what was asked, and what came of it last. */
+export function ActivityRow({ chat, when }: { chat: Chat; when: string }) {
   const theme = useTheme();
-  const { title, detail } = linesOf(run);
+  const { first, messages } = chat;
+  const run: RunLine & Pick<RunView, "stages"> = chat.last;
+  const title = titleOf(first.asked);
+  const detail = plainText(run.result ?? (run === first ? "" : run.asked)).replace(/\s+/g, " ");
+  const where = [whereOf(run), run.about?.title].filter(Boolean).join(" · ");
   const working = isWorking(run.state);
   const stage = run.stages?.find((s) => s.state === "running")?.label;
   const state = working && stage ? stage : stateLabel(run);
@@ -31,13 +36,13 @@ export function ActivityRow({ run, when }: { run: RunLine & Pick<RunView, "stage
     <Pressable
       accessible
       accessibilityRole="button"
-      accessibilityLabel={[state, title, whereOf(run), when, detail].filter(Boolean).join(", ")}
+      accessibilityLabel={[title, state, where, when, messages > 1 && `${messages} messages`, detail].filter(Boolean).join(", ")}
       onPress={() => go({ pathname: "/run/[id]", params: { id: run.id } })}
       style={({ pressed }) => [styles.card, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: run.state === "staged" ? theme.claude : theme.border }]}
     >
       <View style={styles.row}>
         <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
-          {whereOf(run)}
+          {where}
         </Text>
         <Text style={[text.small, { color: theme.muted }]}>{when}</Text>
       </View>
@@ -52,6 +57,12 @@ export function ActivityRow({ run, when }: { run: RunLine & Pick<RunView, "stage
       <View style={styles.row}>
         {working ? <ActivityIndicator size="small" color={theme.claude} /> : <Icon name={icon} size={14} color={color} />}
         <Text style={[text.small, styles.grow, { color: working ? theme.claude : color, fontWeight: "600" }]}>{state}</Text>
+        {messages > 1 && (
+          <>
+            <Icon name="reply" size={14} color={theme.muted} />
+            <Text style={[text.small, { color: theme.muted }]}>{messages}</Text>
+          </>
+        )}
       </View>
     </Pressable>
   );

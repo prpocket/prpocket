@@ -1,22 +1,28 @@
 import { useFocusEffect } from "expo-router";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../../../Button";
+import { go } from "../../../go";
 import { ActivityRow } from "../../../inbox/ActivityRow";
+import { AskBox } from "../../../inbox/AskBox";
+import { type Chat, chatsOf, filterChats, greeting } from "../../../inbox/chats";
 import { byDay, weekStats } from "../../../inbox/history";
 import { timeAgo } from "../../../inbox/logic";
-import type { HistoryFilter, RunHistory, RunLine } from "../../../inbox/types";
+import { SearchBox } from "../../../inbox/SearchBox";
+import type { HistoryFilter, RunHistory } from "../../../inbox/types";
 import { useSharedActivity } from "../../../inbox/useActivity";
+import { useLogin } from "../../../inbox/useLogin";
 import { PageList, Screen } from "../../../page";
 import { Chip } from "../../../Segmented";
 import { useTheme } from "../../../theme";
-import { Card, SectionTitle, text } from "../../../ui";
+import { SectionTitle, text } from "../../../ui";
 
 interface Section {
   key: string;
   title: string;
   count?: number;
-  data: RunLine[];
+  data: Chat[];
 }
 
 const FILTERS: { value: HistoryFilter | null; label: string }[] = [
@@ -28,37 +34,27 @@ const NOTHING: Record<HistoryFilter, string> = { changes: "No finished changes y
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
-/** Everything Claude did for the user, with what still needs them on top. */
+/** Ask Claude about any pull request or issue, and find every chat with it again. */
 export default function ClaudeScreen() {
   const theme = useTheme();
   const { waiting, working, week, items, more, loaded, filter, error, refreshing, loadingMore, now, show, load, refresh, choose, loadMore } = useSharedActivity();
+  const login = useLogin();
+  const [query, setQuery] = useState("");
   useFocusEffect(show);
 
-  if (!loaded) {
-    return (
-      <Screen>
-        <View style={styles.center}>
-          {error ? (
-            <>
-              <Text accessibilityRole="alert" style={[text.body, styles.middle, { color: theme.danger }]}>
-                {error}
-              </Text>
-              <Button label="Try again" onPress={() => void load()} />
-            </>
-          ) : (
-            <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading what Claude did" />
-          )}
-        </View>
-      </Screen>
-    );
-  }
+  const searching = query.trim() !== "";
+  // A search looks at every chat, not only the ones scrolled to so far.
+  useEffect(() => {
+    if (searching && more && !loadingMore && !error) void loadMore();
+  });
 
-  const empty = waiting.length + working.length === 0 && items?.length === 0 && filter === null;
+  const [waits, works, ended] = chatsOf([waiting, working, items ?? []]).map((chats) => filterChats(chats, query));
+  const empty = loaded && waiting.length + working.length === 0 && items?.length === 0 && filter === null;
   const sections: Section[] = [
-    ...(waiting.length > 0 ? [{ key: "waiting", title: "Waiting for you", count: waiting.length, data: waiting }] : []),
-    ...(working.length > 0 ? [{ key: "working", title: "Working now", count: working.length, data: working }] : []),
-    ...(empty ? [] : [{ key: "earlier", title: "Earlier", data: [] }]),
-    ...byDay(items ?? [], now).map((day) => ({ key: day.title, ...day })),
+    ...(works.length > 0 ? [{ key: "working", title: "Working now", count: works.length, data: works }] : []),
+    ...(waits.length > 0 ? [{ key: "waiting", title: "Waiting for you", count: waits.length, data: waits }] : []),
+    ...(empty || !loaded ? [] : [{ key: "earlier", title: "Chats", data: [] }]),
+    ...byDay(ended, now, (chat) => chat.last.createdAt).map((day) => ({ key: day.title, ...day })),
   ];
 
   return (
@@ -67,15 +63,19 @@ export default function ClaudeScreen() {
         contentContainerStyle={styles.list}
         sections={sections}
         stickySectionHeadersEnabled={false}
-        keyExtractor={(run) => run.id}
-        renderItem={({ item, section }) => <ActivityRow run={item} when={section.key === "waiting" || section.key === "working" ? timeAgo(item.createdAt, now) : clock(item.createdAt)} />}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        keyExtractor={(chat) => chat.last.id}
+        renderItem={({ item, section }) => <ActivityRow chat={item} when={section.key === "waiting" || section.key === "working" ? timeAgo(item.last.createdAt, now) : clock(item.last.createdAt)} />}
         renderSectionHeader={({ section }) =>
           section.key === "earlier" ? (
-            <View>
-              <SectionTitle>Earlier</SectionTitle>
+            <View style={styles.search}>
+              <SectionTitle>Chats</SectionTitle>
+              <SearchBox value={query} onChange={setQuery} placeholder="Search your chats" />
               <Filters value={filter} onChange={choose} />
               {items === null && !error && <ActivityIndicator style={styles.loading} color={theme.accent} accessibilityLabel="Loading" />}
-              {items?.length === 0 && <Text style={[text.small, styles.note, { color: theme.muted }]}>{filter ? NOTHING[filter] : "Nothing else yet."}</Text>}
+              {searching && !loadingMore && waits.length + works.length + ended.length === 0 && <Text style={[text.small, styles.note, { color: theme.muted }]}>No chat matches.</Text>}
+              {!searching && items?.length === 0 && <Text style={[text.small, styles.note, { color: theme.muted }]}>{filter ? NOTHING[filter] : "Nothing else yet."}</Text>}
             </View>
           ) : section.key === "waiting" || section.key === "working" ? (
             <SectionTitle count={section.count}>{section.title}</SectionTitle>
@@ -88,21 +88,34 @@ export default function ClaudeScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.accent} />}
         ListHeaderComponent={
           <View style={styles.header}>
+            <Text style={[styles.greeting, { color: theme.claude }]}>{greeting(new Date(now).getHours(), login)}</Text>
+            <AskBox
+              onStarted={(run) => {
+                void load();
+                go({ pathname: "/run/[id]", params: { id: run.id } });
+              }}
+            />
             {error && (
-              <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
-                {error}
-              </Text>
+              <View>
+                <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
+                  {error}
+                </Text>
+                {!loaded && <Button kind="quiet" label="Try again" onPress={() => void load()} />}
+              </View>
             )}
+            {!loaded && !error && <ActivityIndicator style={styles.loading} color={theme.claude} accessibilityLabel="Loading your chats" />}
             <Week week={week} />
           </View>
         }
         ListEmptyComponent={
-          <View style={styles.center}>
-            <Text accessibilityRole="header" style={[text.strong, { color: theme.text }]}>
-              Nothing here yet
-            </Text>
-            <Text style={[text.body, styles.middle, { color: theme.muted }]}>Open one of your pull requests or an issue and ask Claude for something. What it does shows up here.</Text>
-          </View>
+          empty ? (
+            <View style={styles.center}>
+              <Text accessibilityRole="header" style={[text.strong, { color: theme.text }]}>
+                No chats yet
+              </Text>
+              <Text style={[text.body, styles.middle, { color: theme.muted }]}>Write above, or tap one of the ideas. What Claude answers and changes stays here.</Text>
+            </View>
+          ) : undefined
         }
         ListFooterComponent={more ? <Button kind="quiet" label="Show older" busy={loadingMore} onPress={() => void loadMore()} /> : undefined}
       />
@@ -114,21 +127,7 @@ function Week({ week }: { week: RunHistory["week"] }) {
   const theme = useTheme();
   const stats = weekStats(week);
   if (!stats) return null;
-  return (
-    <Card>
-      <Text accessibilityRole="header" style={[text.small, { color: theme.muted, fontWeight: "600" }]}>
-        Last 7 days
-      </Text>
-      <View style={styles.stats}>
-        {stats.map(({ count, label }) => (
-          <View key={label} accessible accessibilityLabel={`${count} ${label}`} style={styles.stat}>
-            <Text style={[text.title, { color: theme.text }]}>{count}</Text>
-            <Text style={[text.small, { color: theme.muted }]}>{label}</Text>
-          </View>
-        ))}
-      </View>
-    </Card>
-  );
+  return <Text style={[text.small, styles.week, { color: theme.muted }]}>Last 7 days: {stats.map(({ count, label }) => `${count} ${label}`).join(", ")}</Text>;
 }
 
 function Filters({ value, onChange }: { value: HistoryFilter | null; onChange: (value: HistoryFilter | null) => void }) {
@@ -145,9 +144,10 @@ const styles = StyleSheet.create({
   center: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
   middle: { textAlign: "center" },
   list: { flexGrow: 1, padding: 14, gap: 10, paddingBottom: 28 },
-  header: { gap: 10 },
-  stats: { flexDirection: "row", gap: 12 },
-  stat: { flex: 1 },
+  header: { gap: 12 },
+  search: { gap: 6 },
+  greeting: { fontSize: 22, lineHeight: 28, fontWeight: "600", letterSpacing: -0.3, paddingHorizontal: 4 },
+  week: { paddingHorizontal: 6 },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 2 },
   loading: { marginTop: 24 },
   note: { paddingTop: 14, paddingHorizontal: 4 },

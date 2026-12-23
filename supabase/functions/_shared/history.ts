@@ -19,7 +19,7 @@ export interface HistoryStore {
 }
 
 /** A run in a list: enough to recognise it. GET /runs/:id has the rest. */
-export interface RunLine extends Pick<RunView, "id" | "prId" | "mode" | "state" | "about" | "branch" | "createdAt"> {
+export interface RunLine extends Pick<RunView, "id" | "prId" | "mode" | "state" | "about" | "branch" | "follows" | "createdAt"> {
   /** The start of what the user asked. */
   asked: string;
   /** The start of what came of it, as Markdown. */
@@ -56,9 +56,9 @@ function resultOf({ mode, note, reason }: RunRow): string {
 }
 
 export function lineOf(run: RunRow): RunLine {
-  const { id, prId, mode, state, about, branch, createdAt } = viewOf(run);
+  const { id, prId, mode, state, about, branch, follows, createdAt } = viewOf(run);
   const result = start(resultOf(run));
-  return { id, prId, mode, state, ...(about ? { about } : {}), ...(branch ? { branch } : {}), asked: start(run.instruction), ...(result ? { result } : {}), createdAt };
+  return { id, prId, mode, state, ...(about ? { about } : {}), ...(branch ? { branch } : {}), ...(follows ? { follows } : {}), asked: start(run.instruction), ...(result ? { result } : {}), createdAt };
 }
 
 export async function listRuns(deps: { store: HistoryStore; now: () => number }, userId: string, before: string | null, filter: string | null): Promise<RunHistory> {

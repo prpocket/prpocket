@@ -38,7 +38,8 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 - Sign in with GitHub. Your GitHub token never reaches the phone.
 - An inbox of your open pull requests in public repositories, grouped by who has to act: needs a reply, failing checks, merge conflict, a bot asking for changes, approved, waiting for approval, stale.
 - Each pull request's description, reviewers, comments and checks.
-- **Ask Claude**: describe the change, attach review comments, failing checks or a merge conflict, and read what Claude will be told.
+- **A plan**: which pull request to start with, what it needs, and one button that lets Claude do it.
+- **Ask Claude**: just type. The app works out whether you want an answer or a change, what Claude should see (review comments, failing checks, a merge conflict) and which model fits. You can change each of them, and read what Claude will be told.
 - Follow the run live, read the diff, then push it to the pull request or discard it.
 - Update a branch that is behind the original project.
 - A guided setup for your fork.
@@ -61,7 +62,7 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 - For maintainers: answer an issue, close it, and set labels on issues and pull requests.
 - For maintainers: assign people, ask for reviews, close or reopen, and start a newcomer's waiting checks after seeing which build files they change.
 - Comment on single lines of a change, suggest a fix, and reply to or resolve review conversations.
-- A Claude tab with everything Claude did for you: what waits for you, what is running, and what came before. Run again, share or delete from there.
+- A Claude tab to ask about any of your pull requests and issues, with all your chats: what is running, what waits for you, and what came before. Search them, reply, run again, share or delete.
 - Choose a faster or stronger Claude model for each run, and ask for a second opinion on a change before you push it.
 - **Two tries, one push**: let Claude solve the same task again from scratch, compare both changes side by side, and push the better one.
 - **Jira tickets**: for projects that use a public Jira, see its open tickets, find a free one, and let Claude work on it. No Jira sign-in.

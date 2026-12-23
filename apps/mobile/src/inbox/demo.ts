@@ -227,7 +227,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
     if (!started.includes(id)) started.unshift(id);
     return { id };
   };
-  const runLine = (r: DemoRun): RunLine => ({ id: r.id, prId: r.prId, mode: r.mode, state: r.state, about: r.about, branch: r.branch, createdAt: r.createdAt, asked: r.instruction, result: r.report?.summary ?? r.answer });
+  const runLine = (r: DemoRun): RunLine => ({ id: r.id, prId: r.prId, mode: r.mode, state: r.state, about: r.about, branch: r.branch, createdAt: r.createdAt, ...(r.follows ? { follows: r.follows } : {}), asked: r.instruction, result: r.report?.summary ?? r.answer });
   const checkedRun = (id: string) => (advance(), find(runs, id, "run"));
 
   const source: PrSource = {

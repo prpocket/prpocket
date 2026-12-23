@@ -136,7 +136,7 @@ test("tells a conflict from other failures, and warns about replaced history", (
 });
 
 test("tells a question from a request", () => {
-  for (const words of ["What this PR is about?", "what does this do", "Why is it slow", "Is it tested?", "Please explain this file", "can you explain the change?", "Do the checks pass?"]) assert.equal(wantsAnswer(words), true, words);
+  for (const words of ["What this PR is about?", "what does this do", "Why is it slow", "Is it tested?", "And on Windows?", "Please explain this file", "can you explain the change?", "Do the checks pass?"]) assert.equal(wantsAnswer(words), true, words);
   for (const words of ["", "Fix the tests", "Can you rename this?", "Do what the reviewers asked", "Is broken, fix it", "When the user taps Save, show a message", "Explain the flag in the readme and add an example", "What you did is wrong, fix it"]) assert.equal(wantsAnswer(words), false, words);
 });
 

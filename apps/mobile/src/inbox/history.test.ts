@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { againOf, byDay, linesOf, shareText, stateLabel, takeTurns, weekStats, whereOf } from "./history.ts";
+import { againOf, byDay, shareText, stateLabel, takeTurns, weekStats, whereOf } from "./history.ts";
 import type { RunLine, RunView } from "./types.ts";
 
 const about = { kind: "pr", owner: "octocat", repo: "notes-app", number: 12, title: "Fix dates" } as const;
@@ -16,16 +16,13 @@ test("says what a run is about, also when little is known", () => {
   assert.equal(whereOf(line()), "notes-app #12");
   assert.equal(whereOf({ about: { kind: "pr", owner: "me", repo: "notes-app" }, branch: "fix-dates" }), "notes-app · fix-dates");
   assert.equal(whereOf({}), "A pull request");
-  assert.deepEqual(linesOf(line({ result: "Dates use\n\nthe `local` time." })), { title: "Fix dates", detail: "Dates use the local time." });
-  assert.deepEqual(linesOf(line()), { title: "Fix dates", detail: "Fix the test" });
-  assert.deepEqual(linesOf(line({ about: undefined })), { title: "Fix the test", detail: "" });
   assert.equal(stateLabel(line({ about: { ...about, kind: "issue" } })), "Pushed to your branch");
 });
 
 test("groups by the user's own days, in order", () => {
   const now = new Date(2026, 11, 22, 9).getTime();
   const on = (day: number, hour: number, id: string) => line({ id, createdAt: new Date(2026, 11, day, hour).toISOString() });
-  const days = byDay([on(22, 8, "a"), on(22, 0, "b"), on(21, 23, "c"), on(10, 12, "d")], now);
+  const days = byDay([on(22, 8, "a"), on(22, 0, "b"), on(21, 23, "c"), on(10, 12, "d")], now, (r) => r.createdAt);
   assert.deepEqual(days.map((d) => d.data.map((r) => r.id).join("")), ["ab", "c", "d"]);
   assert.deepEqual(days.slice(0, 2).map((d) => d.title), ["Today", "Yesterday"]);
   assert.match(days[2].title, /10/);

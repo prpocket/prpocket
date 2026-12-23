@@ -80,6 +80,8 @@ export interface RunAbout {
 
 /** A run in the history. `getRun` has the rest. */
 export interface RunLine extends Pick<RunView, "id" | "prId" | "mode" | "state" | "about" | "branch" | "createdAt"> {
+  /** The earlier run it answers. Missing from an older backend. */
+  follows?: string;
   /** The start of what the user asked. */
   asked: string;
   /** The start of what came of it, as Markdown. */

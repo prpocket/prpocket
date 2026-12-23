@@ -30,16 +30,6 @@ export const stateLabel = (run: Pick<RunLine, "state" | "mode" | "about"> & Part
 /** A line of the history, for what looks at a whole run. */
 export const saidIn = ({ state, mode, asked, result }: Pick<RunLine, "state" | "mode"> & Partial<Pick<RunLine, "asked" | "result">>) => ({ state, mode, instruction: asked, reason: result });
 
-/** On one line, however it was written. */
-const flat = (markdown: string): string => plainText(markdown).replace(/\s+/g, " ");
-
-/** The title of what it is about, then what came of it. */
-export function linesOf(run: RunLine): { title: string; detail: string } {
-  const asked = flat(run.asked);
-  const title = run.about?.title ?? asked;
-  return { title, detail: (run.result && flat(run.result)) || (title === asked ? "" : asked) };
-}
-
 const startOfDay = (ms: number): number => new Date(ms).setHours(0, 0, 0, 0);
 
 function dayName(day: number, now: number): string {
@@ -51,11 +41,11 @@ function dayName(day: number, now: number): string {
   return new Date(day).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
-/** Runs that are already in order, under the day they started on. */
-export function byDay(items: readonly RunLine[], now: number): { title: string; data: RunLine[] }[] {
-  const days = new Map<number, RunLine[]>();
+/** What is already in order, under the day it started on. */
+export function byDay<T>(items: readonly T[], now: number, startedAt: (item: T) => string): { title: string; data: T[] }[] {
+  const days = new Map<number, T[]>();
   for (const item of items) {
-    const day = startOfDay(Date.parse(item.createdAt));
+    const day = startOfDay(Date.parse(startedAt(item)));
     days.set(day, [...(days.get(day) ?? []), item]);
   }
   return [...days].map(([day, data]) => ({ title: dayName(day, now), data }));

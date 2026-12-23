@@ -1,20 +1,18 @@
-import * as Crypto from "expo-crypto";
-import { useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useMemo, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useTheme } from "../theme";
 import { Icon, SectionTitle, text, TextButton } from "../ui";
-import { type Attachment, attachChecks, buildInstruction, CONFLICT, plainText, timeAgo } from "./logic";
+import { Composer } from "./Composer";
+import { type Attachment, buildInstruction, plainText, timeAgo } from "./logic";
 import { IdeaRow } from "./IdeaRow";
-import { prIdeas } from "./ideas";
-import { ModeChoice, useMode } from "./ModeChoice";
-import { ModelChoice, useModel } from "./ModelChoice";
-import { withModel } from "./models";
+import { allPrIdeas } from "./ideas";
 import { attachConversation, type Conversation, openConversations, overLimit } from "./review";
 import { Sheet } from "./Sheet";
-import { prSource } from "./source";
 import type { PrDetail, RunView } from "./types";
 import { useLogin } from "./useLogin";
+import { offerOf, usePicks } from "./usePicks";
+import { useSend } from "./useSend";
 
 interface Props {
   pr: PrDetail;
@@ -30,29 +28,25 @@ interface Props {
 
 const RECENT = 15;
 
-/** Write what Claude should do, and pick what it needs to see. */
-export function AskSheet({ pr, conversations, now, words, attached, onWords, onAttached, onClose, onStarted }: Props) {
+/** Write what Claude should do. What it needs to see is worked out from the words, and can be picked. */
+export function AskSheet({ pr, conversations, now, words, attached: own, onWords, onAttached, onClose, onStarted }: Props) {
   const theme = useTheme();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, send } = useSend();
   const [preview, setPreview] = useState(false);
   // Someone else's branch can only be asked about.
   const readOnly = pr.role === "reviewer";
-  const { mode, guessed, setMode } = useMode(words, readOnly ? "ask" : "change");
-  const [model, setModel] = useModel();
   const login = useLogin();
+  const open = useMemo(() => openConversations(conversations, login), [conversations, login]);
+  const offer = useMemo(() => offerOf(pr, open), [pr, open]);
+  const picks = usePicks(words, { offer, attached: own, onAttached, readOnly, setup: pr.setup });
+  const { mode, attached, toggle } = picks;
   const home = pr.home ?? pr.head;
-  // Kept for the same text, so a retry after a lost answer can't start Claude twice.
-  const request = useRef({ text: "", key: "" });
 
   const instruction = buildInstruction(words, attached);
   const over = overLimit(words, attached);
-  const canSend = (mode === "ask" ? words.trim() !== "" : instruction !== "") && over === 0 && !busy;
+  const canSend = (mode === "ask" ? words.trim() !== "" : instruction !== "") && over === 0;
   const has = (id: string) => attached.some((a) => a.id === id);
-  const toggle = (a: Attachment) => onAttached(has(a.id) ? attached.filter((x) => x.id !== a.id) : [...attached, a]);
-
-  const checks = attachChecks(pr.checks);
-  const quick = readOnly ? [] : [checks, pr.badges.includes("conflict") ? CONFLICT : null].filter((a) => a !== null);
+  const quick = [offer.checks, offer.conflict].filter((a) => a !== null);
   const comments = conversations
     .flatMap((c) => {
       const attachment = attachConversation(c);
@@ -60,81 +54,46 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
     })
     .slice(0, RECENT);
 
-  const send = async () => {
-    const same = `${mode} ${model} ${instruction}`;
-    if (request.current.text !== same) request.current = { text: same, key: Crypto.randomUUID() };
-    setBusy(true);
-    setError(null);
-    try {
-      onStarted(await prSource.startRun(pr.id, instruction, request.current.key, { mode, ...withModel(model), includeFailures: has("checks") }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
-      setBusy(false);
-    }
+  const start = async () => {
+    const run = await send(pr.id, instruction, { mode, ...(picks.model ? { model: picks.model } : {}), includeFailures: has("checks") });
+    if (run) onStarted(run);
+  };
+  const write = (next: string) => {
+    onWords(next);
+    if (next === "" && own.length === 0) picks.reset();
   };
 
   return (
-    <Sheet
-      title="Ask Claude"
-      // Stays open while sending, so the answer is never missed.
-      onClose={() => !busy && onClose()}
-      action={
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Send to Claude"
-          accessibilityState={{ disabled: !canSend, busy }}
-          disabled={!canSend}
-          hitSlop={8}
-          onPress={() => void send()}
-          style={[styles.send, { backgroundColor: canSend || busy ? theme.claudeStrong : theme.raised }]}
-        >
-          {busy ? <ActivityIndicator color="#ffffff" /> : <Icon name="arrow-up" size={20} color={canSend ? "#ffffff" : theme.muted} />}
-        </Pressable>
-      }
-    >
+    // Stays open while sending, so the answer is never missed.
+    <Sheet title="Ask Claude" onClose={() => !busy && onClose()}>
       {error && (
         <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
           {error}
         </Text>
       )}
-      {!readOnly && <ModeChoice mode={mode} guessed={guessed} onMode={setMode} />}
-      <View style={[styles.box, { backgroundColor: theme.card, borderColor: theme.claudeMark }]}>
-        <TextInput
-          accessibilityLabel={mode === "ask" ? "What do you want to know?" : "What should Claude do?"}
-          autoFocus
-          multiline
-          scrollEnabled={false}
-          placeholder={mode === "ask" ? "What do you want to know?" : "What should Claude change?"}
-          placeholderTextColor={theme.muted}
-          value={words}
-          onChangeText={onWords}
-          style={[styles.input, { color: theme.text }]}
-        />
-        {attached.length > 0 && (
-          <View style={styles.chips}>
-            {attached.map((a) => (
-              <Pressable
-                key={a.id}
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${a.title}`}
-                onPress={() => toggle(a)}
-                style={[styles.chip, { backgroundColor: theme.claudeSoft }]}
-              >
-                <Text numberOfLines={1} style={[text.small, styles.shrink, { color: theme.claude, fontWeight: "600" }]}>
-                  {a.title}
-                </Text>
-                <Icon name="x" size={14} color={theme.claude} />
-              </Pressable>
-            ))}
-          </View>
-        )}
-      </View>
+      <Composer
+        autoFocus
+        tall
+        words={words}
+        onWords={write}
+        placeholder={readOnly ? "What do you want to know?" : "Ask something, or say what to change"}
+        mode={mode}
+        onMode={readOnly ? undefined : picks.setMode}
+        pick={picks.pick}
+        onPick={picks.setPick}
+        auto={picks.auto}
+        attached={attached}
+        onRemove={toggle}
+        busy={busy}
+        send={{ ready: canSend, onSend: () => void start() }}
+      />
       {words === "" && attached.length === 0 && (
         <IdeaRow
-          ideas={prIdeas(pr, openConversations(conversations, login), mode)}
+          ideas={allPrIdeas(pr, open)}
           onPick={(idea) => {
             onWords(idea.words);
             onAttached(idea.attach);
+            picks.setMode(idea.mode ?? null);
           }}
         />
       )}
@@ -143,13 +102,12 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
           Too long by {over} characters. Remove something you attached, and ask about it next.
         </Text>
       )}
-      <ModelChoice model={model} onModel={setModel} disabled={busy} />
       <View style={styles.hint}>
         <Icon name="shield-check" color={theme.muted} />
         <Text style={[text.small, styles.grow, { color: theme.muted }]}>
           {mode === "ask"
-            ? `Claude only reads and changes nothing. Anyone who can see ${home.owner}/${home.repo} can read the answer in the run's log.`
-            : `Runs in ${pr.head.owner}/${pr.head.repo}. You review the change before it reaches the PR.`}
+            ? `Anyone who can see ${home.owner}/${home.repo} can read the answer in the run's log.`
+            : `Runs in ${pr.head.owner}/${pr.head.repo}. Uses your Claude limits.`}
         </Text>
       </View>
 
@@ -205,12 +163,6 @@ function Choice(props: { title: string; detail: string; when?: string; on: boole
 }
 
 const styles = StyleSheet.create({
-  send: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  box: { borderWidth: 1.5, borderRadius: 24, padding: 14, gap: 12 },
-  input: { minHeight: 110, fontSize: 18, lineHeight: 25, textAlignVertical: "top", padding: 0 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingHorizontal: 12, minHeight: 34, maxWidth: "100%" },
-  shrink: { flexShrink: 1 },
   hint: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 },
   grow: { flex: 1 },
   choice: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 20, padding: 12 },

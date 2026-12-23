@@ -6,6 +6,8 @@ import type { IssueView, PrDetail, RunMode } from "./types.ts";
 
 export interface Idea {
   label: string;
+  /** Set where ideas of both kinds stand next to each other. */
+  mode?: RunMode;
   words: string;
   attach: Attachment[];
 }
@@ -39,6 +41,15 @@ export function prIdeas(pr: Pick<PrDetail, "role" | "checks">, open: readonly Co
     idea("Explain my change", "Explain in a few plain sentences what this pull request changes and why, so I can use it as the description."),
   ];
 }
+
+const both = (ideas: (mode: RunMode) => Idea[], modes: RunMode[]): Idea[] => modes.flatMap((mode) => ideas(mode).map((one) => ({ ...one, mode })));
+
+/** Ideas of both kinds. `canChange` is false while a change can't start. */
+export const allPrIdeas = (pr: Parameters<typeof prIdeas>[0], open: readonly Conversation[], canChange = true): Idea[] =>
+  both((mode) => prIdeas(pr, open, mode), pr.role === "reviewer" || !canChange ? ["ask"] : ["change", "ask"]);
+export const allIssueIdeas = (issue: Parameters<typeof issueIdeas>[0], canChange = true): Idea[] =>
+  both((mode) => (mode === "change" ? [idea("Solve it", `Solve this. ${SOLVE}`), ...issueIdeas(issue, mode)] : issueIdeas(issue, mode)), canChange ? ["change", "ask"] : ["ask"]);
+const SOLVE = "Find the cause first, make the smallest change that fixes it, and add a test in the style of the project's other tests.";
 
 export function issueIdeas(issue: Pick<IssueView, "canTriage">, mode: RunMode): Idea[] {
   if (mode === "change") return [idea("Show it with a test first", "First add a test that fails because of this problem, then fix the problem so that the test passes.")];

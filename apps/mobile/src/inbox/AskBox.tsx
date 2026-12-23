@@ -1,0 +1,208 @@
+import { useFocusEffect } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+
+import { Button } from "../Button";
+import { go } from "../go";
+import { useTheme } from "../theme";
+import { Icon, text, TextButton } from "../ui";
+import { type Work, workIn, workLabel } from "./auto";
+import { Composer } from "./Composer";
+import { IdeaRow } from "./IdeaRow";
+import { allIssueIdeas, allPrIdeas } from "./ideas";
+import { issueInstruction, tooLong } from "./issue";
+import { type Attachment, buildInstruction, isActive } from "./logic";
+import { planOf } from "./plan";
+import { knownNow } from "./remember";
+import { groupComments, openConversations } from "./review";
+import type { PrSummary, RunView } from "./types";
+import { useSharedInbox } from "./useInbox";
+import { useLogin } from "./useLogin";
+import { offerOf, usePicks } from "./usePicks";
+import { useSend } from "./useSend";
+import { useWork } from "./useWork";
+import { WORK_ICON, WorkSheet } from "./WorkSheet";
+
+const workOf = (kind: Work["kind"]) => ({ id, owner, repo, number, title }: PrSummary): Work => ({ kind, id, owner, repo, number, title });
+
+/** Everything Claude can be asked about, the most urgent first. */
+function useWorks(): Work[] {
+  const { lists } = useSharedInbox();
+  const [known] = useState(knownNow);
+  const mine = lists.author.items;
+  const review = lists.reviewer.items;
+  const issues = known.saved.projects?.issues;
+  return useMemo(() => {
+    const first = planOf(mine ?? []);
+    return [
+      ...[...first, ...(mine ?? []).filter((pr) => !first.includes(pr))].map(workOf("mine")),
+      ...(review ?? []).map(workOf("review")),
+      ...(issues ?? []).map((i): Work => ({ kind: "issue", ...i })),
+    ];
+  }, [mine, review, issues]);
+}
+
+/** Ask Claude without looking for the page first. What it is about follows the words, until the user chooses. */
+export function AskBox({ onStarted }: { onStarted: (run: RunView) => void }) {
+  const theme = useTheme();
+  const { open: openInbox } = useSharedInbox();
+  const works = useWorks();
+  const login = useLogin();
+  const [turn, setTurn] = useState(0);
+  const [words, setWords] = useState("");
+  const [own, setOwn] = useState<Attachment[]>([]);
+  /** Chosen for these words. */
+  const [picked, setPicked] = useState<string | null>(null);
+  /** What Claude was asked about last here. */
+  const [last, setLast] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const { busy, error, send, forgetError } = useSend();
+  useFocusEffect(
+    useCallback(() => {
+      openInbox("author");
+      setTurn((n) => n + 1);
+    }, [openInbox]),
+  );
+
+  const byId = (id: string | null) => works.find((w) => w.id === id);
+  const work = byId(picked) ?? workIn(words, works) ?? byId(last) ?? works[0] ?? null;
+  const workId = work?.id ?? null;
+  const { pr, issue, problem, retry } = useWork(work, turn);
+  const open = useMemo(() => (pr ? openConversations(groupComments(pr.threads), login) : []), [pr, login]);
+  const offer = useMemo(() => (pr ? offerOf(pr, open) : null), [pr, open]);
+  const onAttached = (next: Attachment[]) => {
+    // It belongs to this one, whatever the next words name.
+    setPicked(workId);
+    setOwn(next);
+  };
+  const readOnly = work?.kind === "review";
+  const setup = (pr ?? issue)?.setup;
+  const picks = usePicks(words, { offer, attached: own, onAttached, readOnly, setup });
+  const { mode, attached } = picks;
+
+  if (!work) {
+    return (
+      <View style={[styles.note, { backgroundColor: theme.claudeSoft }]}>
+        <Text style={[text.small, { color: theme.text }]}>Claude works on your pull requests and issues. Once you have one, you can ask about it here.</Text>
+        <TextButton icon="repo" color={theme.claude} label="Find something to work on" onPress={() => go("/projects")} />
+      </View>
+    );
+  }
+
+  const run = (pr ?? issue)?.latestRun;
+  const holds = run && isActive(run.state) ? run : null;
+  const blocked = mode === "change" && holds !== null;
+  const instruction = issue ? issueInstruction(issue, words, [], mode) : buildInstruction(words, attached);
+  const over = tooLong(instruction);
+  const loaded = pr !== undefined || issue !== undefined;
+  const ready = loaded && setup?.ready === true && words.trim() !== "" && over === 0 && !blocked;
+
+  const forgetTask = () => {
+    setOwn([]);
+    picks.reset();
+  };
+  const start = async () => {
+    const started = await send(work.id, instruction, {
+      mode,
+      ...(picks.model ? { model: picks.model } : {}),
+      ...(issue ? { onIssue: true } : { includeFailures: attached.some((a) => a.id === "checks") }),
+    });
+    if (!started) return;
+    setLast(work.id);
+    setPicked(null);
+    setWords("");
+    forgetTask();
+    onStarted(started);
+  };
+
+  return (
+    <View style={styles.all}>
+      {(error || problem || over > 0) && (
+        <View>
+          <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
+            {error ?? problem ?? `Too long by ${over} characters.`}
+          </Text>
+          {!error && problem && <TextButton icon="sync" label="Try again" onPress={retry} />}
+        </View>
+      )}
+      <Composer
+        top={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`About ${workLabel(work)}, ${work.title}. Change`}
+            disabled={busy}
+            hitSlop={6}
+            onPress={() => setChoosing(true)}
+            style={[styles.about, { backgroundColor: theme.claudeSoft }]}
+          >
+            <Icon name={WORK_ICON[work.kind]} size={14} color={theme.claude} />
+            <Text numberOfLines={1} style={[text.small, styles.shrink, { color: theme.text }]}>
+              <Text style={{ fontWeight: "700", color: theme.claude }}>{workLabel(work)}</Text>
+              {`  ${work.title}`}
+            </Text>
+            {loaded || problem ? <Icon name="chevron-down" size={14} color={theme.claude} /> : <ActivityIndicator size="small" color={theme.claude} />}
+          </Pressable>
+        }
+        words={words}
+        onWords={(next) => {
+          setWords(next);
+          forgetError();
+          if (next !== "") return;
+          // A clean start, still about the same one unless the next words name another.
+          setLast(work.id);
+          setPicked(null);
+          forgetTask();
+        }}
+        placeholder={readOnly ? "What do you want to know?" : "Ask something, or say what to change"}
+        mode={mode}
+        onMode={readOnly ? undefined : picks.setMode}
+        pick={picks.pick}
+        onPick={picks.setPick}
+        auto={picks.auto}
+        attached={attached}
+        onRemove={picks.toggle}
+        busy={busy}
+        send={{ ready, onSend: () => void start() }}
+      />
+      {loaded && !setup?.ready ? (
+        <Button claude kind="quiet" icon="tools" label={`Set up Claude for ${work.repo}`} onPress={() => go({ pathname: "/setup/[id]", params: { id: work.id, ...(issue ? { issue: "1" } : {}) } })} />
+      ) : blocked && words !== "" ? (
+        <View style={[styles.note, { backgroundColor: theme.notice }]}>
+          <Text style={[text.small, { color: theme.onNotice }]}>
+            {holds?.state === "staged" ? "Claude's last change here waits for you. Read it, then push or discard it, before you ask for another." : "Claude is already changing something here. You can still ask a question."}
+          </Text>
+          <TextButton icon="eye" color={theme.onNotice} label="Open it" onPress={() => holds && go({ pathname: "/run/[id]", params: { id: holds.id } })} />
+        </View>
+      ) : null}
+      {words === "" && loaded && setup?.ready && (
+        <IdeaRow
+          ideas={pr ? allPrIdeas(pr, open, holds === null) : issue ? allIssueIdeas(issue, holds === null) : []}
+          onPick={(idea) => {
+            setWords(idea.words);
+            onAttached(idea.attach);
+            picks.setMode(idea.mode ?? null);
+          }}
+        />
+      )}
+      {choosing && (
+        <WorkSheet
+          works={works}
+          chosen={work.id}
+          onClose={() => setChoosing(false)}
+          onChoose={(next) => {
+            setChoosing(false);
+            setPicked(next.id);
+            if (next.id !== work.id) forgetTask();
+          }}
+        />
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  all: { gap: 10 },
+  about: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 7, borderRadius: 999, paddingHorizontal: 12, minHeight: 34, maxWidth: "100%" },
+  shrink: { flexShrink: 1 },
+  note: { borderRadius: 22, padding: 14, gap: 6 },
+});

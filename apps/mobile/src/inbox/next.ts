@@ -32,6 +32,8 @@ export const FIX_CHECKS =
   `Find out why the checks below fail and fix the cause in this branch. Do not weaken, skip or delete a test to make it pass. ${KEEP} Run the checks you can before committing. If this branch did not cause a failure, say so instead of working around it.`;
 export const FIX_REVIEW =
   `Make the changes a maintainer asked for in the review comments below. Do what each comment asks and no more. ${KEEP} Update or add tests where behaviour changes, and run them. If a comment is unclear or looks wrong, leave that part alone and say why.`;
+/** On a step where the same words would lead nowhere again. */
+export const EDIT_REQUEST = "Edit the request";
 const FIX_BOT =
   `An automated reviewer left the comments below. Check each one against the code first, and fix only those that are right. ${KEEP} Run the tests afterwards, and say which comments you did not follow and why.`;
 
@@ -226,16 +228,16 @@ function afterFailure(pr: PrDetail, run: RunView): NextStep {
     return { title: "Use another branch", why: reason, tone: "act", action: open };
   }
   if (/stopped before it finished/.test(reason)) {
-    return { title: "Try Claude again", why: "The last run was cancelled on GitHub or took too long. If you didn't cancel it, ask for one part of the task at a time.", tone: "act", action: again("Edit the request") };
+    return { title: "Try Claude again", why: "The last run was cancelled on GitHub or took too long. If you didn't cancel it, ask for one part of the task at a time.", tone: "act", action: again(EDIT_REQUEST) };
   }
   if (/never started|did not start|Claude had not started|rate limit|ended as (cancelled|startup_failure)/i.test(reason)) {
     return { title: "Try Claude again", why: "The last run was cut short before Claude could finish. The task itself was not the problem.", tone: "act", action: again("Try again") };
   }
   if (/timed_out/.test(reason)) {
-    return { title: "Ask for something smaller", why: "The last run hit its time limit. Ask for one part of the task at a time.", tone: "act", action: again("Edit the request") };
+    return { title: "Ask for something smaller", why: "The last run hit its time limit. Ask for one part of the task at a time.", tone: "act", action: again(EDIT_REQUEST) };
   }
   if (/pushed no new commit/.test(reason)) {
-    return { title: "Ask Claude more precisely", why: "The last run finished without a change. Name the file and the result you expect.", tone: "act", action: again("Edit the request") };
+    return { title: "Ask Claude more precisely", why: "The last run finished without a change. Name the file and the result you expect.", tone: "act", action: again(EDIT_REQUEST) };
   }
   return { title: "Look at the failed run", why: "The last Claude run failed without a clear reason. Its log on GitHub may say why.", tone: "act", action: open };
 }

@@ -172,7 +172,7 @@ interface RunAbout {          // stored with the run, so it stays after the PR c
 }
 
 interface RunLine {           // a run in the history. `asked` and `result` are the first 300 characters
-  id, prId, mode, state, about?, branch?, createdAt; // as in RunView
+  id, prId, mode, state, about?, branch?, follows?, createdAt; // as in RunView. The app shows a run and its follow-ups as one chat
   asked: string;
   result?: string;            // Claude's summary or answer, or why it failed. Markdown
 }

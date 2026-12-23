@@ -1,0 +1,164 @@
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+
+import { Button } from "../Button";
+import { go } from "../go";
+import { useTheme } from "../theme";
+import { Card, Icon, openLink, text, TextButton } from "../ui";
+import { pickModel, workLabel } from "./auto";
+import { buildInstruction } from "./logic";
+import { useModel } from "./ModelChoice";
+import { EDIT_REQUEST, type NextStep, nextStep } from "./next";
+import { hasClaude, inShort, planOf } from "./plan";
+import { knownNow } from "./remember";
+import type { PrDetail, PrSummary } from "./types";
+import { useSend } from "./useSend";
+import { readPull } from "./useWork";
+
+/** Reading each one costs requests to GitHub. */
+const LOOK_AT = 3;
+const THEN = 2;
+
+interface Found {
+  pr: PrDetail;
+  step: NextStep;
+}
+
+/** The first pull request with something to do now. What the list says can turn out to be a wait. */
+function useFirst(wanted: PrSummary[]) {
+  const [known] = useState(knownNow);
+  const [found, setFound] = useState<{ of: PrSummary[]; first: Found | null } | null>(null);
+  useEffect(() => {
+    let stopped = false;
+    void (async () => {
+      for (const { id, updatedAt } of wanted.slice(0, LOOK_AT)) {
+        const pr = await readPull(known, id, updatedAt).catch(() => null);
+        if (stopped) return;
+        const step = pr && nextStep(pr, pr.latestRun ?? null, known.checkups.get(id)?.value ?? null, Date.now());
+        if (pr && step?.tone === "act") return setFound({ of: wanted, first: { pr, step } });
+      }
+      setFound({ of: wanted, first: null });
+    })();
+    return () => {
+      stopped = true;
+    };
+  }, [known, wanted]);
+  // The last answer stays while the list is read again, unless its pull request is off the plan.
+  const still = found?.first && wanted.some((pr) => pr.id === found.first!.pr.id) ? found.first : null;
+  return { first: still, looking: found?.of !== wanted };
+}
+
+const open = (id: string) => go({ pathname: "/pr/[id]", params: { id } });
+const openRun = (id: string) => go({ pathname: "/run/[id]", params: { id } });
+
+/** What to start with today, and one button that does it. */
+export function PlanCard({ items, onEdit, onStarted }: { items: PrSummary[]; onEdit: (pr: PrDetail, step: NextStep) => void; onStarted: () => void }) {
+  const theme = useTheme();
+  const wanted = useMemo(() => planOf(items), [items]);
+  const { first, looking } = useFirst(wanted);
+  const [pick] = useModel();
+  const { busy, error, send } = useSend();
+  const working = items.filter(hasClaude);
+
+  // Until it is read, the list says roughly what it needs.
+  const pr = first?.pr ?? (looking ? wanted[0] : undefined);
+  const then = wanted.filter((one) => one.id !== pr?.id).slice(0, THEN);
+  const action = first?.step.action;
+  const starts = action?.kind === "ask" && action.label !== EDIT_REQUEST;
+
+  const act = async () => {
+    if (!first || !action) return;
+    if (action.kind === "run") return openRun(action.runId);
+    if (action.kind === "url") return openLink(action.url);
+    if (action.kind === "setup") return go({ pathname: "/setup/[id]", params: { id: first.pr.id } });
+    if (action.kind !== "ask") return open(first.pr.id);
+    if (!starts) return onEdit(first.pr, first.step);
+    const { words, attachments } = action;
+    const model = pick !== "automatic" ? pick : first.pr.setup.outdated ? undefined : pickModel(words, "change", attachments);
+    const run = await send(first.pr.id, buildInstruction(words, attachments), { mode: "change", ...(model ? { model } : {}), includeFailures: attachments.some((a) => a.id === "checks") });
+    if (run) onStarted();
+  };
+
+  return (
+    <Card>
+      {pr ? (
+        <>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Start with ${workLabel(pr)}, ${pr.title}. ${first?.step.title ?? inShort(pr as PrSummary)}`} onPress={() => open(pr.id)} style={styles.words}>
+            <View style={styles.row}>
+              <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.accent, fontWeight: "700" }]}>
+                Start with {workLabel(pr)}
+              </Text>
+              <Icon name="chevron-right" color={theme.muted} />
+            </View>
+            <Text style={[styles.title, { color: theme.text }]}>{first?.step.title ?? inShort(pr as PrSummary)}</Text>
+            <Text numberOfLines={1} style={[text.small, { color: theme.muted }]}>
+              {pr.title}
+            </Text>
+            {first && <Text style={[text.small, { color: theme.text }]}>{first.step.why}</Text>}
+          </Pressable>
+          {error && (
+            <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
+              {error}
+            </Text>
+          )}
+          {!first ? (
+            <View style={styles.row}>
+              <ActivityIndicator size="small" color={theme.accent} />
+              <Text style={[text.small, { color: theme.muted }]}>Looking at what it needs…</Text>
+            </View>
+          ) : starts ? (
+            <>
+              <Button icon="sparkle-fill" label="Let Claude do it" busy={busy} onPress={() => void act()} />
+              <View style={[styles.row, styles.under]}>
+                <Text style={[text.small, styles.grow, { color: theme.muted }]}>Uses your Claude limits. You read it before anything is pushed.</Text>
+                <TextButton label="Edit first" color={theme.claude} disabled={busy} onPress={() => onEdit(first.pr, first.step)} />
+              </View>
+            </>
+          ) : (
+            <Button claude={action?.kind === "setup" || action?.kind === "ask"} label={action && action.kind !== "tab" ? action.label : "Open it"} onPress={() => (action ? void act() : open(first.pr.id))} />
+          )}
+        </>
+      ) : (
+        <View style={styles.row}>
+          <Icon name="check-circle-fill" size={20} color={theme.success} />
+          <View style={styles.grow}>
+            <Text style={[text.strong, { color: theme.text }]}>Nothing needs you now</Text>
+            <Text style={[text.small, { color: theme.muted }]}>{wanted.length > 0 ? "What is left waits for the checks or for other people." : "Your open pull requests wait on others."}</Text>
+          </View>
+        </View>
+      )}
+      {(working.length > 0 || (pr && then.length > 0)) && (
+        <View style={[styles.rest, { borderColor: theme.border }]}>
+          {working.map((one) => (
+            <Line key={one.id} label={`Claude is on ${workLabel(one)}`} claude onPress={() => openRun(one.activeRun!.id)} />
+          ))}
+          {pr && then.map((one, i) => <Line key={one.id} label={`${i === 0 ? "Then" : "After that"}: ${inShort(one).replace(/^[A-Z](?!laude)/, (c) => c.toLowerCase())} on ${workLabel(one)}`} onPress={() => open(one.id)} />)}
+        </View>
+      )}
+    </Card>
+  );
+}
+
+function Line({ label, claude = false, onPress }: { label: string; claude?: boolean; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Pressable accessibilityRole="button" hitSlop={4} onPress={onPress} style={({ pressed }) => [styles.row, styles.line, pressed && styles.pressed]}>
+      {claude && <ActivityIndicator size="small" color={theme.claude} />}
+      <Text numberOfLines={2} style={[text.small, styles.grow, { color: claude ? theme.claude : theme.muted, fontWeight: claude ? "600" : "400" }]}>
+        {label}
+      </Text>
+      <Icon name="chevron-right" size={14} color={theme.muted} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  words: { gap: 4 },
+  title: { fontSize: 20, lineHeight: 26, fontWeight: "700", letterSpacing: -0.3 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  under: { alignItems: "center" },
+  rest: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8 },
+  line: { minHeight: 36 },
+  pressed: { opacity: 0.6 },
+  grow: { flex: 1 },
+});

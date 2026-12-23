@@ -41,12 +41,12 @@ export function useModel(preset?: ModelPick): [ModelPick, (model: ModelPick) => 
 }
 
 /** How strong a model Claude uses, and what that means for the user's limits. */
-export function ModelChoice({ model, onModel, disabled = false }: { model: ModelPick; onModel: (model: ModelPick) => void; disabled?: boolean }) {
+export function ModelChoice({ model, onModel, disabled = false, automatic }: { model: ModelPick; onModel: (model: ModelPick) => void; disabled?: boolean; /** What "Automatic" means here, when the app picks. */ automatic?: string }) {
   const theme = useTheme();
   return (
     <View style={styles.all}>
       <Segmented role="radio" label="Claude's model" options={MODELS.map(({ model: key, label, hint }) => ({ key, label, hint }))} value={model} onChange={onModel} disabled={disabled} />
-      <Text style={[text.small, styles.hint, { color: theme.muted }]}>Model: {MODELS.find((m) => m.model === model)?.hint}</Text>
+      <Text style={[text.small, styles.hint, { color: theme.muted }]}>Model: {(model === "automatic" && automatic) || MODELS.find((m) => m.model === model)?.hint}</Text>
     </View>
   );
 }

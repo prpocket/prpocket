@@ -1,21 +1,19 @@
-import * as Crypto from "expo-crypto";
-import { useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { Icon, SectionTitle, text } from "../ui";
+import { Composer } from "./Composer";
 import { issueInstruction, tooLong } from "./issue";
 import { plainText } from "./logic";
 import { IdeaRow } from "./IdeaRow";
-import { issueIdeas } from "./ideas";
-import { ModeChoice, useMode } from "./ModeChoice";
-import { ModelChoice, useModel } from "./ModelChoice";
-import { withModel } from "./models";
+import { allIssueIdeas } from "./ideas";
 import { Sheet } from "./Sheet";
-import { prSource } from "./source";
 import { workName } from "./tickets";
 import type { IssueView, RunView } from "./types";
+import { usePicks } from "./usePicks";
+import { useSend } from "./useSend";
 
 interface Props {
   issue: IssueView;
@@ -26,15 +24,12 @@ interface Props {
 /** Asks Claude to solve an issue, or a question about it. */
 export function IssueSheet({ issue, onClose, onStarted }: Props) {
   const theme = useTheme();
-  const [model, setModel] = useModel();
   const [words, setWords] = useState("");
-  const { mode, guessed, setMode } = useMode(words);
+  const picks = usePicks(words, { setup: issue.setup });
+  const { mode } = picks;
+  const { busy, error, send } = useSend();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [reading, setReading] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Kept for the same request, so a retry after a lost answer can't start Claude twice.
-  const request = useRef({ text: "", key: "" });
 
   const comments = issue.comments.filter((c) => !c.isBot && plainText(c.body));
   const instruction = issueInstruction(issue, words, comments.filter((c) => picked.has(c.url)), mode);
@@ -46,17 +41,9 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
     if (!next.delete(url)) next.add(url);
     setPicked(next);
   };
-  const send = async () => {
-    const same = `${mode} ${model} ${instruction}`;
-    if (request.current.text !== same) request.current = { text: same, key: Crypto.randomUUID() };
-    setBusy(true);
-    setError(null);
-    try {
-      onStarted(await prSource.startRun(issue.id, instruction, request.current.key, { mode, ...withModel(model), onIssue: true }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
-      setBusy(false);
-    }
+  const start = async () => {
+    const run = await send(issue.id, instruction, { mode, ...(picks.model ? { model: picks.model } : {}), onIssue: true });
+    if (run) onStarted(run);
   };
 
   return (
@@ -66,24 +53,34 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
           {error ?? `Too long by ${over} characters. Pick fewer comments.`}
         </Text>
       )}
-      <ModeChoice mode={mode} guessed={guessed} onMode={setMode} />
-      <TextInput
-        accessibilityLabel={mode === "ask" ? "Your question" : "Anything Claude should know"}
-        multiline
-        scrollEnabled={false}
-        editable={!busy}
-        placeholder={mode === "ask" ? "What do you want to know?" : "Anything Claude should know? (optional)"}
-        placeholderTextColor={theme.muted}
-        value={words}
-        onChangeText={setWords}
-        style={[styles.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.claudeMark }]}
+      <Composer
+        tall
+        words={words}
+        onWords={(next) => {
+          setWords(next);
+          if (next === "") picks.reset();
+        }}
+        placeholder={mode === "ask" ? "What do you want to know?" : "Anything Claude should know? Or ask something"}
+        mode={mode}
+        onMode={picks.setMode}
+        pick={picks.pick}
+        onPick={picks.setPick}
+        auto={picks.auto}
+        busy={busy}
       />
-      {words === "" && <IdeaRow ideas={issueIdeas(issue, mode)} onPick={(idea) => setWords(idea.words)} />}
-      <ModelChoice model={model} onModel={setModel} disabled={busy} />
-      <Button icon="sparkle-fill" label={mode === "ask" ? "Ask Claude" : "Solve with Claude"} busy={busy} disabled={missing || over > 0} onPress={() => void send()} />
+      {words === "" && (
+        <IdeaRow
+          ideas={allIssueIdeas(issue).filter((one) => one.mode === "ask" || one.label !== "Solve it")}
+          onPick={(one) => {
+            setWords(one.words);
+            picks.setMode(one.mode ?? null);
+          }}
+        />
+      )}
+      <Button icon="sparkle-fill" label={mode === "ask" ? "Ask Claude" : "Solve with Claude"} busy={busy} disabled={missing || over > 0} onPress={() => void start()} />
       <Text style={[text.small, { color: theme.muted }]}>
         {mode === "ask"
-          ? `Claude only reads, on a new branch in ${issue.home?.owner}/${issue.home?.repo}.`
+          ? `Claude works on a new branch in ${issue.home?.owner}/${issue.home?.repo}.`
           : `Claude works on a branch in ${issue.home?.owner}/${issue.home?.repo}. You read the change before anything is pushed, and you open the pull request yourself. Anyone can write ${issue.ticket ? "a ticket" : "an issue"}, so read it first.`}
         {" In a public fork, anyone can read the run's log."}
       </Text>
@@ -118,7 +115,6 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
 }
 
 const styles = StyleSheet.create({
-  input: { minHeight: 90, fontSize: 17, lineHeight: 24, textAlignVertical: "top", padding: 14, borderWidth: 1.5, borderRadius: 22 },
   grow: { flex: 1 },
   comment: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 20, padding: 12 },
   quote: { borderRadius: 18, padding: 12, gap: 6 },

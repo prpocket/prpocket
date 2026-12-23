@@ -1,18 +1,22 @@
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../Button";
 import { PageList, PageScroll, Screen } from "../page";
 import { useTheme } from "../theme";
 import { SectionTitle, text, TextButton } from "../ui";
+import { AskSheet } from "./AskSheet";
 import { DemoNote } from "./DemoNote";
 import { FilterBar } from "./FilterBar";
 import { LoadNote } from "./LoadNote";
-import { filterPrs, groupInbox, presentBadges, timeAgo } from "./logic";
+import { type Attachment, filterPrs, groupInbox, presentBadges, timeAgo } from "./logic";
+import { PlanCard } from "./PlanCard";
 import { PrCard } from "./PrCard";
 import { Skeleton } from "./Skeleton";
-import type { Badge, Role } from "./types";
+import { groupComments } from "./review";
+import type { Badge, PrDetail, Role } from "./types";
+import { useSharedActivity } from "./useActivity";
 import { useSharedInbox } from "./useInbox";
 
 const WORDS: Record<Role, { loading: string; empty: string; explain: string; next: string; action: string }> = {
@@ -40,10 +44,26 @@ export function ListScreen({ role }: { role: Role }) {
   const { items, nextCursor, syncedAt, error } = lists[role];
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<Badge | null>(null);
+  const { working, load: loadActivity } = useSharedActivity();
+  /** A step of the plan that the user wants to put in their own words. */
+  const [editing, setEditing] = useState<{ pr: PrDetail; words: string; attached: Attachment[] } | null>(null);
+  const started = () => {
+    setEditing(null);
+    open(role);
+    void loadActivity();
+  };
   const words = WORDS[role];
 
   // Also on the way back from a pull request, which may have changed there.
   useFocusEffect(useCallback(() => open(role), [open, role]));
+
+  // The list doesn't follow Claude by itself, and a finished change is the next thing to do.
+  const busy = working.length;
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    if (busy < wasBusy.current) retry(role);
+    wasBusy.current = busy;
+  }, [busy, retry, role]);
 
   const badges = presentBadges(items ?? []);
   // The last PR with the chosen badge may be gone after a refresh.
@@ -91,6 +111,9 @@ export function ListScreen({ role }: { role: Role }) {
           ListHeaderComponent={
             <View style={styles.header}>
               <DemoNote />
+              {role === "author" && items.length > 0 && !filtering && (
+                <PlanCard items={items} onStarted={started} onEdit={(pr, { action }) => action?.kind === "ask" && setEditing({ pr, words: action.words, attached: action.attachments })} />
+              )}
               {items.length > 0 && <FilterBar query={query} onQuery={setQuery} badges={badges} badge={badge} onBadge={setChosen} />}
               <LoadNote problem={error} loading={syncing} now={now} onRetry={() => retry(role)} />
               {syncedAt && (
@@ -120,6 +143,19 @@ export function ListScreen({ role }: { role: Role }) {
               )}
             </View>
           }
+        />
+      )}
+      {editing && (
+        <AskSheet
+          pr={editing.pr}
+          conversations={groupComments(editing.pr.threads)}
+          now={now}
+          words={editing.words}
+          attached={editing.attached}
+          onWords={(words) => setEditing((at) => at && { ...at, words })}
+          onAttached={(attached) => setEditing((at) => at && { ...at, attached })}
+          onClose={() => setEditing(null)}
+          onStarted={started}
         />
       )}
     </Screen>
