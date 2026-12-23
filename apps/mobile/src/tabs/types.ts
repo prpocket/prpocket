@@ -10,7 +10,7 @@ export interface Tab {
   /** Apple's own icons, for its own tab bar. */
   sf: { default: SFSymbol; selected: SFSymbol };
   /** Claude's own tab, in its colour. */
-  claude?: boolean;
+  agent?: boolean;
   /** How many things wait there. */
   count?: number;
 }

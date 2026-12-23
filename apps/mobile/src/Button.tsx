@@ -1,7 +1,7 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
 
 import { useTheme } from "./theme";
-import { Icon, type IconName, isClaudes } from "./ui";
+import { Icon, type IconName, isAgents } from "./ui";
 
 interface Props {
   label: string;
@@ -13,10 +13,10 @@ interface Props {
   fill?: boolean;
   kind?: "primary" | "quiet";
   /** In Claude's colour. By itself for everything with the sparkle. */
-  claude?: boolean;
+  agent?: boolean;
 }
 
-export function Button({ label, onPress, icon, busy = false, disabled = false, fill = false, kind = "primary", claude = isClaudes(icon) }: Props) {
+export function Button({ label, onPress, icon, busy = false, disabled = false, fill = false, kind = "primary", agent = isAgents(icon) }: Props) {
   const theme = useTheme();
   const color = kind === "primary" ? "#ffffff" : theme.text;
   return (
@@ -30,7 +30,7 @@ export function Button({ label, onPress, icon, busy = false, disabled = false, f
         styles.button,
         fill && styles.fill,
         {
-          backgroundColor: kind === "quiet" ? theme.raised : claude ? theme.claudeStrong : theme.accentStrong,
+          backgroundColor: kind === "quiet" ? theme.raised : agent ? theme.agentStrong : theme.accentStrong,
           transform: pressed ? [{ scale: 0.97 }] : [],
           opacity: disabled ? 0.4 : pressed || busy ? 0.75 : 1,
         },
@@ -40,7 +40,7 @@ export function Button({ label, onPress, icon, busy = false, disabled = false, f
         <ActivityIndicator color={color} />
       ) : (
         <>
-          {icon && <Icon name={icon} size={18} color={claude && kind === "quiet" ? theme.claudeMark : color} />}
+          {icon && <Icon name={icon} size={18} color={agent && kind === "quiet" ? theme.agentMark : color} />}
           <Text style={[styles.label, { color }]}>{label}</Text>
         </>
       )}

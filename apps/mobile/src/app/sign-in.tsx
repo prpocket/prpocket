@@ -5,11 +5,11 @@ import { useAuth } from "../auth/AuthProvider";
 import { Button } from "../Button";
 import { Screen } from "../page";
 import { useTheme } from "../theme";
-import { Card, Icon, type IconName, text, markColor, isClaudes } from "../ui";
+import { Card, Icon, type IconName, text, markColor, isAgents } from "../ui";
 
 const POINTS: [IconName, string][] = [
   ["inbox", "See which pull requests need you, yours and those to review"],
-  ["sparkle-fill", "Ask Claude for a fix, from anywhere"],
+  ["sparkle-fill", "Ask Claude, Codex or Gemini for a fix, from anywhere"],
   ["shield-check", "Nothing is pushed until you've read it"],
 ];
 
@@ -27,7 +27,7 @@ export default function SignInScreen() {
           <Card>
             {POINTS.map(([icon, label]) => (
               <View key={label} style={styles.point}>
-                <View style={[styles.badge, { backgroundColor: isClaudes(icon) ? theme.claudeSoft : theme.accentSoft }]}>
+                <View style={[styles.badge, { backgroundColor: isAgents(icon) ? theme.agentSoft : theme.accentSoft }]}>
                   <Icon name={icon} size={18} color={markColor(icon, theme)} />
                 </View>
                 <Text style={[text.body, styles.grow, { color: theme.text }]}>{label}</Text>

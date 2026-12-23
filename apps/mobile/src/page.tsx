@@ -1,11 +1,14 @@
 // The frame of every screen: content scrolls under the glass bars at the top and the bottom.
 import { useNavigation } from "expo-router";
-import { createContext, type ReactElement, type ReactNode, type Ref, useContext, useLayoutEffect, useMemo, useState } from "react";
+import { createContext, type ReactElement, type ReactNode, type Ref, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type NativeScrollEvent, type NativeSyntheticEvent, Platform, ScrollView, type ScrollViewProps, SectionList, type SectionListProps, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useAgent } from "./agent";
+import type { AgentId } from "./agents";
 import { LIQUID } from "./glass";
-import { useTheme } from "./theme";
+import { ease, glowImage } from "./glow";
+import { useTheme, useThemeOf } from "./theme";
 import { WarmLight } from "./WarmLight";
 
 const IOS = Platform.OS === "ios";
@@ -23,18 +26,44 @@ export const TabRoom = createContext(0);
  * iOS has large titles of its own, but in the tabs they stay put and the page scrolls through them.
  */
 export const BigTitle = createContext("");
-/** Whether Claude works on anything for the user, for the pages in the tabs. */
-export const ClaudeWorks = createContext(false);
+/** Whether the AI works on anything for the user, for the pages in the tabs. */
+export const AgentWorks = createContext(false);
+
+const TURN_MS = 1_500;
+/** Steps this small can't be told apart, and the page itself isn't drawn again for them. */
+const TURN_STEPS = 36;
+
+/** From 0 to 1 while the page turns to the agent's colour, and back. A page that opens in it starts there. */
+function useTurn(warm: boolean): number {
+  const [part, setPart] = useState(warm ? 1 : 0);
+  const at = useRef(part);
+  useEffect(() => {
+    const goal = warm ? 1 : 0;
+    if (at.current === goal) return;
+    const timer = setInterval(() => {
+      const next = at.current + (goal > at.current ? 1 : -1) / TURN_STEPS;
+      at.current = goal === 1 ? Math.min(next, 1) : Math.max(next, 0);
+      if (Math.abs(at.current - goal) < 0.001) at.current = goal;
+      setPart(at.current);
+      if (at.current === goal) clearInterval(timer);
+    }, TURN_MS / TURN_STEPS);
+    return () => clearInterval(timer);
+  }, [warm]);
+  return ease(part);
+}
 
 /**
  * `plain` leaves out the colour behind the page, for screens with rows that must hide what scrolls behind them.
- * `working`: Claude works on what this page is about, so the page turns to its colour.
+ * `working`: an AI works on what this page is about, so the page turns to its colour. `agent` says which, when it isn't clear.
  */
-export function Screen({ children, plain = false, working }: { children: ReactNode; plain?: boolean; working?: boolean }) {
+export function Screen({ children, plain = false, working, agent }: { children: ReactNode; plain?: boolean; working?: boolean; agent?: AgentId }) {
   const theme = useTheme();
-  const anywhere = useContext(ClaudeWorks);
+  const here = useAgent();
+  const { agentGlow, agentEdge } = useThemeOf(agent ?? here.id);
+  const anywhere = useContext(AgentWorks);
   const warm = working ?? anywhere;
-  const glow = warm ? theme.claudeGlow : theme.glow;
+  const turn = useTurn(warm);
+  const glow = useMemo(() => glowImage(theme.glow, agentGlow, turn), [theme, agentGlow, turn]);
   const [room, setRoom] = useState(0);
   const value = useMemo(() => ({ room, setRoom }), [room]);
   return (
@@ -42,7 +71,7 @@ export function Screen({ children, plain = false, working }: { children: ReactNo
       <View style={[styles.screen, { backgroundColor: theme.background }, !plain && { backgroundImage: IOS ? glow : `linear-gradient(to bottom, ${theme.background} 0%, transparent 22%), ${glow}` }]}>
         {children}
         {/* Last: iOS looks for the part that scrolls in the first place. */}
-        <WarmLight on={warm} />
+        <WarmLight on={warm} edge={agentEdge} />
       </View>
     </DockRoom>
   );

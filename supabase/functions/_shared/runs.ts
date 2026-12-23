@@ -1,10 +1,11 @@
-// Starting Claude on a PR, following it, and moving the PR branch once the user
+// Starting an AI agent on a PR, following it, and moving the PR branch once the user
 // confirms. Storage and GitHub are injected, so it is testable offline.
-import { type AgentTask, ClaudeWorkflowAdapter, type GitHubClient, type HeadRef, type RunHandle, type RunMode, type RunModel, stagingBranchFor } from "../../../packages/agents/src/index.ts";
+import { type AgentId, AGENTS, explainFailure, isAgent, TAKES_AGENT } from "../../../packages/agents/src/agents.ts";
+import { type AgentTask, WorkflowAdapter, type GitHubClient, type HeadRef, type RunHandle, type RunMode, type RunModel, stagingBranchFor } from "../../../packages/agents/src/index.ts";
 import { readReport, type RunReport } from "../../../packages/agents/src/report.ts";
 import { type JobStep, type Stage, stagesOf } from "../../../packages/agents/src/stages.ts";
 import { nameStages } from "../../../packages/agents/src/work.ts";
-import { checkForkSetup, type ForkInspector, type SetupReport } from "../../../packages/agents/src/setup.ts";
+import { checkForkSetup, type ForkInspector, missingFor, readyFor, type SetupReport } from "../../../packages/agents/src/setup.ts";
 import { GitHubError, type Comparison, type GitHubRest } from "../../../packages/github/src/index.ts";
 import { type ChangedFile, type CommitNode, decidedFiles, messageFor, noteFor } from "../../../packages/github/src/staged.ts";
 import { placeOf, type RunAbout } from "./about.ts";
@@ -26,20 +27,22 @@ export interface RunRow {
   state: RunState;
   stagedSha: string | null;
   reason: string | null;
-  /** What Claude said at the end. */
+  /** What the agent said at the end. */
   note: string | null;
   mode: RunMode;
   /** The earlier run this one builds on or refers to. */
   follows: string | null;
-  /** The user's choice. Null leaves it to Claude. */
+  /** The user's choice. Null leaves it to the agent. */
   model: RunModel | null;
+  /** Who does it. Null is Claude. */
+  agent: Exclude<AgentId, "claude"> | null;
   logUrl: string | null;
   /** Stored with the run, because the pull request's own row goes when it closes. Null on old runs. */
   about: RunAbout | null;
   createdAt: string;
 }
 
-export type NewRun = Pick<RunRow, "id" | "prId" | "requestKey" | "instruction" | "mode" | "follows" | "model" | "about" | "createdAt">;
+export type NewRun = Pick<RunRow, "id" | "prId" | "requestKey" | "instruction" | "mode" | "follows" | "model" | "agent" | "about" | "createdAt">;
 export type RunPatch = Partial<Pick<RunRow, "handle" | "state" | "stagedSha" | "reason" | "note" | "logUrl">>;
 
 export interface RunStore {
@@ -66,19 +69,21 @@ export interface RunView {
   stagedSha?: string;
   reason?: string;
   mode: RunMode;
-  /** Missing when it was left to Claude. */
+  /** Missing when it was left to the agent. */
   model?: RunModel;
+  /** Who does it. Missing for Claude. */
+  agent?: AgentId;
   /** On a change that waits to be pushed: the last question about it, such as a second opinion. Only from GET /runs/:id. */
   question?: RunView;
   /** The other try at the same task, when the user asked for one. Only from GET /runs/:id. */
-  other?: Pick<RunView, "id" | "state" | "model" | "createdAt">;
-  /** What Claude says it did, on a finished change. */
+  other?: Pick<RunView, "id" | "state" | "model" | "agent" | "createdAt">;
+  /** What the agent says it did, on a finished change. */
   report?: RunReport;
-  /** Claude's answer to a question, as Markdown. */
+  /** The answer to a question, as Markdown. */
   answer?: string;
   /** The earlier change this one builds on. It comes back if this one is given up. */
   replaces?: string;
-  /** Set when Claude read someone else's PR: the commit it looked at. Nothing can be changed there. */
+  /** Set when the agent read someone else's PR: the commit it looked at. Nothing can be changed there. */
   readSha?: string;
   /** Set when an issue or a ticket is being solved: owner/repo#number, or owner/repo KEY-12. `prId` is then the issue's id. */
   issue?: string;
@@ -106,6 +111,7 @@ export const viewOf = (run: RunRow): RunView => ({
   ...(run.reason ? { reason: run.reason } : {}),
   mode: run.mode,
   ...(run.model ? { model: run.model } : {}),
+  ...(run.agent ? { agent: run.agent } : {}),
   ...(run.note && run.mode === "change" ? { report: readReport(run.note) } : {}),
   ...(run.note && run.mode === "ask" ? { answer: run.note } : {}),
   ...(run.follows && buildsOn(run) ? { replaces: run.follows } : {}),
@@ -148,13 +154,16 @@ export interface RunRequest {
   mode?: unknown;
   follows?: unknown;
   model?: unknown;
+  agent?: unknown;
   another?: unknown;
 }
 
 function checkedRequest(body: RunRequest) {
   const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
   const requestKey = typeof body.requestKey === "string" ? body.requestKey : "";
-  if (!instruction) throw new ApiError("invalid_request", "Tell Claude what to do.");
+  if (body.agent !== undefined && !isAgent(body.agent)) throw new ApiError("invalid_request", "agent must be claude, codex or gemini");
+  const agent: AgentId = body.agent ?? "claude";
+  if (!instruction) throw new ApiError("invalid_request", `Tell ${AGENTS[agent].name} what to do.`);
   if (instruction.length > MAX_INSTRUCTION) throw new ApiError("invalid_request", `Keep it under ${MAX_INSTRUCTION} characters.`);
   if (!UUID.test(requestKey)) throw new ApiError("invalid_request", "requestKey must be a UUID");
   if (body.mode !== undefined && body.mode !== "change" && body.mode !== "ask") throw new ApiError("invalid_request", "mode must be change or ask");
@@ -164,7 +173,7 @@ function checkedRequest(body: RunRequest) {
   const model: RunModel | undefined = body.model;
   const another = body.another === true;
   if (another && (mode === "ask" || body.follows !== undefined)) throw new ApiError("invalid_request", "another try is a change that follows nothing");
-  return { instruction, requestKey, mode, follows: body.follows, model, another };
+  return { instruction, requestKey, mode, follows: body.follows, model, agent, another };
 }
 
 /** The first workflow versions that take these. GitHub refuses to start a copy with an input it doesn't know. */
@@ -174,19 +183,19 @@ const TAKES_MODEL = 7;
 /** `update` is where the app offers the newer workflow. */
 function checkVersion({ version = 0 }: SetupReport, { mode, model }: ReturnType<typeof checkedRequest>, { start }: Continued, update: string) {
   if ((mode === "ask" || start) && version < TAKES_QUESTIONS) {
-    throw new ApiError("setup_incomplete", `Questions and follow-ups need the newer Claude workflow. ${update}, merge it, then try again.`);
+    throw new ApiError("setup_incomplete", `Questions and follow-ups need the newer PRPocket workflow. ${update}, merge it, then try again.`);
   }
   if (model && version < TAKES_MODEL) {
-    throw new ApiError("setup_incomplete", `Choosing a model needs the newer Claude workflow. ${update}, merge it, then try again. Or choose Automatic.`);
+    throw new ApiError("setup_incomplete", `Choosing a model needs the newer PRPocket workflow. ${update}, merge it, then try again. Or choose Automatic.`);
   }
 }
 
-async function checkSetup(github: RunGitHub, home: { owner: string; repo: string }) {
+async function checkSetup(github: RunGitHub, home: { owner: string; repo: string }, agent: AgentId, update: string) {
   const setup = await checkForkSetup(github, home.owner, home.repo);
-  if (!setup.ready) {
-    const missing = setup.checks.filter((c) => c.status === "missing").map((c) => c.message);
-    throw new ApiError("setup_incomplete", missing.join(" "));
+  if (agent !== "claude" && (setup.version ?? 0) > 0 && setup.version! < TAKES_AGENT) {
+    throw new ApiError("setup_incomplete", `${AGENTS[agent].name} needs the newer PRPocket workflow. ${update}, merge it, then try again.`);
   }
+  if (!readyFor(setup, agent)) throw new ApiError("setup_incomplete", missingFor(setup, agent) || `Finish setting up ${AGENTS[agent].name} first.`);
   return setup;
 }
 
@@ -205,12 +214,13 @@ export async function startRun(deps: RunDeps, userId: string, prId: string, body
   if (!pull.open) throw new ApiError("not_found", "This pull request is no longer open.");
   if (!pull.head && !reading) throw new ApiError("setup_incomplete", "The repository this PR came from no longer exists.");
   const home = reading ? await readingHome(github, row, await github.getLogin()) : pull.head;
-  if (!home) throw new ApiError("setup_incomplete", `Claude reads in your own fork. Fork ${row.owner}/${row.repo} on GitHub first.`);
-  const setup = await checkSetup(github, home);
+  if (!home) throw new ApiError("setup_incomplete", `${AGENTS[request.agent].name} reads in your own fork. Fork ${row.owner}/${row.repo} on GitHub first.`);
+  const update = 'On the pull request, tap "A better workflow is available"';
+  const setup = await checkSetup(github, home, request.agent, update);
   const from = await continued(deps, github, userId, prId, request, pull.head);
-  checkVersion(setup, request, from, 'On the pull request, tap "A better Claude workflow is available"');
+  checkVersion(setup, request, from, update);
 
-  // Claude can't open the original project's logs, so the errors go along with the task.
+  // The agent can't open the original project's logs, so the errors go along with the task.
   const instruction = request.instruction + (body.includeFailures === true ? await failuresOf(github, row, pull.headSha) : "");
   const about: RunAbout = { kind: "pr", owner: row.owner, repo: row.repo, number: row.number, title: pull.title };
   return begin(deps, userId, prId, about, { ...request, instruction }, from, `${home.owner}/${home.repo}`, (adapter, task) =>
@@ -229,10 +239,11 @@ export async function startIssueRun(deps: RunDeps, issues: Pick<IssueStore, "get
   const issue = await storedWork(issues, userId, issueId);
   const github = await deps.github();
   const home = await readingHome(github, issue, await github.getLogin());
-  if (!home) throw new ApiError("setup_incomplete", `Claude works in your own fork. Fork ${issue.owner}/${issue.repo} on GitHub first.`);
-  const setup = await checkSetup(github, home);
+  if (!home) throw new ApiError("setup_incomplete", `${AGENTS[request.agent].name} works in your own fork. Fork ${issue.owner}/${issue.repo} on GitHub first.`);
+  const update = 'On its page, tap "Update the workflow"';
+  const setup = await checkSetup(github, home, request.agent, update);
   const from = await continued(deps, github, userId, issueId, request, issue.branch);
-  checkVersion(setup, request, from, 'On its page, tap "Update the Claude workflow"');
+  checkVersion(setup, request, from, update);
   const about: RunAbout = {
     kind: "issue", owner: issue.owner, repo: issue.repo, title: issue.title,
     ...(issue.ticket ? { ticket: issue.ticket.slice(issue.ticket.indexOf("/") + 1) } : { number: issue.number ?? undefined }),
@@ -271,7 +282,7 @@ async function rivalOf(deps: RunDeps, github: RunGitHub, userId: string, prId: s
   const { head: was, beforeSha } = run.handle;
   const same = head !== null && was.owner === head.owner && was.repo === head.repo && was.branch === head.branch;
   if (!same || (await github.getBranchSha(head)) !== beforeSha) {
-    throw new ApiError("branch_moved", "The branch changed since Claude's last change. Discard that change, then ask again.");
+    throw new ApiError("branch_moved", "The branch changed since the last change here. Discard that change, then ask again.");
   }
   return run;
 }
@@ -282,16 +293,17 @@ async function begin(
   userId: string,
   prId: string,
   about: RunAbout,
-  { instruction, requestKey, mode, model }: ReturnType<typeof checkedRequest>,
+  { instruction, requestKey, mode, model, agent }: ReturnType<typeof checkedRequest>,
   { earlier, base, rival }: Continued,
   where: string,
-  dispatch: (adapter: ClaudeWorkflowAdapter, task: string) => Promise<RunHandle>,
+  dispatch: (adapter: WorkflowAdapter, task: string) => Promise<RunHandle>,
 ): Promise<RunView> {
 
   const run: NewRun = {
     id: deps.newId(), prId, requestKey, instruction, mode,
     follows: base?.id ?? earlier?.id ?? null, about,
     model: model ?? null,
+    agent: agent === "claude" ? null : agent,
     createdAt: new Date(deps.now()).toISOString(),
   };
   // A follow-up takes the place of the change it builds on, which comes back if this doesn't work out.
@@ -310,13 +322,13 @@ async function begin(
     throw error;
   }
   if (outcome !== "created") await giveBack();
-  if (outcome === "active") throw new ApiError("run_active", mode === "ask" ? "Claude is still answering your last question." : "Claude already has a run here.");
+  if (outcome === "active") throw new ApiError("run_active", mode === "ask" ? "Your last question here is still being answered." : "There is already a run here.");
   if (outcome === "duplicate") return viewOf((await deps.store.byRequestKey(userId, requestKey))!);
 
   let handle: RunHandle;
   try {
-    const adapter = new ClaudeWorkflowAdapter(await deps.github(), () => run.id);
-    handle = await dispatch(adapter, earlier ? instruction + (mode === "ask" && base ? whereIs(base) : "") + contextOf(earlier) : instruction);
+    const adapter = new WorkflowAdapter(await deps.github(), () => run.id, agent);
+    handle = await dispatch(adapter, earlier ? instruction + (mode === "ask" && base ? whereIs(base, agent) : "") + contextOf(earlier) : instruction);
   } catch (error) {
     const message = startFailure(error, where);
     await deps.store.update(userId, run.id, { state: "failed", reason: message.message });
@@ -339,27 +351,27 @@ async function startFrom(github: RunGitHub, base: RunRow, head: HeadRef): Promis
   const { head: was, beforeSha, stagingBranch } = base.handle!;
   const same = was.owner === head.owner && was.repo === head.repo && was.branch === head.branch;
   if (!same || (await github.getBranchSha(head)) !== beforeSha) {
-    throw new ApiError("branch_moved", "The PR branch changed since Claude's last change. Discard that change, then ask again.");
+    throw new ApiError("branch_moved", "The PR branch changed since the last change here. Discard that change, then ask again.");
   }
   const sha = stagingBranch ? await github.getBranchSha({ ...head, branch: stagingBranch }) : null;
   if (!stagingBranch || !sha || sha !== base.stagedSha) {
-    throw new ApiError("staged_changed", "Claude's last change moved or is gone. Open it again before you follow up.");
+    throw new ApiError("staged_changed", "The last change moved or is gone. Open it again before you follow up.");
   }
   return { branch: stagingBranch, sha };
 }
 
 /** Compared with the original project, the change would be mixed up with everything else on the branch. */
-const whereIs = ({ handle }: RunRow): string =>
-  `\n\nYour change is on this branch and not pushed yet. "git diff ${handle!.beforeSha} HEAD" shows exactly that change.`;
+const whereIs = ({ handle }: RunRow, agent: AgentId): string =>
+  `\n\nThe change is on this branch and not pushed yet. ${agent === "claude" ? `"git diff ${handle!.beforeSha} HEAD"` : ".prpocket/last-change.diff"} shows exactly that change.`;
 
 const MAX_CONTEXT = 4_000;
 
 /** What came before, so the user doesn't have to repeat it. */
-function contextOf({ instruction, mode, note, reason }: RunRow): string {
+function contextOf({ instruction, mode, note, reason, agent }: RunRow): string {
   const said = note ?? reason;
   return `\n\nThis continues an earlier ${mode === "ask" ? "question" : "request"}. Do what is written above; the rest is background.\n\nEarlier the user wrote:\n${
     instruction.slice(0, MAX_CONTEXT)
-  }${said ? `\n\nClaude's result then:\n${said.slice(0, MAX_CONTEXT)}` : ""}`;
+  }${said ? `\n\n${AGENTS[agent ?? "claude"].name}'s result then:\n${said.slice(0, MAX_CONTEXT)}` : ""}`;
 }
 
 const MAX_FAILURES = 9_000;
@@ -439,7 +451,7 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
   }
   let status;
   try {
-    status = await new ClaudeWorkflowAdapter(github, () => run.id).status(run.handle, tooOld ? run.createdAt : undefined);
+    status = await new WorkflowAdapter(github, () => run.id).status(run.handle, tooOld ? run.createdAt : undefined);
   } catch (error) {
     // Otherwise it would count as working for ever.
     if (!(error instanceof GitHubError) || error.status !== 404 || age < GONE_AFTER_MS) throw error;
@@ -455,7 +467,7 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
       state: status.state,
       logUrl: status.url ?? run.logUrl,
       stagedSha: status.state === "staged" ? status.commitSha : null,
-      reason: status.state === "failed" ? explain(status.reason) : null,
+      reason: status.state === "failed" ? explainFailure(run.agent ?? "claude", status.reason) : null,
       note: "note" in status && status.note ? status.note : null,
     });
   const work = { instruction: run.instruction, mode: run.mode, onIssue: run.about?.kind === "issue", follows: run.follows !== null };
@@ -474,8 +486,8 @@ async function otherOf(deps: RunDeps, userId: string, run: RunRow): Promise<Pick
   if (run.mode !== "change" || !(run.state === "aside" || ACTIVE.includes(run.state))) return {};
   const found = run.state === "aside" ? await deps.store.latestFor(userId, run.prId, "change") : await deps.store.asideFor(userId, run.prId);
   if (!found || (run.state === "aside" && !ACTIVE.includes(found.state))) return {};
-  const { id, state, model, createdAt } = viewOf(found);
-  return { other: { id, state, ...(model ? { model } : {}), createdAt } };
+  const { id, state, model, agent, createdAt } = viewOf(found);
+  return { other: { id, state, ...(model ? { model } : {}), ...(agent ? { agent } : {}), createdAt } };
 }
 
 /** Makes the try that was set aside the current one. The other waits in its place, so the user can change their mind until one is pushed. */
@@ -486,7 +498,7 @@ export async function keepRun(deps: RunDeps, userId: string, id: string): Promis
     const current = await deps.store.latestFor(userId, run.prId, "change");
     const waiting = current && ACTIVE.includes(current.state) ? current : null;
     const changed = () => new ApiError("run_active", "The other try just changed. Refresh, then try again.");
-    if (waiting && waiting.state !== "staged") throw new ApiError("run_active", "Claude is still working on the other try. Wait for it, or discard it.");
+    if (waiting && waiting.state !== "staged") throw new ApiError("run_active", "The other try is still being worked on. Wait for it, or discard it.");
     if (waiting && !(await deps.store.move(userId, waiting.id, "staged", "aside"))) throw changed();
     if (!(await deps.store.move(userId, id, "aside", "staged"))) {
       if (waiting) await deps.store.move(userId, waiting.id, "aside", "staged");
@@ -536,12 +548,6 @@ async function dropOther(deps: RunDeps, userId: string, { prId }: RunRow): Promi
   if (other && (await deps.store.move(userId, other.id, "aside", "discarded")) && other.stagedSha) await cleanUpAll(deps, userId, other, other.stagedSha);
 }
 
-/** Claude's own error for a bad token doesn't say what to do about it. */
-const explain = (reason: string): string =>
-  /invalid bearer token|failed to authenticate|invalid x-api-key/i.test(reason)
-    ? "Claude didn't accept the token saved on GitHub. Run claude setup-token on your computer, copy the whole token as one line, and save it again as CLAUDE_CODE_OAUTH_TOKEN."
-    : reason;
-
 export async function getDiff(deps: RunDeps, userId: string, id: string) {
   const run = await owned(deps, userId, id);
   if ((run.state !== "staged" && run.state !== "aside") || !run.handle?.stagingBranch) throw new ApiError("invalid_request", "There is no staged change.");
@@ -587,7 +593,7 @@ export async function getDiff(deps: RunDeps, userId: string, id: string) {
 }
 
 /**
- * When Claude merged the project's latest code, most of the change is other people's
+ * When the agent merged the project's latest code, most of the change is other people's
  * work that is already there. This leaves the files where something was decided.
  * Null for any other change, or when it can't be told apart for certain.
  */
@@ -624,7 +630,7 @@ export async function confirmRun(deps: RunDeps, userId: string, id: string, body
     return viewOf(confirmed);
   };
   try {
-    const adapter = new ClaudeWorkflowAdapter(github, () => run.id);
+    const adapter = new WorkflowAdapter(github, () => run.id);
     if (body.oneCommit === true) {
       await adapter.checkReviewed(run.handle, reviewed);
       await pushAsOne(deps, github, userId, run, reviewed);
@@ -641,7 +647,7 @@ export async function confirmRun(deps: RunDeps, userId: string, id: string, body
       if (/workflow/i.test(error.message)) {
         throw new ApiError("github_error", "This change edits workflow files, which PRPocket may not push. Push it from GitHub.");
       }
-      if (error.status === 422) throw new ApiError("branch_moved", "The PR branch changed. Run Claude again.");
+      if (error.status === 422) throw new ApiError("branch_moved", "The PR branch changed. Start another run.");
       if (error.status === 0 || error.status >= 500) {
         throw new ApiError("github_error", "GitHub did not say whether the push worked. Look at the branch on GitHub before you try again.");
       }
@@ -663,7 +669,7 @@ async function pushAsOne(deps: RunDeps, github: RunGitHub, userId: string, run: 
   const pull = await github.getPull(pr);
   const now = pull.head;
   if (now && (now.owner !== head.owner || now.repo !== head.repo || now.branch !== head.branch)) {
-    throw new ApiError("branch_moved", "This pull request now comes from another branch. Run Claude again.");
+    throw new ApiError("branch_moved", "This pull request now comes from another branch. Start another run.");
   }
   await combine(github, pr, pull, beforeSha, reviewed);
 }
@@ -676,7 +682,7 @@ export async function discardRun(deps: RunDeps, userId: string, id: string): Pro
     const { state } = run;
     if (await deps.store.move(userId, id, state, "discarded")) {
       await bringBack(deps, userId, run);
-      // While Claude is still working there is no finished branch to delete.
+      // While the agent is still working there is no finished branch to delete.
       if (state === "staged" && run.stagedSha) await cleanUp(deps, run, run.stagedSha);
       return viewOf({ ...run, state: "discarded" });
     }

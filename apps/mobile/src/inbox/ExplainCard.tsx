@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { useAgent } from "../agent";
 import { go } from "../go";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
@@ -19,6 +20,7 @@ interface Props {
 
 /** For someone else's pull request: Claude explains it before the user reviews it. */
 export function ExplainCard({ pr, question, onStarted, onAsk }: Props) {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const [starting, setStarting] = useState(false);
 
@@ -31,7 +33,7 @@ export function ExplainCard({ pr, question, onStarted, onAsk }: Props) {
   return (
     <Card>
       <View style={styles.row}>
-        <Icon name="sparkle-fill" size={18} color={theme.claudeMark} />
+        <Icon name="sparkle-fill" size={18} color={theme.agentMark} />
         <Text accessibilityRole="header" style={[text.strong, styles.grow, { color: theme.text }]}>
           Before you review
         </Text>
@@ -56,18 +58,18 @@ export function ExplainCard({ pr, question, onStarted, onAsk }: Props) {
       )}
       {!asked && (
         <Text style={[text.small, { color: theme.muted }]}>
-          Claude tells you what this change does, where to look first and what could go wrong. It only reads, and the decision stays yours.
+          {ai} tells you what this change does, where to look first and what could go wrong. It only reads, and the decision stays yours.
         </Text>
       )}
       {!home ? (
         <>
           <Text style={[text.small, { color: theme.text }]}>
-            Claude reads in your own copy of the project, and you don&apos;t have one yet. Fork it, then pull down here to refresh.
+            {ai} reads in your own copy of the project, and you don&apos;t have one yet. Fork it, then pull down here to refresh.
           </Text>
           <TextButton link icon="repo-forked" label={`Fork ${pr.owner}/${pr.repo}`} onPress={() => openLink(`https://github.com/${pr.owner}/${pr.repo}/fork`)} />
         </>
       ) : !setup.ready || setup.outdated ? (
-        <Button claude kind="quiet" icon="tools" label={setup.ready ? "Update the Claude workflow" : "Set up Claude"} onPress={openSetup} />
+        <Button agent kind="quiet" icon="tools" label={setup.ready ? "Update the workflow" : `Set up ${ai}`} onPress={openSetup} />
       ) : asked && isActive(asked.state) ? null : (
         <View style={styles.row}>
           {(!asked || older || asked.state === "failed") && <Button icon="sparkle-fill" label={asked ? "Again" : "Explain"} fill onPress={() => setStarting(true)} />}
@@ -77,7 +79,7 @@ export function ExplainCard({ pr, question, onStarted, onAsk }: Props) {
       {starting && (
         <StartSheet
           title="Explain"
-          about={`Claude reads this pull request in ${home?.owner}/${home?.repo}, on your account. Anyone who can see that repository can read the answer in the run's log.`}
+          about={`${ai} reads this pull request in ${home?.owner}/${home?.repo}, on your account. Anyone who can see that repository can read the answer in the run's log.`}
           action="Explain this pull request"
           prId={pr.id}
           instruction={EXPLAIN}

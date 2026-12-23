@@ -33,7 +33,7 @@ export function TabBar({ tabs }: { tabs: Tab[] }) {
             name={tab.name}
             options={{
               title: tab.title,
-              tabBarActiveTintColor: tab.claude ? theme.claude : theme.accent,
+              tabBarActiveTintColor: tab.agent ? theme.agent : theme.accent,
               tabBarIcon: ({ color }) => <Icon name={tab.icon} size={22} color={color as string} />,
               tabBarBadge: tab.count || undefined,
               tabBarAccessibilityLabel: spokenTitle(tab),

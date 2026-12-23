@@ -1,3 +1,4 @@
+import { isAgent } from "../../../packages/agents/src/agents.ts";
 import { GitHubError } from "../../../packages/github/src/index.ts";
 import { AuthError } from "../_shared/auth.ts";
 import { ApiError } from "../_shared/errors.ts";
@@ -27,7 +28,8 @@ serve(async (request) => {
   const github = userGitHub(db, user.id);
   const runs = branchDeps(db, github);
   const setups = setupStore(db);
-  const inbox: InboxDeps = { store: inboxStore(db), runs: runs.store, setups, now: Date.now, github };
+  const agent = new URL(request.url).searchParams.get("agent");
+  const inbox: InboxDeps = { store: inboxStore(db), runs: runs.store, setups, now: Date.now, github, ...(isAgent(agent) ? { agent } : {}) };
   const to = route(request.method, request.url);
   if (to.name === "detail" || to.name === "files" || to.name === "checkup" || to.name === "tickets") startGitHub(github);
   try {

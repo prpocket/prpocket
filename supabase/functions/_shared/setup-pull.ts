@@ -1,4 +1,4 @@
-// Opens a pull request, inside the user's own fork, that adds the workflow Claude
+// Opens a pull request, inside the user's own fork, that adds the workflow the AI
 // runs in. The user reviews and merges it on GitHub; PRPocket never merges.
 import { FIX_WORKFLOW, type HeadRef } from "../../../packages/agents/src/index.ts";
 import { detectTools, fixWorkflow } from "../../../packages/agents/src/workflow.ts";
@@ -75,11 +75,11 @@ export async function openSetupPull(
     throw error;
   }
   const body = [
-    "Adds the workflow PRPocket uses to run Claude on your pull requests. It runs only when you start it from the app.",
+    "Adds the workflow PRPocket uses to run Claude, Codex or Gemini on your pull requests. It runs only when you start it from the app, with the key you saved for the one you chose.",
     "",
     tools.check
-      ? `Claude will run \`${tools.check}\` before each commit. If that's the wrong command, edit the file.`
-      : "No test command was recognised, so Claude commits without running one. You can add one in the file.",
+      ? `It runs \`${tools.check}\` to check each change. If that's the wrong command, edit the file.`
+      : "No test command was recognised, so changes are made without running one. You can add one in the file.",
     "",
     "**After merging:** start new branches from the original project, not from this fork's default branch. Otherwise this file will show up in your pull requests.",
   ].join("\n");

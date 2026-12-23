@@ -39,7 +39,7 @@ The packages have no TypeScript of their own, so they borrow the app's. Run `npm
 - `apps/mobile` talks only to the backend, never to GitHub's API.
 - `supabase/functions` holds the backend. The logic is in `_shared/`; each `index.ts` only connects it to the web.
 - `packages/github` is the only code that calls GitHub's API for pull requests, branches and workflows.
-- `packages/agents` starts Claude, follows a run, and writes the workflow file.
+- `packages/agents` starts the chosen AI, follows a run, and writes the workflow file.
 
 [docs/API.md](docs/API.md) is the contract between the app and the backend. If you change a request or an answer, change that file in the same pull request, and say so. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the longer tour.
 

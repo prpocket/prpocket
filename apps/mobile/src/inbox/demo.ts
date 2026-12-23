@@ -1,17 +1,20 @@
 // The demo: made-up pull requests that answer like real ones. Nothing leaves the phone, and
 // every start begins from the same state. Names are GitHub's own mascots.
+import { type AgentId, AGENTS } from "../agents.ts";
 import { ApiError } from "./http.ts";
 import { EXPLAIN, isActive } from "./logic.ts";
 import { withReaction } from "./edit.ts";
 import type { ManageView, Milestone, Person } from "./manage.ts";
 import { isOpinion } from "./models.ts";
 import type { JiraView, TicketCard } from "./tickets.ts";
-import type { Board, BoardIssue, BoardPull, IssueView, Label, PrDetail, PrSource, PrSummary, PrThread, ProjectRef, RunDiff, RunLine, RunReport, RunStage, RunView } from "./types.ts";
+import type { Board, BoardIssue, BoardPull, IssueView, Label, PrDetail, PrSource, PrSummary, PrThread, ProjectRef, RunDiff, RunLine, RunReport, RunStage, RunView, SetupReport } from "./types.ts";
 
 const HOME = "https://github.com/prpocket/prpocket";
 const ME = "octocat";
 const SHA = "d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0";
-/** How long Claude seems to work. Long enough to see the steps, short enough to wait for. */
+/** In the demo, everything is ready for every AI. */
+const SETUP: SetupReport = { ready: true, version: 8, agents: ["claude", "codex", "gemini"], checks: [] };
+/** How long the AI seems to work. Long enough to see the steps, short enough to wait for. */
 export const DEMO_RUN_MS = 14_000;
 const STAGES: [string, number][] = [["Getting your code", 0.15], ["Preparing the project", 0.4], ["Working on the issue", 0.85], ["Checking the result", 1]];
 
@@ -62,6 +65,8 @@ interface DemoRun extends RunView {
 }
 
 interface Options {
+  /** The AI the user chose. */
+  agent?: () => AgentId;
   now?: () => number;
   /** Told after anything that changes what is on screen. */
   onWrite?: () => void;
@@ -69,7 +74,7 @@ interface Options {
   delay?: number;
 }
 
-export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 200 }: Options = {}): PrSource {
+export function createDemo({ now = Date.now, onWrite = () => undefined, agent = () => "claude", delay = 200 }: Options = {}): PrSource {
   const at = (hours: number) => new Date(now() - hours * 3_600_000).toISOString();
   const missing = (what: string) => new ApiError("not_found", 404, `This ${what} isn't part of the demo.`);
   const shorten = (text: string) => text.split("\n")[0].slice(0, 90);
@@ -81,7 +86,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
     id, owner: ME, repo, number, title, url: HOME, badges: [], role: "author", updatedAt: at(hours),
     headSha: SHA, baseBranch: "main", behindBy: 0, body: "This pull request is part of the demo.", labels: [], assignees: [],
     canTriage: more.role === "reviewer", reviewers: [{ login: "hubot", isBot: false, state: "requested" }],
-    head: { owner: ME, repo, branch: `demo-${number}` }, home: { owner: ME, repo }, threads: [], setup: { ready: true, checks: [] },
+    head: { owner: ME, repo, branch: `demo-${number}` }, home: { owner: ME, repo }, threads: [], setup: SETUP,
     checks: [{ name: "build", state: "passed", url: HOME }, { name: "test (windows)", state: "passed", url: HOME }],
     ...more,
   });
@@ -113,7 +118,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
   ];
   const issue = (id: string, number: number, title: string, body: string, more: Partial<IssueView> = {}): IssueView => ({
     id, owner: ME, repo: "notes-app", number, title, body, url: HOME, open: true, canTriage: true, canClose: true, author: "hubot", createdAt: at(26), labels: [], assignees: [], pulls: [],
-    comments: [], totalComments: 0, setup: { ready: true, checks: [] }, home: { owner: ME, repo: "notes-app" }, ...more,
+    comments: [], totalComments: 0, setup: SETUP, home: { owner: ME, repo: "notes-app" }, ...more,
   });
   const issues: IssueView[] = [
     issue("demo-i220", 220, "Export button does nothing on small screens", "### What happens\nOn a phone the **Export** button can be tapped but nothing is saved.\n\n### Steps\n1. Open a note\n2. Tap Export", {
@@ -185,7 +190,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
     return {
       ...shown,
       ...(run.state === "queued" || run.state === "running" ? { stages: stagesOf(run) } : {}),
-      ...(other ? { other: { id: other.id, state: other.state, createdAt: other.createdAt, ...(other.model ? { model: other.model } : {}) } } : {}),
+      ...(other ? { other: { id: other.id, state: other.state, createdAt: other.createdAt, ...(other.model ? { model: other.model } : {}), ...(other.agent ? { agent: other.agent } : {}) } } : {}),
       ...(question ? { question: view(question) } : {}),
     };
   }
@@ -200,7 +205,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
       return {
         files: another ? [SERVICE, DIALOG, TEST] : [SERVICE, DIALOG],
         report: {
-          summary: `This is the demo, so Claude didn't really work on “${shorten(instruction)}”. With your account, what it did for you is here.`,
+          summary: `This is the demo, so ${AGENTS[agent()].name} didn't really work on “${shorten(instruction)}”. With your account, what it did for you is here.`,
           items: [{ status: "done", text: "The change below is an example" }, ...(another ? [{ status: "done" as const, text: "This second try also adds a test" }] : [])],
           tests: { result: "passed", note: "npm test, 214 tests" },
           unsure: [],
@@ -210,7 +215,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
     if (isOpinion({ instruction })) return { answer: "**Fix one thing first.** (An example from the demo.)\n\n1. `src/share/share.service.ts`, line 14: `days` can be negative, which makes a link that has already expired. Refuse values below 1." };
     if (instruction.startsWith(EXPLAIN.split("\n")[0])) return { answer: "**What it does.** The notes list gets filters for label and date, and remembers them. (An example from the demo.)\n\n**Look here first.** `src/notes/filter.ts`, where both filters are combined.\n\n**What could go wrong.** An empty label hides every note, and there is no test for it.\n\n**Ask the author.** Should the filter also apply to search?" };
     if (instruction.startsWith("Write the title and description")) return { answer: "Title: Make the Export button work on small screens\n\nThe bottom bar covered the button, so taps never reached it. The button now sits above the bar.\n\nFixes #220" };
-    return { answer: `This is the demo, so Claude didn't really look at “${shorten(instruction)}”.\n\nWith your account, the answer is here, with the files and lines it relies on.` };
+    return { answer: `This is the demo, so ${AGENTS[agent()].name} didn't really look at “${shorten(instruction)}”.\n\nWith your account, the answer is here, with the files and lines it relies on.` };
   }
 
   const summary = ({ id, owner, repo, number, title, url, badges, role, author, updatedAt, muted }: PrDetail): PrSummary => {
@@ -234,7 +239,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
     if (!started.includes(id)) started.unshift(id);
     return { id };
   };
-  const runLine = (r: DemoRun): RunLine => ({ id: r.id, prId: r.prId, mode: r.mode, state: r.state, about: r.about, branch: r.branch, createdAt: r.createdAt, ...(r.follows ? { follows: r.follows } : {}), asked: r.instruction, result: r.report?.summary ?? r.answer });
+  const runLine = (r: DemoRun): RunLine => ({ id: r.id, prId: r.prId, mode: r.mode, state: r.state, about: r.about, branch: r.branch, createdAt: r.createdAt, ...(r.agent ? { agent: r.agent } : {}), ...(r.follows ? { follows: r.follows } : {}), asked: r.instruction, result: r.report?.summary ?? r.answer });
   const checkedRun = (id: string) => (advance(), find(runs, id, "run"));
 
   const source: PrSource = {
@@ -254,13 +259,13 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
       if (repeat) return view(repeat);
       const before = follows ? find(runs, follows, "run") : undefined;
       const active = current(prId);
-      if (mode === "change" && active && !another && before?.id !== active.id && before?.follows !== active.id) throw new ApiError("run_active", 409, "Claude already has a run here.");
+      if (mode === "change" && active && !another && before?.id !== active.id && before?.follows !== active.id) throw new ApiError("run_active", 409, "There is already a run here.");
       if (another && active) active.state = "aside";
       else if (mode === "change" && active) active.state = "replaced";
       const reading = pulls.some((p) => p.id === prId && p.role === "reviewer");
       const run = addRun({
         id, prId, mode, instruction, state: "queued", createdAt: at(0), doneAt: now() + DEMO_RUN_MS, outcome: outcomeOf(instruction, mode, another),
-        ...(model ? { model } : {}), ...(follows ? { follows } : {}), ...(mode === "change" && active && !another ? { replaces: active.id } : {}), ...(reading ? { readSha: SHA } : {}),
+        ...(model ? { model } : {}), ...(agent() !== "claude" ? { agent: agent() } : {}), ...(follows ? { follows } : {}), ...(mode === "change" && active && !another ? { replaces: active.id } : {}), ...(reading ? { readSha: SHA } : {}),
       });
       return view(run);
     },
@@ -305,7 +310,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
       const run = checkedRun(id);
       const active = current(run.prId);
       if (run.state !== "aside") return view(run);
-      if (active && active.state !== "staged") throw new ApiError("run_active", 409, "Claude is still working on the other try. Wait for it, or discard it.");
+      if (active && active.state !== "staged") throw new ApiError("run_active", 409, "The other try is still being worked on. Wait for it, or discard it.");
       if (active) active.state = "aside";
       run.state = "staged";
       return view(run);

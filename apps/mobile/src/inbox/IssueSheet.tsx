@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { useAgent, useSetup } from "../agent";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { Icon, SectionTitle, text } from "../ui";
@@ -23,9 +24,10 @@ interface Props {
 
 /** Asks Claude to solve an issue, or a question about it. */
 export function IssueSheet({ issue, onClose, onStarted }: Props) {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const [words, setWords] = useState("");
-  const picks = usePicks(words, { setup: issue.setup });
+  const picks = usePicks(words, { setup: useSetup(issue.setup) });
   const { mode } = picks;
   const { busy, error, send } = useSend();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -60,7 +62,7 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
           setWords(next);
           if (next === "") picks.reset();
         }}
-        placeholder={mode === "ask" ? "What do you want to know?" : "Anything Claude should know? Or ask something"}
+        placeholder={mode === "ask" ? "What do you want to know?" : `Anything ${ai} should know? Or ask something`}
         mode={mode}
         onMode={picks.setMode}
         pick={picks.pick}
@@ -77,14 +79,14 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
           }}
         />
       )}
-      <Button icon="sparkle-fill" label={mode === "ask" ? "Ask Claude" : "Solve with Claude"} busy={busy} disabled={missing || over > 0} onPress={() => void start()} />
+      <Button icon="sparkle-fill" label={mode === "ask" ? `Ask ${ai}` : `Solve with ${ai}`} busy={busy} disabled={missing || over > 0} onPress={() => void start()} />
       <Text style={[text.small, { color: theme.muted }]}>
         {mode === "ask"
-          ? `Claude works on a new branch in ${issue.home?.owner}/${issue.home?.repo}.`
-          : `Claude works on a branch in ${issue.home?.owner}/${issue.home?.repo}. You read the change before anything is pushed, and you open the pull request yourself. Anyone can write ${issue.ticket ? "a ticket" : "an issue"}, so read it first.`}
+          ? `${ai} works on a new branch in ${issue.home?.owner}/${issue.home?.repo}.`
+          : `${ai} works on a branch in ${issue.home?.owner}/${issue.home?.repo}. You read the change before anything is pushed, and you open the pull request yourself. Anyone can write ${issue.ticket ? "a ticket" : "an issue"}, so read it first.`}
         {" In a public fork, anyone can read the run's log."}
       </Text>
-      {comments.length > 0 && <SectionTitle>Add what Claude should see</SectionTitle>}
+      {comments.length > 0 && <SectionTitle>{`Add what ${ai} should see`}</SectionTitle>}
       {comments.map((c) => {
         const on = picked.has(c.url);
         return (
@@ -107,7 +109,7 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
         );
       })}
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: reading }} onPress={() => setReading(!reading)} style={[styles.quote, { backgroundColor: theme.raised }]}>
-        <Text style={[text.small, { color: theme.muted, fontWeight: "600" }]}>{reading ? "What Claude will be told" : "See what Claude will be told"}</Text>
+        <Text style={[text.small, { color: theme.muted, fontWeight: "600" }]}>{reading ? `What ${ai} will be told` : `See what ${ai} will be told`}</Text>
         {reading && <Text style={[text.small, { color: theme.text }]}>{instruction}</Text>}
       </Pressable>
     </Sheet>

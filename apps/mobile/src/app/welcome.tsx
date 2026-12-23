@@ -3,14 +3,15 @@ import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AgentPicker } from "../AgentPicker";
 import { useAuth } from "../auth/AuthProvider";
 import { Button } from "../Button";
 import { Screen } from "../page";
 import { useTheme } from "../theme";
-import { Card, Icon, type IconName, text, TextButton, markColor, isClaudes } from "../ui";
+import { Card, Icon, type IconName, text, TextButton, markColor, isAgents } from "../ui";
 import { noteWelcomed } from "../welcome";
 
-const CARDS: { icon: IconName; title: string; points: [IconName, string, string][] }[] = [
+const CARDS: { icon: IconName; title: string; points: [IconName, string, string][]; /** The choice of the AI goes above the points. */ picks?: boolean }[] = [
   {
     icon: "inbox",
     title: "See whose turn it is",
@@ -22,9 +23,15 @@ const CARDS: { icon: IconName; title: string; points: [IconName, string, string]
   },
   {
     icon: "sparkle-fill",
-    title: "Claude works in your own fork",
+    title: "Which AI do you use?",
+    picks: true,
+    points: [["key", "Your own key", "You save it in your GitHub, never here. You can choose another AI in Settings at any time."]],
+  },
+  {
+    icon: "repo-forked",
+    title: "It works in your own fork",
     points: [
-      ["repo-forked", "A copy that is yours", "Ask for a fix, and Claude prepares it on a separate branch in your fork. Each fork needs a short setup once, and the app shows you how."],
+      ["sparkle-fill", "A copy that is yours", "Ask for a fix, and the AI prepares it on a separate branch in your fork. Each fork needs a short setup once, and the app shows you how."],
       ["shield-check", "You decide", "You read the change first. Nothing is pushed or posted without your confirmation."],
       ["git-merge", "Never merged for you", "PRPocket doesn't merge pull requests."],
     ],
@@ -34,12 +41,12 @@ const CARDS: { icon: IconName; title: string; points: [IconName, string, string]
     title: "Where to start",
     points: [
       ["code", "Contributing", "Open one of your pull requests to see its next step. Or add a project and pick an issue marked “Free to take”."],
-      ["people", "Looking after a project", "Add it to see its open pull requests by whose turn it is. Claude can explain one before you review it."],
+      ["people", "Looking after a project", "Add it to see its open pull requests by whose turn it is. The AI can explain one before you review it."],
     ],
   },
 ];
 
-/** Three cards about how the app works. Shown after the first sign-in, and from Settings. */
+/** A few cards about how the app works. Shown after the first sign-in, and from Settings. */
 export default function WelcomeScreen() {
   const theme = useTheme();
   const { session } = useAuth();
@@ -60,12 +67,13 @@ export default function WelcomeScreen() {
           <TextButton label={last ? "Close" : "Skip"} onPress={() => router.back()} />
         </View>
         <ScrollView key={step} contentContainerStyle={styles.card}>
-          <View style={[styles.badge, { backgroundColor: isClaudes(card.icon) ? theme.claudeSoft : theme.accentSoft }]}>
+          <View style={[styles.badge, { backgroundColor: isAgents(card.icon) ? theme.agentSoft : theme.accentSoft }]}>
             <Icon name={card.icon} size={30} color={markColor(card.icon, theme)} />
           </View>
           <Text accessibilityRole="header" accessibilityLabel={`${card.title}. Card ${step + 1} of ${CARDS.length}`} style={[styles.title, { color: theme.text }]}>
             {card.title}
           </Text>
+          {card.picks && <AgentPicker />}
           <Card>
             {card.points.map(([icon, name, explained]) => (
               <View key={name} accessible style={styles.point}>

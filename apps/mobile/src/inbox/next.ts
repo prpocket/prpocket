@@ -1,5 +1,6 @@
 // The one thing worth doing now on a pull request, decided by rules over what the app already knows.
-import { type Attachment, attachChecks, attachComment, canRerun, CONFLICT, fitting, onlyAnswered, plainText } from "./logic.ts";
+import { type Agent, agentOf, AGENTS } from "../agents.ts";
+import { type Attachment, attachChecks, attachComment, canRerun, CONFLICT, fitting, onlyAnswered, plainText, saidOf } from "./logic.ts";
 import type { CheckupItem, PrDetail, PrThread, RunView } from "./types.ts";
 
 /** What the page can carry out. `ask` only fills in the Ask Claude sheet: the user reads it and sends it. */
@@ -72,18 +73,18 @@ function openConversations(threads: readonly PrThread[]): PrThread[][] {
 const latest = (threads: readonly PrThread[]): PrThread | undefined =>
   threads.reduce<PrThread | undefined>((a, b) => (!a || Date.parse(b.at) >= Date.parse(a.at) ? b : a), undefined);
 
-/** Fills the Ask Claude sheet, or leads to setup when Claude can't run yet. Leaves out what would not fit. */
-function ask(pr: PrDetail, label: string, words: string, wanted: (Attachment | null)[]): NextAction {
-  if (!pr.setup.ready) return { kind: "setup", label: "Set up Claude" };
+/** Fills the sheet for asking, or leads to setup when the agent can't run yet. Leaves out what would not fit. */
+function ask(pr: PrDetail, ai: Agent, label: string, words: string, wanted: (Attachment | null)[]): NextAction {
+  if (!pr.setup.ready) return { kind: "setup", label: `Set up ${ai.name}` };
   return { kind: "ask", label, words, attachments: fitting(words, wanted) };
 }
 
-/** `run` is the latest one, `checkup` is null until it is loaded. */
-export function nextStep(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | null, now: number): NextStep | null {
-  return pr.role === "reviewer" ? forReviewer(pr, now) : forAuthor(pr, run, checkup, now);
+/** `run` is the latest one, `checkup` is null until it is loaded. `ai` is the user's choice, and `pr.setup` is about it. */
+export function nextStep(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | null, now: number, ai: Agent = AGENTS.claude): NextStep | null {
+  return pr.role === "reviewer" ? forReviewer(pr, now) : forAuthor(pr, run, checkup, now, ai);
 }
 
-function forAuthor(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | null, now: number): NextStep {
+function forAuthor(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | null, now: number, ai: Agent): NextStep {
   const failed = pr.checks.filter((c) => c.state === "failed");
   const running = pr.checks.filter((c) => c.state === "running").length;
   const behind = pr.behindBy ?? 0;
@@ -91,32 +92,34 @@ function forAuthor(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | n
   const asker = pr.badges.includes("needs_reply") ? whoAsked(pr) : undefined;
 
   if (run?.state === "staged") {
-    return { title: "Read Claude's change", why: `${doubts(run) ?? "It is finished but not on the pull request yet."} Nothing moves until you push it.`, tone: "act", action: { kind: "run", label: "Read the change", runId: run.id } };
+    return { title: `Read ${agentOf(run).name}'s change`, why: `${doubts(run) ?? "It is finished but not on the pull request yet."} Nothing moves until you push it.`, tone: "act", action: { kind: "run", label: "Read the change", runId: run.id } };
   }
   if (run && (run.state === "queued" || run.state === "running" || run.state === "unknown")) {
-    return { title: "Wait for Claude", why: "Claude has a run on this branch. A push now would make its change impossible to use.", tone: "wait", action: { kind: "run", label: "See progress", runId: run.id } };
+    return { title: `Wait for ${agentOf(run).name}`, why: `${agentOf(run).name} has a run on this branch. A push now would make its change impossible to use.`, tone: "wait", action: { kind: "run", label: "See progress", runId: run.id } };
   }
 
   // A newer comment changes the task, so it goes before an old failure.
   if (run?.state === "failed" && now - Date.parse(run.createdAt) < RUN_MATTERS_MS && !isSettled(pr, run) && !(asker && Date.parse(asker.at) > Date.parse(run.createdAt))) {
-    return afterFailure(pr, run);
+    return afterFailure(pr, run, ai);
   }
 
   if (conflict) {
     const also = [
       failed.length > 0 && "The failing checks can't be trusted until it merges.",
       pr.badges.includes("needs_reply") && `${asker ? nameOf(asker.author) : "A maintainer"} is also waiting for an answer.`,
+          ai.id !== "claude" && `${ai.name} can't make merges in PRPocket.`,
     ].filter(Boolean);
     return {
       title: "Resolve the merge conflict",
       why: [`This branch can't be merged into ${pr.baseBranch}${behind ? `, which is ${plural(behind, "commit")} ahead` : ""}.`, ...also].join(" "),
       tone: "act",
-      action: ask(pr, "Ask Claude to merge", FIX_CONFLICT, [CONFLICT]),
+      // The others only edit files: their sandbox can't make a merge.
+      action: ai.id === "claude" ? ask(pr, ai, "Ask Claude to merge", FIX_CONFLICT, [CONFLICT]) : { kind: "url", label: "Resolve it on GitHub", url: `${pr.url}/conflicts` },
     };
   }
 
   // Before updating the branch: a new commit would make the request look answered.
-  if (pr.badges.includes("needs_reply")) return answer(pr, asker, now);
+  if (pr.badges.includes("needs_reply")) return answer(pr, asker, now, ai);
 
   if (running > 0) {
     const bad = failed.length > 0 ? ` ${plural(failed.length, "has", "have")} failed so far.` : "";
@@ -139,11 +142,11 @@ function forAuthor(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | n
         why: `${what}${where}. This project doesn't show PRPocket the log. Open it first: if a download or a connection failed, it isn't your code and only needs another run.`,
         tone: "act",
         action: { kind: "tab", label: "See the checks", tab: "Checks" },
-        also: ask(pr, "Ask Claude to fix", FIX_CHECKS, [attachChecks(pr.checks)]),
+        also: ask(pr, ai, `Ask ${ai.name} to fix`, FIX_CHECKS, [attachChecks(pr.checks)]),
       };
     }
     const upToDate = pr.behindBy === 0 ? " No newer commits to take in were found, so it needs a look." : "";
-    return { title: failed.length === 1 ? "Fix the failing check" : "Fix the failing checks", why: `${what}.${upToDate}`, tone: "act", action: ask(pr, "Ask Claude to fix", FIX_CHECKS, [attachChecks(pr.checks)]) };
+    return { title: failed.length === 1 ? "Fix the failing check" : "Fix the failing checks", why: `${what}.${upToDate}`, tone: "act", action: ask(pr, ai, `Ask ${ai.name} to fix`, FIX_CHECKS, [attachChecks(pr.checks)]) };
   }
 
   const open = openConversations(pr.threads);
@@ -153,7 +156,7 @@ function forAuthor(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | n
     const inOpen = open.filter((c) => fromBot(c[0])).map((c) => c[0]);
     const comments = inOpen.length > 0 ? inOpen : pr.threads.filter((t) => fromBot(t) && t.resolved !== true && plainText(t.body)).slice(-MAX_COMMENTS);
     const action: NextAction = comments.length > 0
-      ? ask(pr, "Ask Claude to check them", FIX_BOT, comments.slice(0, MAX_COMMENTS).map(attachComment))
+      ? ask(pr, ai, `Ask ${ai.name} to check them`, FIX_BOT, comments.slice(0, MAX_COMMENTS).map(attachComment))
       : { kind: "url", label: "Open on GitHub", url: pr.url };
     const count = inOpen.length > 0 ? ` ${plural(inOpen.length, "conversation is", "conversations are")} open.` : "";
     return { title: "Go through the bot review", why: `${listed(bots.map(nameOf)) || "A bot"} asked for changes.${count} Bots are often wrong, so check before you follow.`, tone: "act", action };
@@ -193,7 +196,7 @@ function forAuthor(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | n
   const warning = checkup?.find((i) => i.status === "warn" && !/behind|up.to.date/i.test(`${i.id} ${i.title}`));
   if (warning) {
     const action: NextAction | undefined = warning.ask
-      ? ask(pr, "Ask Claude", `${warning.ask}\n\n${KEEP}`, [])
+      ? ask(pr, ai, `Ask ${ai.name}`, `${warning.ask}\n\n${KEEP}`, [])
       : warning.url ? { kind: "url", label: "Open on GitHub", url: warning.url } : undefined;
     return { title: warning.title, why: warning.detail, tone: "act", ...(action && { action }) };
   }
@@ -215,8 +218,8 @@ function isSettled(pr: PrDetail, run: RunView): boolean {
 /** A run that changed nothing, about checks that all pass by now. */
 export const isOver = (pr: PrDetail, run: RunView): boolean => run.state === "failed" && isSettled(pr, run) && !pr.checks.some((c) => c.state === "failed");
 
-/** What Claude's own report says isn't finished. */
-function doubts({ report }: RunView): string | null {
+/** What the agent's own report says isn't finished. */
+function doubts({ report, agent }: RunView): string | null {
   if (!report) return null;
   const left = report.items.filter((i) => i.status !== "done").length;
   const found = [
@@ -224,48 +227,54 @@ function doubts({ report }: RunView): string | null {
     left > 0 && `${plural(left, "thing is", "things are")} not fully done`,
     report.unsure.length > 0 && "there is something to check",
   ].filter((x) => typeof x === "string");
-  return found.length > 0 ? `Claude says ${listed(found)}.` : null;
+  return found.length > 0 ? `${agentOf({ agent }).name} says ${listed(found)}.` : null;
 }
 
 /** Where the output starts that the server added for the failing checks. */
 export const CHECK_OUTPUT = /\n\nOutput of the failing check "/;
 
-function afterFailure(pr: PrDetail, run: RunView): NextStep {
+function afterFailure(pr: PrDetail, run: RunView, ai: Agent): NextStep {
+  /** Who did it. The user may have chosen another one since. */
+  const { name, secret } = agentOf(run);
   const reason = plainText(run.reason ?? "");
   const open: NextAction = { kind: "run", label: "See what happened", runId: run.id };
   // The server added the checks' output. It adds fresh output again when the checks are attached.
   const cut = run.instruction.search(CHECK_OUTPUT);
   const words = cut < 0 ? run.instruction : run.instruction.slice(0, cut).replace(/\n\nFailing checks: .*$/, "");
-  const again = (label: string) => ask(pr, label, words, cut < 0 ? [] : [attachChecks(pr.checks)]);
+  const again = (label: string) => ask(pr, ai, label, words, cut < 0 ? [] : [attachChecks(pr.checks)]);
 
-  // Claude's own words come first: they may mention anything the patterns below look for.
-  if (onlyAnswered(run)) return { title: "Read Claude's answer", why: "You asked a question, so nothing was changed.", tone: "act", action: { ...open, label: "Read it" } };
-  if (reason.startsWith("Claude said:")) {
-    const said = reason.slice(12).trim().replace(/\s+/g, " ");
-    return { title: "Read why Claude changed nothing", why: `Claude said: "${said.length > 160 ? `${said.slice(0, 157).trimEnd()}...` : said}"`, tone: "act", action: open, ...(canRerun(pr, run) && { also: RERUN }) };
+  // The agent's own words come first: they may mention anything the patterns below look for.
+  if (onlyAnswered(run)) return { title: `Read ${name}'s answer`, why: "You asked a question, so nothing was changed.", tone: "act", action: { ...open, label: "Read it" } };
+  const own = saidOf(reason);
+  if (own !== null) {
+    const said = own.trim().replace(/\s+/g, " ");
+    return { title: `Read why ${name} changed nothing`, why: `${name} said: "${said.length > 160 ? `${said.slice(0, 157).trimEnd()}...` : said}"`, tone: "act", action: open, ...(canRerun(pr, run) && { also: RERUN }) };
   }
-  if (/CLAUDE_CODE_OAUTH_TOKEN/.test(reason)) {
-    return { title: "Replace the Claude token", why: "The last run failed because Claude didn't accept the token saved on GitHub. Another try fails the same way until it is replaced.", tone: "act", action: open };
+  if (reason.includes(secret)) {
+    return { title: `Check the ${name} key`, why: `The last run failed because of the key saved on GitHub as ${secret}. Another try fails the same way until that is solved.`, tone: "act", action: open };
+  }
+  if (/has reached its limit/.test(reason)) {
+    return { title: `Wait for your ${name} limit`, why: reason, tone: "wait", action: again("Try again") };
   }
   if (/GitHub App on|Actions turned off/.test(reason)) {
-    return { title: "Finish the Claude setup", why: reason, tone: "act", action: { kind: "setup", label: "Open setup" } };
+    return { title: `Finish the ${name} setup`, why: reason, tone: "act", action: { kind: "setup", label: "Open setup" } };
   }
   if (/default branch/.test(reason)) {
     return { title: "Use another branch", why: reason, tone: "act", action: open };
   }
   if (/stopped before it finished/.test(reason)) {
-    return { title: "Try Claude again", why: "The last run was cancelled on GitHub or took too long. If you didn't cancel it, ask for one part of the task at a time.", tone: "act", action: again(EDIT_REQUEST) };
+    return { title: `Try ${ai.name} again`, why: "The last run was cancelled on GitHub or took too long. If you didn't cancel it, ask for one part of the task at a time.", tone: "act", action: again(EDIT_REQUEST) };
   }
-  if (/never started|did not start|Claude had not started|rate limit|ended as (cancelled|startup_failure)/i.test(reason)) {
-    return { title: "Try Claude again", why: "The last run was cut short before Claude could finish. The task itself was not the problem.", tone: "act", action: again("Try again") };
+  if (/never started|did not start|had not started|rate limit|ended as (cancelled|startup_failure)/i.test(reason)) {
+    return { title: `Try ${ai.name} again`, why: "The last run was cut short before it could finish. The task itself was not the problem.", tone: "act", action: again("Try again") };
   }
   if (/timed_out/.test(reason)) {
     return { title: "Ask for something smaller", why: "The last run hit its time limit. Ask for one part of the task at a time.", tone: "act", action: again(EDIT_REQUEST) };
   }
   if (/pushed no new commit/.test(reason)) {
-    return { title: "Ask Claude more precisely", why: "The last run finished without a change. Name the file and the result you expect.", tone: "act", action: again(EDIT_REQUEST) };
+    return { title: `Ask ${ai.name} more precisely`, why: "The last run finished without a change. Name the file and the result you expect.", tone: "act", action: again(EDIT_REQUEST) };
   }
-  return { title: "Look at the failed run", why: "The last Claude run failed without a clear reason. Its log on GitHub may say why.", tone: "act", action: open };
+  return { title: "Look at the failed run", why: "The last run failed without a clear reason. Its log on GitHub may say why.", tone: "act", action: open };
 }
 
 /** Whoever wrote last, leaving out the branch's owner and, when others spoke, those who already approved. */
@@ -275,7 +284,7 @@ function whoAsked(pr: PrDetail): PrThread | undefined {
   return latest(others.filter((t) => !content.some((l) => same(l, t.author)))) ?? latest(others);
 }
 
-function answer(pr: PrDetail, asker: PrThread | undefined, now: number): NextStep {
+function answer(pr: PrDetail, asker: PrThread | undefined, now: number, ai: Agent): NextStep {
   if (!asker) {
     return { title: "Answer the maintainer", why: "A maintainer is waiting for you, but their comment has no text to show here.", tone: "act", action: { kind: "url", label: "Open on GitHub", url: pr.url } };
   }
@@ -293,7 +302,7 @@ function answer(pr: PrDetail, asker: PrThread | undefined, now: number): NextSte
     title: `Do what ${name} asked`,
     why: `${name} ${since}.${count}${checks}`,
     tone: "act",
-    action: ask(pr, "Ask Claude", failing ? `${FIX_REVIEW} Also fix the failing checks, without weakening any test.` : FIX_REVIEW, [
+    action: ask(pr, ai, `Ask ${ai.name}`, failing ? `${FIX_REVIEW} Also fix the failing checks, without weakening any test.` : FIX_REVIEW, [
       attachComment(asker),
       ...open.map((c) => attachComment(c[0])).slice(0, MAX_COMMENTS - 1),
       failing,

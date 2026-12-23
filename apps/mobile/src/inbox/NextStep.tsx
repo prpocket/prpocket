@@ -39,8 +39,8 @@ export function NextStep({ step, onAction, busy = false }: { step: Step; onActio
           <Text style={[text.small, { color: theme.muted }]}>{step.why}</Text>
         </View>
       </View>
-      {action && <Button claude={action.kind === "ask" || action.kind === "setup"} icon={ICON[action.kind]} label={action.label} kind={step.tone === "act" ? "primary" : "quiet"} busy={busy} onPress={() => onAction(action)} />}
-      {also && <Button claude={also.kind === "ask" || also.kind === "setup"} icon={ICON[also.kind]} label={also.label} kind="quiet" disabled={busy} onPress={() => onAction(also)} />}
+      {action && <Button agent={action.kind === "ask" || action.kind === "setup"} icon={ICON[action.kind]} label={action.label} kind={step.tone === "act" ? "primary" : "quiet"} busy={busy} onPress={() => onAction(action)} />}
+      {also && <Button agent={also.kind === "ask" || also.kind === "setup"} icon={ICON[also.kind]} label={also.label} kind="quiet" disabled={busy} onPress={() => onAction(also)} />}
     </Card>
   );
 }

@@ -35,6 +35,6 @@ test("leaves the branch alone during a Claude run, and for other users", async (
 });
 
 test("explains a conflict and missing access", async () => {
-  await assert.rejects(updateBranch(world(refuse(409)).deps, "u", PR), /Ask Claude to resolve/);
+  await assert.rejects(updateBranch(world(refuse(409)).deps, "u", PR), /conflict has to be resolved/);
   await assert.rejects(updateBranch(world(refuse(403)).deps, "u", PR), /can't push to me\/r/);
 });

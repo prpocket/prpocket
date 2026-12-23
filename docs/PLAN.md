@@ -10,8 +10,8 @@ Decisions that hold:
 
 - Free and open source (MIT), with no paid tier.
 - For contributors and maintainers, in one app.
-- Claude first. Other agents later, behind the same interface.
-- Claude runs in the contributor's own fork with their own token. PRPocket doesn't handle that token.
+- The user chooses the AI: Claude, Codex or Gemini, behind the same interface.
+- It runs in the contributor's own fork with their own key. PRPocket doesn't handle that key.
 - The app never merges, and every push to a pull request is confirmed.
 
 ## Done
@@ -42,6 +42,7 @@ Agreed in [API.md](API.md), being built in parallel. Move a line to "Done" once 
 - For maintainers: a Manage sheet, waiting checks, and search on the board. Not yet tried on GitHub.
 - History of Claude's work: built, not yet tested on a phone.
 - Line comments, suggestions, replies and resolving: built, to be tested on a real project.
+- Workflow 8: the choice between Claude, Codex and Gemini. The workflow's own steps and Gemini's limits were tested on a computer. Neither Codex nor Gemini has had a real run on GitHub yet.
 - Workflow 7: model choice, second opinion, retry with a stronger model.
 - Public Jira tickets: read, and solve with Claude.
 - Instant opening, offline reading and a first-run welcome are built; still to test on real phones.
@@ -58,7 +59,7 @@ Agreed in [API.md](API.md), being built in parallel. Move a line to "Done" once 
 
 1. **Notifications for real changes.** The first one arrived on an iPhone in Expo Go on 23 December 2026. One for a finished run or a changed pull request has not been seen yet. Expo Go on Android can't show them.
 2. **For maintainers:** ask maintainers what they miss most, then build that.
-3. **Comparing agents.** A second agent behind the `AgentAdapter` interface, the same task given to both, and the two changes side by side.
+3. **Comparing agents.** The same task given to two different AIs, and the two changes side by side. Both parts exist: the choice of AI, and two tries at one task.
 4. **Store builds.** Test builds first (TestFlight and Google Play testing), then the stores. Needs a [privacy page](PRIVACY.md) at a public address, a contact address, a demo account for reviewers, screenshots, and testing on a real Android phone.
 
 Idea without a date: check each requested change against Claude's new commits.
@@ -83,6 +84,6 @@ Tried on small test repositories in December 2026:
 ## Risks
 
 - **Hidden instructions** in comments or code. See [SECURITY.md](../SECURITY.md).
-- **Setup is long.** A fork needs five steps before Claude can run. Every step we remove helps.
+- **Setup is long.** A fork needs five steps before an AI can run. Every step we remove helps.
 - **Rate limits.** GitHub limits requests per user, so background checking must be sparing.
-- **Terms.** Anthropic's and GitHub's rules for tokens can change. Check them before building on them.
+- **Terms.** The rules of GitHub and the AI makers for tokens can change. Check them before building on them.

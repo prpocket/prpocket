@@ -14,7 +14,7 @@ PRPocket is run by volunteers. We will answer as soon as we can, but can't promi
 - The workflow file PRPocket adds to forks.
 - The backend the maintainers run. Please test only with your own account, and don't try to overload it.
 
-Problems in GitHub, Supabase, Expo or Claude itself belong with those companies. If PRPocket uses one of them unsafely, that is ours.
+Problems in GitHub, Supabase, Expo or an AI itself belong with those companies. If PRPocket uses one of them unsafely, that is ours.
 
 These values are public on purpose, so finding them is not a problem: the Supabase address and publishable key in `apps/mobile/src/config.ts`, and the GitHub App's client ID.
 
@@ -28,27 +28,27 @@ These values are public on purpose, so finding them is not a problem: the Supaba
 
 **Sign-in.** It uses PKCE and one-time codes, so another app that catches the redirect can't use it.
 
-**Text written by strangers.** Comments, issues, Jira tickets, titles, diffs and check output are treated as data. The app shows you the instruction before it is sent, and an issue's text is marked in it as other people's words. When you attach failing checks, the backend adds their error output, and the run page then shows the full text. Characters that show nothing or change the reading direction can disguise code. In diffs, file names and commit messages the app shows them by number, like `⟨U+202E⟩`, and it leaves them out of comments, issues and tickets, so Claude is not sent text you couldn't see.
+**Text written by strangers.** Comments, issues, Jira tickets, titles, diffs and check output are treated as data. The app shows you the instruction before it is sent, and an issue's text is marked in it as other people's words. When you attach failing checks, the backend adds their error output, and the run page then shows the full text. Characters that show nothing or change the reading direction can disguise code. In diffs, file names and commit messages the app shows them by number, like `⟨U+202E⟩`, and it leaves them out of comments, issues and tickets, so the AI is not sent text you couldn't see.
 
 **Reading Jira.** Links in pull requests are written by strangers, so the backend asks only addresses of the form `name.atlassian.net` or `name.jira.com`, and `issues.apache.org`. It builds each address from checked parts, follows no redirects, sends no credentials, and limits the time and size of an answer.
 
-**The workflow in your fork.** It runs only when started by hand or from the app, refuses the default branch, has a read-only workflow token, and allows Claude a short list of commands. Claude pushes with the access you gave the Claude GitHub App; the command list only lets it push the staging branch. The choice of model is one of three fixed words, which the file itself turns into an argument. The workflow doesn't save or restore dependency caches, because a run could leave something in one for a later run.
+**The workflow in your fork.** It runs only when started by hand or from the app, refuses the default branch, and works with a token that can only read. Claude gets a short list of commands. It pushes with the access you gave the Claude GitHub App; the command list only lets it push the staging branch. Codex and Gemini can't push at all: they edit files, and a second job without an AI, a key or any of the project's code puts the edits on the staging branch. Codex runs commands in a sandbox without a network. Gemini gets tools to read, search and edit files in the project, and one command, the project's check. The choices of AI and model are fixed words, which the file itself turns into an argument. The workflow doesn't save or restore dependency caches, because a run could leave something in one for a later run.
 
-**Reading a stranger's pull request.** Explaining someone else's pull request uses a separate job. Its GitHub token can only read. It installs and runs nothing from the project. Claude gets tools to read and search files, but no commands, no editing and no web. Links become plain text files, and files that could configure or instruct Claude are removed first, though changes to them stay visible in the diff.
+**Reading a stranger's pull request.** Explaining someone else's pull request uses a separate job. Its GitHub token can only read. It installs and runs nothing from the project. Claude and Gemini get tools to read and search files, but no commands, no editing and no web. Codex reads with commands, in a sandbox that can't write or reach the network. Links become plain text files, and files that could configure or instruct an AI are removed first, though changes to them stay visible in the diff.
 
 **Starting a stranger's checks.** GitHub holds back the workflows of new contributors, because starting them runs their code. Before PRPocket starts them, it shows the changes to workflows and build files, says what it could not show, and asks. It starts only the runs you saw, for the commit you read. Runs that can hold the project's secrets are left to GitHub's own page.
 
 ## What we can't rule out
 
-- **Hidden instructions.** Text you send to Claude, or files in the project, may try to mislead it. The command list and your review reduce the harm but don't remove the risk. Anyone can write an issue, so read it before you let Claude work on it. Read the change before you push it, above all files under `.github/workflows/`.
-- **A misleading explanation.** A pull request can be written to make Claude overlook something. Treat an explanation as a guide to reading the change, never as the review itself.
-- **Code that runs in your fork.** When Claude changes code, the workflow installs the project's dependencies and runs its tests, on a machine that also holds your Claude token. Only run it on branches you trust.
-- **Tools that change under us.** The workflow uses `actions/checkout` and `anthropics/claude-code-action` by version tag, not by exact commit.
+- **Hidden instructions.** Text you send to an AI, or files in the project, may try to mislead it. The command list and your review reduce the harm but don't remove the risk. Anyone can write an issue, so read it before you let one work on it. Read the change before you push it, above all files under `.github/workflows/`.
+- **A misleading explanation.** A pull request can be written to make an AI overlook something. Treat an explanation as a guide to reading the change, never as the review itself.
+- **Code that runs in your fork.** When an AI changes code, the workflow installs the project's dependencies and runs its tests, on a machine that also holds your key for that AI. Only run it on branches you trust.
+- **Tools that change under us.** The workflow uses GitHub's own actions, `anthropics/claude-code-action` and `openai/codex-action` by version tag, not by exact commit. The Gemini program is fixed to one version, but what it depends on is not.
 - **Harmful code in checks you start.** The list of build files is chosen by file name. Tests and other code run too, so read the whole change first.
-- **Public logs.** In a public fork, anyone can read the run's log, your instruction and Claude's closing message.
+- **Public logs.** In a public fork, anyone can read the run's log, your instruction and the AI's closing message.
 
 ## If you think your access was misused
 
 1. Revoke PRPocket under [Authorized GitHub Apps](https://github.com/settings/apps/authorizations) and uninstall it under [Installed GitHub Apps](https://github.com/settings/installations).
-2. Delete the Claude secret from your fork (**Settings → Secrets and variables → Actions**) and revoke that token with Anthropic.
+2. Delete your AI's key from your fork (**Settings → Secrets and variables → Actions**) and revoke it with its maker: Anthropic, OpenAI or Google.
 3. Tell us, as above.

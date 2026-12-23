@@ -1,4 +1,5 @@
 // The real data source, following docs/API.md sections 4 and 5.
+import type { AgentId } from "../agents.ts";
 import { editCalls } from "./edit.ts";
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
 import { ticketCalls } from "./ticketsHttp.ts";
@@ -21,6 +22,8 @@ export interface HttpOptions {
   region?: string;
   /** The current Supabase access token, or null when signed out. */
   getToken(): Promise<string | null>;
+  /** The AI the user chose, for what the server says about it. */
+  agent?(): AgentId;
   /** Told before and after every request that is not a read. */
   onWrite?(path: string): void;
   /** Told after one that worked. */
@@ -43,7 +46,7 @@ const READ_LIMIT_MS = 60_000;
 /** Longer than the server can work on anything, so by then the answer is lost, not late. */
 const WRITE_LIMIT_MS = 180_000;
 
-export function httpPrSource({ supabaseUrl, region, getToken, onWrite, onWritten, onAnswer, fetch: send = fetch }: HttpOptions): PrSource {
+export function httpPrSource({ supabaseUrl, region, agent, getToken, onWrite, onWritten, onAnswer, fetch: send = fetch }: HttpOptions): PrSource {
   async function call(path: string, method: "GET" | "POST" | "PUT" | "DELETE", payload?: unknown): Promise<unknown> {
     const token = await getToken();
     if (!token) throw new ApiError("unauthenticated", 401, "Please sign in again.");
@@ -90,6 +93,12 @@ export function httpPrSource({ supabaseUrl, region, getToken, onWrite, onWritten
     }
     return view;
   };
+  /** Claude goes without saying, which an older backend understands too. */
+  const other = (): { agent?: AgentId } => {
+    const id = agent?.();
+    return id && id !== "claude" ? { agent: id } : {};
+  };
+  const forAgent = (path: string): string => (other().agent ? `${path}?agent=${other().agent}` : path);
   const runPath = (id: string, action = "") => `/runs/${encodeURIComponent(id)}${action}`;
 
   const projectPath = ({ owner, repo }: ProjectRef, rest = "") => `/projects/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${rest}`;
@@ -132,7 +141,7 @@ export function httpPrSource({ supabaseUrl, region, getToken, onWrite, onWritten
       return opened;
     },
     async getIssue(id) {
-      const issue = (await call(`/issues/${encodeURIComponent(id)}`, "GET")) as IssueView | null;
+      const issue = (await call(forAgent(`/issues/${encodeURIComponent(id)}`), "GET")) as IssueView | null;
       if (!Array.isArray(issue?.comments) || typeof issue.setup?.ready !== "boolean") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return issue;
     },
@@ -192,7 +201,7 @@ export function httpPrSource({ supabaseUrl, region, getToken, onWrite, onWritten
       return answer;
     },
     startRun: (prId, instruction, requestKey, { onIssue, ...options } = {}) =>
-      run(`/${onIssue ? "issues" : "prs"}/${encodeURIComponent(prId)}/runs`, "POST", { instruction, requestKey, ...options }),
+      run(`/${onIssue ? "issues" : "prs"}/${encodeURIComponent(prId)}/runs`, "POST", { instruction, requestKey, ...options, ...other() }),
     async openSetup(prId, onIssue) {
       const setup = (await call(`/${onIssue ? "issues" : "prs"}/${encodeURIComponent(prId)}/setup`, "POST")) as { url: string; check: string | null } | null;
       if (typeof setup?.url !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
@@ -296,7 +305,7 @@ export function httpPrSource({ supabaseUrl, region, getToken, onWrite, onWritten
       return page;
     },
     async get(id) {
-      const pr = (await call(`/prs/${encodeURIComponent(id)}`, "GET")) as PrDetail | null;
+      const pr = (await call(forAgent(`/prs/${encodeURIComponent(id)}`), "GET")) as PrDetail | null;
       if (!Array.isArray(pr?.threads) || !Array.isArray(pr.checks)) {
         throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       }

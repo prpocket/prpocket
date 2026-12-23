@@ -191,7 +191,7 @@ export async function squash(
   if (!seen) throw new ApiError("invalid_request", "headSha is required");
   // Moving the branch would make the change Claude is preparing impossible to push.
   if ((await deps.store.activeFor(userId, [prId])).length > 0) {
-    throw new ApiError("run_active", "Claude has a run on this PR. Finish or discard it first.");
+    throw new ApiError("run_active", "There is an AI run on this PR. Finish or discard it first.");
   }
   const github = await deps.github();
   const pull = await github.getPull(row);

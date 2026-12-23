@@ -1,5 +1,6 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { AgentScope } from "../agent";
 import { go } from "../go";
 import { type Theme, useTheme } from "../theme";
 import { Icon, type IconName, text } from "../ui";
@@ -11,7 +12,7 @@ import type { RunLine, RunView } from "./types";
 const look = (run: RunLine, theme: Theme): [IconName, string] => {
   const { state, mode } = run;
   if (onlyAnswered(saidIn(run))) return ["comment-discussion", theme.success];
-  return state === "staged" ? ["check-circle-fill", theme.claude]
+  return state === "staged" ? ["check-circle-fill", theme.agent]
   : state === "failed" ? ["alert", theme.warning]
   : state === "discarded" ? ["trash", theme.muted]
   : state === "replaced" ? ["history", theme.muted]
@@ -20,8 +21,14 @@ const look = (run: RunLine, theme: Theme): [IconName, string] => {
   : ["check-circle-fill", theme.success];
 };
 
-/** One chat in the Claude tab: what was asked, and what came of it last. */
-export function ActivityRow({ chat, when }: { chat: Chat; when: string }) {
+/** One chat: what was asked, and what came of it last, in the colour of who did it. */
+export const ActivityRow = (props: { chat: Chat; when: string }) => (
+  <AgentScope agent={props.chat.last.agent}>
+    <Row {...props} />
+  </AgentScope>
+);
+
+function Row({ chat, when }: { chat: Chat; when: string }) {
   const theme = useTheme();
   const { first, messages } = chat;
   const run: RunLine & Pick<RunView, "stages"> = chat.last;
@@ -38,7 +45,7 @@ export function ActivityRow({ chat, when }: { chat: Chat; when: string }) {
       accessibilityRole="button"
       accessibilityLabel={[title, state, where, when, messages > 1 && `${messages} messages`, detail].filter(Boolean).join(", ")}
       onPress={() => go({ pathname: "/run/[id]", params: { id: run.id } })}
-      style={({ pressed }) => [styles.card, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: run.state === "staged" ? theme.claude : theme.border }]}
+      style={({ pressed }) => [styles.card, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: run.state === "staged" ? theme.agent : theme.border }]}
     >
       <View style={styles.row}>
         <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
@@ -55,8 +62,8 @@ export function ActivityRow({ chat, when }: { chat: Chat; when: string }) {
         </Text>
       )}
       <View style={styles.row}>
-        {working ? <ActivityIndicator size="small" color={theme.claude} /> : <Icon name={icon} size={14} color={color} />}
-        <Text style={[text.small, styles.grow, { color: working ? theme.claude : color, fontWeight: "600" }]}>{state}</Text>
+        {working ? <ActivityIndicator size="small" color={theme.agent} /> : <Icon name={icon} size={14} color={color} />}
+        <Text style={[text.small, styles.grow, { color: working ? theme.agent : color, fontWeight: "600" }]}>{state}</Text>
         {messages > 1 && (
           <>
             <Icon name="reply" size={14} color={theme.muted} />

@@ -2,6 +2,9 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, AppState, StyleSheet, Text, View } from "react-native";
 
+import { chooseAgent, useAgent } from "../../agent";
+import { type AgentId, AGENT_LIST, setupFor } from "../../agents";
+import { Segmented } from "../../Segmented";
 import { Button } from "../../Button";
 import { Dock } from "../../inbox/DockBar";
 import { prSource } from "../../inbox/source";
@@ -13,8 +16,21 @@ import { Card, Icon, openLink, text, TextButton } from "../../ui";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
-/** Walks through what a fork needs before Claude can run in it. Secrets are typed on GitHub, never here. */
+/** Where the key of an AI comes from, and what to know about it. Claude's is explained in its step. */
+const KEYS: Record<Exclude<AgentId, "claude">, { title: string; hint: string; label: string; url: string }> = {
+  codex: {
+    title: "Save your OpenAI key", label: "Create a key at OpenAI", url: "https://platform.openai.com/api-keys",
+    hint: "Codex uses a key from OpenAI's developer platform, which needs some credit. A ChatGPT plan doesn't count here.",
+  },
+  gemini: {
+    title: "Save your Gemini key", label: "Create a key in Google AI Studio", url: "https://aistudio.google.com/apikey",
+    hint: "The key is free, with a daily limit. Google's terms for unpaid use apply to it, so don't use it for private code.",
+  },
+};
+
+/** Walks through what a fork needs before the AI can run in it. Secrets are typed on GitHub, never here. */
 export default function SetupScreen() {
+  const agent = useAgent();
   const { id, issue } = useLocalSearchParams<{ id: string; issue?: string }>();
   const theme = useTheme();
   // The page this was opened from has mostly just read it. It is read again behind that.
@@ -40,7 +56,9 @@ export default function SetupScreen() {
         },
         (e) => setError(message(e)),
       ),
-    [id, issue],
+    // The server's answer can depend on the agent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [id, issue, agent.id],
   );
   useEffect(() => {
     void load().finally(() => setBusy((now) => (now === "check" ? null : now)));
@@ -78,11 +96,14 @@ export default function SetupScreen() {
   }
 
   const { home } = pr;
+  const setup = setupFor(pr.setup, agent.id);
+  const { name: ai } = agent;
+  const key = agent.id === "claude" ? null : KEYS[agent.id];
   const repo = `${home.owner}/${home.repo}`;
   const github = `https://github.com/${repo}`;
-  const status = (name: string) => pr.setup.checks.find((c) => c.id === name)?.status;
+  const status = (name: string) => setup.checks.find((c) => c.id === name)?.status;
   const access = status("app-access") !== "missing";
-  const outdated = pr.setup.outdated === true && status("workflow-file") === "ok";
+  const outdated = setup.outdated === true && status("workflow-file") === "ok";
   const workflow = status("workflow-file") === "ok" && status("workflow-version") === "ok" && !outdated;
 
   const add = () =>
@@ -109,12 +130,13 @@ export default function SetupScreen() {
 
   return (
     <Screen>
-      <Stack.Screen options={{ title: "Set up Claude" }} />
+      <Stack.Screen options={{ title: `Set up ${ai}` }} />
       <PageScroll contentContainerStyle={styles.content}>
-        <Text style={[text.title, { color: theme.text }]}>{pr.setup.ready ? "Ready to go" : "One-time setup"}</Text>
+        <Text style={[text.title, { color: theme.text }]}>{setup.ready ? "Ready to go" : "One-time setup"}</Text>
         <Text style={[text.body, { color: theme.muted }]}>
-          Claude runs in <Text style={{ color: theme.text, fontWeight: "600" }}>{repo}</Text>, on your account. The original project needs nothing.
+          {ai} runs in <Text style={{ color: theme.text, fontWeight: "600" }}>{repo}</Text>, on your account. The original project needs nothing.
         </Text>
+        <Segmented role="radio" label="Which AI runs here" options={AGENT_LIST.map((a) => ({ key: a.id, label: a.name, hint: a.needs }))} value={agent.id} onChange={chooseAgent} />
         {error && (
           <Text accessibilityRole="alert" selectable style={[text.body, { color: theme.danger }]}>
             {error}
@@ -131,10 +153,10 @@ export default function SetupScreen() {
           hint={
             added
               ? added.check
-                ? `Claude will run "${added.check}" before each commit. Review and merge the pull request.`
-                : "No test command was found, so Claude commits without one. Review and merge the pull request."
+                ? `It runs "${added.check}" to check each change. Review and merge the pull request.`
+                : "No test command was found, so changes are made without a test. Review and merge the pull request."
               : outdated
-                ? "The new version tries again when GitHub has a brief problem. If you edited the file, check your changes in the pull request."
+                ? "The new version can run Claude, Codex and Gemini. If you edited the file, check your changes in the pull request."
                 : "PRPocket opens a pull request in your fork, fitted to this project."
           }
         >
@@ -147,6 +169,17 @@ export default function SetupScreen() {
         <Step number={3} title="Turn on Actions" done={status("actions") === "ok"} hint="Forks have GitHub Actions off until you enable them.">
           <TextButton link icon="link-external" label="Open the Actions tab" onPress={() => openLink(`${github}/actions`)} />
         </Step>
+        {key && (
+          <Step number={4} title={key.title} done={status("secret") === "ok"} hint={key.hint}>
+            <TextButton link icon="key" label={key.label} onPress={() => openLink(key.url)} />
+            <Text style={[text.small, { color: theme.muted }]}>Save it on GitHub as a secret with this name. PRPocket never sees it.</Text>
+            <Text selectable style={[styles.code, { color: theme.text, backgroundColor: theme.raised }]}>
+              {agent.secret}
+            </Text>
+            <TextButton link icon="link-external" label="Add the secret" onPress={() => openLink(`${github}/settings/secrets/actions/new`)} />
+          </Step>
+        )}
+        {!key && (
         <Step number={4} title="Save your Claude token" done={status("secret") === "ok"} hint="On your computer, run this and copy the token it prints:">
           <Text selectable style={[styles.code, { color: theme.text, backgroundColor: theme.raised }]}>
             claude setup-token
@@ -160,9 +193,12 @@ export default function SetupScreen() {
           </Text>
           <TextButton link icon="link-external" label="Add the secret" onPress={() => openLink(`${github}/settings/secrets/actions/new`)} />
         </Step>
+        )}
+        {!key && (
         <Step number={5} title="Install the Claude app" done={null} hint="It lets Claude push its work. PRPocket can't check this one.">
           <TextButton link icon="link-external" label="Open the Claude app" onPress={() => openLink("https://github.com/apps/claude")} />
         </Step>
+        )}
 
         <TextButton link icon="link-external" label="Runs won't start? Check the Actions tab" onPress={() => openLink(`${github}/actions`)} />
 

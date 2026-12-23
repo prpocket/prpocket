@@ -2,6 +2,8 @@ import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router
 import { useCallback, useRef, useState } from "react";
 import { Alert, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
+import { agentOf } from "../../agents";
+import { useAgent, useSetup } from "../../agent";
 import { go } from "../../go";
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
@@ -25,13 +27,16 @@ import { knownNow } from "../../inbox/remember";
 import { prSource } from "../../inbox/source";
 import { TicketStatus } from "../../inbox/TicketsCard";
 import { workName } from "../../inbox/tickets";
-import type { IssueView, RunView } from "../../inbox/types";
+import type { IssueView, RunView, SetupReport } from "../../inbox/types";
 import { useLogin } from "../../inbox/useLogin";
 import { useManageAhead } from "../../inbox/useManageAhead";
 import { useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
 import { useTheme } from "../../theme";
 import { Avatar, Card, Icon, openLink, SectionTitle, text, TextButton } from "../../ui";
+
+/** Until it is read. */
+const NOT_READY: SetupReport = { ready: false, checks: [] };
 
 /** One issue: read it, let Claude solve it in the user's fork, then open the pull request. */
 export default function IssueScreen() {
@@ -41,6 +46,7 @@ export default function IssueScreen() {
 }
 
 function Issue({ opened }: { opened: string }) {
+  const { name: ai } = useAgent();
   const [known] = useState(knownNow);
   // Opened from a project it has a stand-in, until the server answers with the real one.
   const [id, setId] = useState(() => known.ids.get(opened) ?? opened);
@@ -151,6 +157,7 @@ function Issue({ opened }: { opened: string }) {
       { text: "Stop", style: "destructive", onPress: () => void forget() },
     ]);
 
+  const setup = useSetup(issue?.setup) ?? NOT_READY;
   if (!issue) {
     const retry = () => {
       setError(null);
@@ -159,7 +166,7 @@ function Issue({ opened }: { opened: string }) {
     return <PagePreview kind="issue" glimpse={known.glimpses.get(id)?.value} problem={error} onRetry={retry} />;
   }
 
-  const { home, setup, ticket } = issue;
+  const { home, ticket } = issue;
   const latestRun = issue.latestRun && !gone.has(issue.latestRun.id) ? issue.latestRun : undefined;
   const latestQuestion = issue.latestQuestion && !gone.has(issue.latestQuestion.id) ? issue.latestQuestion : undefined;
   const active = latestRun && isActive(latestRun.state) ? latestRun : null;
@@ -168,8 +175,9 @@ function Issue({ opened }: { opened: string }) {
   const ready = home !== undefined && setup.ready && !setup.outdated;
   const older = issue.totalComments - issue.comments.length;
 
+  const atWork = [latestRun, latestQuestion].find((run) => run && isWorking(run.state));
   return (
-    <Screen working={[latestRun, latestQuestion].some((run) => run && isWorking(run.state))}>
+    <Screen working={atWork !== undefined} agent={agentOf(atWork ?? latestRun ?? latestQuestion).id}>
       <Stack.Screen
         options={{
           title: workName(issue),
@@ -242,7 +250,7 @@ function Issue({ opened }: { opened: string }) {
             run &&
             run !== active && (
               <Pressable key={run.id} accessibilityRole="button" onPress={() => openRun(run)} style={[styles.run, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                <Icon name="sparkle-fill" size={18} color={theme.claudeMark} />
+                <Icon name="sparkle-fill" size={18} color={theme.agentMark} />
                 <View style={styles.grow}>
                   <Text style={[text.strong, { color: theme.text }]}>{run.state === "confirmed" ? "Pushed to your branch" : runLabel(run)}</Text>
                   <Text numberOfLines={2} style={[text.small, { color: theme.muted }]}>
@@ -290,7 +298,7 @@ function Issue({ opened }: { opened: string }) {
       </PageScroll>
       {active ? (
         <DockBar
-          claude
+          agent
           icon="check-circle-fill"
           solid={active.state === "staged"}
           working={active.state !== "staged"}
@@ -299,12 +307,12 @@ function Issue({ opened }: { opened: string }) {
           onPress={() => openRun(active)}
         />
       ) : ticket?.problem ? null : ready ? (
-        <DockBar icon="sparkle-fill" label={issue.openUrl ? "Ask Claude for more" : "Solve with Claude"} hint="Or just ask about it" onPress={() => setSheet("claude")} />
+        <DockBar icon="sparkle-fill" label={issue.openUrl ? `Ask ${ai} for more` : `Solve with ${ai}`} hint="Or just ask about it" onPress={() => setSheet("claude")} />
       ) : home ? (
         <DockBar
-          claude
+          agent
           icon="tools"
-          label={setup.ready ? "Update the Claude workflow" : "Set up Claude"}
+          label={setup.ready ? "Update the workflow" : `Set up ${ai}`}
           hint={`Once, in ${home.owner}/${home.repo}`}
           onPress={() => go({ pathname: "/setup/[id]", params: { id, issue: "1" } })}
         />

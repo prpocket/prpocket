@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { AgentScope } from "../agent";
 import { go } from "../go";
 import { useTheme } from "../theme";
 import { Icon, text } from "../ui";
@@ -14,13 +15,15 @@ export function Bubble({ value }: { value: string }) {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`You asked: ${value}`} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={[styles.bubble, { backgroundColor: theme.claudeSoft }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`You asked: ${value}`} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={[styles.bubble, { backgroundColor: theme.agentSoft }]}>
       <Text numberOfLines={open ? undefined : 4} style={[text.body, { color: theme.text }]}>
         {value}
       </Text>
     </Pressable>
   );
 }
+
+const Mark = () => <Icon name="sparkle-fill" size={14} color={useTheme().agentMark} />;
 
 /** What was said before in this chat, oldest first. */
 export function EarlierTurns({ run, branch }: { run: RunView; branch?: string }) {
@@ -47,7 +50,9 @@ export function EarlierTurns({ run, branch }: { run: RunView; branch?: string })
           </Text>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={`${runLabel(one)}. ${said}. Open`} onPress={() => go({ pathname: "/run/[id]", params: { id: one.id, ...(branch ? { branch } : {}) } })} style={styles.reply}>
-          <Icon name="sparkle-fill" size={14} color={theme.claudeMark} />
+          <AgentScope agent={one.agent}>
+            <Mark />
+          </AgentScope>
           <Text numberOfLines={3} style={[text.small, styles.grow, { color: theme.muted }]}>
             {said || runLabel(one)}
           </Text>

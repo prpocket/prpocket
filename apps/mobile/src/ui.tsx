@@ -12,10 +12,10 @@ export const Icon = ({ name, size = 16, color }: { name: IconName; size?: number
 );
 
 /** The sparkle stands for Claude, so what carries it has Claude's colour. */
-export const isClaudes = (icon?: IconName) => icon === "sparkle-fill";
+export const isAgents = (icon?: IconName) => icon === "sparkle-fill";
 
 /** An icon in front of a line of text, on the pages that explain the app. */
-export const markColor = (icon: IconName, theme: Theme) => (isClaudes(icon) ? theme.claudeMark : theme.accent);
+export const markColor = (icon: IconName, theme: Theme) => (isAgents(icon) ? theme.agentMark : theme.accent);
 
 /** Links can come from other people, so only web addresses open. */
 export const openLink = (url: string) => {
@@ -57,7 +57,7 @@ export function SectionTitle({ children, count }: { children: string; count?: nu
 
 export function TextButton(props: { label: string; icon?: IconName; onPress: () => void; color?: string; link?: boolean; disabled?: boolean }) {
   const theme = useTheme();
-  const color = props.color ?? (isClaudes(props.icon) ? theme.claude : theme.accent);
+  const color = props.color ?? (isAgents(props.icon) ? theme.agent : theme.accent);
   return (
     <Pressable
       accessibilityRole={props.link ? "link" : "button"}

@@ -45,8 +45,8 @@ export function pickModel(words: string, mode: RunMode, attached: readonly Attac
 }
 
 /** What was picked for the user, in one line. */
-export function saidPicks(mode: RunMode, model: RunModel | undefined): string {
-  const does = mode === "ask" ? "Claude only reads and answers" : "Claude changes the code, and you read it before anything is pushed";
+export function saidPicks(mode: RunMode, model: RunModel | undefined, ai = "Claude"): string {
+  const does = mode === "ask" ? `${ai} only reads and answers` : `${ai} changes the code, and you read it before anything is pushed`;
   return `${does}${model === "faster" ? ", with a lighter model because this is a quick question" : model === "stronger" ? ", with a stronger model because this is a hard one" : ""}.`;
 }
 

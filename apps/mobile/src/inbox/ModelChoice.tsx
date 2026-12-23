@@ -2,11 +2,12 @@ import * as SecureStore from "expo-secure-store";
 import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
+import { useAgent } from "../agent";
 import { useAuth } from "../auth/AuthProvider";
 import { Segmented } from "../Segmented";
 import { useTheme } from "../theme";
 import { text } from "../ui";
-import { type ModelPick, MODELS, readModel } from "./models";
+import { modelHint, type ModelPick, MODELS, readModel } from "./models";
 
 // Someone else signing in on this phone gets their own.
 const keyOf = (userId: string) => `prpocket-model-${userId}`;
@@ -40,13 +41,14 @@ export function useModel(preset?: ModelPick): [ModelPick, (model: ModelPick) => 
   return [picked ?? stored, pick];
 }
 
-/** How strong a model Claude uses, and what that means for the user's limits. */
+/** How strong a model the AI uses, and what that means for the user's limits. */
 export function ModelChoice({ model, onModel, disabled = false, automatic }: { model: ModelPick; onModel: (model: ModelPick) => void; disabled?: boolean; /** What "Automatic" means here, when the app picks. */ automatic?: string }) {
+  const agent = useAgent();
   const theme = useTheme();
   return (
     <View style={styles.all}>
-      <Segmented role="radio" label="Claude's model" options={MODELS.map(({ model: key, label, hint }) => ({ key, label, hint }))} value={model} onChange={onModel} disabled={disabled} />
-      <Text style={[text.small, styles.hint, { color: theme.muted }]}>Model: {(model === "automatic" && automatic) || MODELS.find((m) => m.model === model)?.hint}</Text>
+      <Segmented role="radio" label={`${agent.name}'s model`} options={MODELS.map(({ model: key, label }) => ({ key, label, hint: modelHint(key, agent) }))} value={model} onChange={onModel} disabled={disabled} />
+      <Text style={[text.small, styles.hint, { color: theme.muted }]}>Model: {(model === "automatic" && automatic) || modelHint(model, agent)}</Text>
     </View>
   );
 }

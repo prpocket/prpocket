@@ -24,7 +24,7 @@ type Row = [name: string, pr: PrDetail, run: RunView | null, title: string, acti
 const rows: Row[] = [
   ["working", pr({ badges: ["conflict"] }), run("running"), "Wait for Claude", "run"],
   ["staged beats all", pr({ badges: ["conflict", "needs_reply"] }), run("staged"), "Read Claude's change", "run"],
-  ["bad token", pr(), run("failed", "save it again as CLAUDE_CODE_OAUTH_TOKEN."), "Replace the Claude token", "run"],
+  ["bad token", pr(), run("failed", "save it again as CLAUDE_CODE_OAUTH_TOKEN."), "Check the Claude key", "run"],
   ["hiccup", pr(), run("failed", "GitHub never started the run."), "Try Claude again", "ask"],
   ["stopped", pr(), run("failed", failureReason("timed_out", [])), "Try Claude again", "ask"],
   ["GitHub's problem", pr(), run("failed", failureReason("failure", [failedAt("Set up job")])), "Try Claude again", "ask"],

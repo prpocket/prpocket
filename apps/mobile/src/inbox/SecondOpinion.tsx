@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
+import { useAgent } from "../agent";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { Card, Icon, text, TextButton } from "../ui";
@@ -21,6 +22,7 @@ interface Props {
 
 /** Under a change: the last question about it, and asking Claude to look at its own work critically. */
 export function SecondOpinion({ run, prId, onOpen, onFix }: Props) {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const [latest, setLatest] = useState<RunView | null>(null);
   const [asking, setAsking] = useState(false);
@@ -33,7 +35,7 @@ export function SecondOpinion({ run, prId, onOpen, onFix }: Props) {
   return (
     <Card>
       <View style={styles.row}>
-        {working ? <ActivityIndicator color={theme.claudeMark} /> : <Icon name="sparkle-fill" size={18} color={theme.claudeMark} />}
+        {working ? <ActivityIndicator color={theme.agentMark} /> : <Icon name="sparkle-fill" size={18} color={theme.agentMark} />}
         <Text accessibilityRole="header" style={[text.strong, styles.grow, { color: theme.text }]}>
           {question && !opinion ? "Your last question" : "Second opinion"}
         </Text>
@@ -52,7 +54,7 @@ export function SecondOpinion({ run, prId, onOpen, onFix }: Props) {
           <TextButton label="Open this answer" icon="chevron-right" onPress={() => onOpen(question)} />
         </>
       ) : (
-        <Text style={[text.small, { color: theme.muted }]}>Claude reads its change again as a strict reviewer, before you push it. It changes nothing.</Text>
+        <Text style={[text.small, { color: theme.muted }]}>{ai} reads the change again as a strict reviewer, before you push it. It changes nothing.</Text>
       )}
       {opinion && question.state === "answered" && <Button kind="quiet" icon="pencil" label="Fix what it found" onPress={() => onFix(question)} />}
       {!working && !(opinion && question.state === "answered") && (
@@ -61,7 +63,7 @@ export function SecondOpinion({ run, prId, onOpen, onFix }: Props) {
       {asking && (
         <StartSheet
           title="Second opinion"
-          about="Claude checks its own change for mistakes, missed cases and files that don't belong. It only reads. Anyone who can see your fork can read the answer in the run's log."
+          about={`${ai} checks the change for mistakes, missed cases and files that don't belong. It only reads. Anyone who can see your fork can read the answer in the run's log.`}
           action="Get a second opinion"
           prId={prId}
           instruction={SECOND_OPINION}

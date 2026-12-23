@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { useAgent } from "../agent";
 import { feelChoice } from "../haptics";
 import { useTheme } from "../theme";
 import { Icon, type IconName, text } from "../ui";
@@ -33,10 +34,11 @@ interface Props {
   tall?: boolean;
 }
 
-const AUTOMATIC = "picked for you: a lighter one for a quick question, a stronger one for a hard task, and Claude's usual one for everything else.";
+const automatic = (ai: string): string => `picked for you: a lighter one for a quick question, a stronger one for a hard task, and ${ai}'s usual one for everything else.`;
 
 /** The one box to write to Claude in. What was worked out from the words shows at the bottom, one tap away from being changed. */
 export function Composer(props: Props) {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const { mode, onMode, pick, auto, attached = [], send, busy } = props;
   const [open, setOpen] = useState<"mode" | "model" | null>(null);
@@ -49,7 +51,7 @@ export function Composer(props: Props) {
   const ready = send?.ready === true && !busy;
   return (
     <View style={styles.all}>
-      <View style={[styles.box, { backgroundColor: theme.card, borderColor: theme.claudeMark }]}>
+      <View style={[styles.box, { backgroundColor: theme.card, borderColor: theme.agentMark }]}>
         {props.top}
         <TextInput
           accessibilityLabel={props.placeholder}
@@ -69,37 +71,37 @@ export function Composer(props: Props) {
               <Pressable
                 key={a.id}
                 accessibilityRole="button"
-                accessibilityLabel={`Claude sees: ${a.title}. Remove`}
+                accessibilityLabel={`${ai} sees: ${a.title}. Remove`}
                 disabled={busy}
                 hitSlop={4}
                 onPress={() => props.onRemove?.(a)}
-                style={[styles.chip, { backgroundColor: theme.claudeSoft }]}
+                style={[styles.chip, { backgroundColor: theme.agentSoft }]}
               >
-                <Text numberOfLines={1} style={[text.small, styles.shrink, { color: theme.claude, fontWeight: "600" }]}>
+                <Text numberOfLines={1} style={[text.small, styles.shrink, { color: theme.agent, fontWeight: "600" }]}>
                   {a.title}
                 </Text>
-                <Icon name="x" size={14} color={theme.claude} />
+                <Icon name="x" size={14} color={theme.agent} />
               </Pressable>
             ))}
           </View>
         )}
         <View style={styles.bar}>
           {onMode ? (
-            <Pill icon={mode === "ask" ? "comment-discussion" : "pencil"} label={mode === "ask" ? "Just ask" : "Change code"} about="What Claude may do" open={open === "mode"} disabled={busy} onPress={() => flip("mode")} />
+            <Pill icon={mode === "ask" ? "comment-discussion" : "pencil"} label={mode === "ask" ? "Just ask" : "Change code"} about={`What ${ai} may do`} open={open === "mode"} disabled={busy} onPress={() => flip("mode")} />
           ) : (
             mode === "ask" && <Pill icon="comment-discussion" label="Just ask" />
           )}
-          <Pill icon="zap" label={model} about="Claude's model" open={open === "model"} disabled={busy} onPress={() => flip("model")} />
+          <Pill icon="zap" label={model} about={`${ai}'s model`} open={open === "model"} disabled={busy} onPress={() => flip("model")} />
           <View style={styles.grow} />
           {send && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Send to Claude"
+              accessibilityLabel={`Send to ${ai}`}
               accessibilityState={{ disabled: !ready, busy }}
               disabled={!ready}
               hitSlop={6}
               onPress={send.onSend}
-              style={({ pressed }) => [styles.send, { backgroundColor: ready || busy ? theme.claudeStrong : theme.raised }, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.send, { backgroundColor: ready || busy ? theme.agentStrong : theme.raised }, pressed && styles.pressed]}
             >
               {busy ? <ActivityIndicator color="#ffffff" /> : <Icon name="arrow-up" size={20} color={ready ? "#ffffff" : theme.muted} />}
             </Pressable>
@@ -115,10 +117,10 @@ export function Composer(props: Props) {
           }}
         />
       )}
-      {open === "model" && <ModelChoice model={pick} onModel={props.onPick} disabled={busy} automatic={AUTOMATIC} />}
+      {open === "model" && <ModelChoice model={pick} onModel={props.onPick} disabled={busy} automatic={automatic(ai)} />}
       {props.words.trim() !== "" && (
         <Text accessibilityLiveRegion="polite" style={[text.small, styles.said, { color: theme.muted }]}>
-          {saidPicks(mode, auto)}
+          {saidPicks(mode, auto, ai)}
         </Text>
       )}
     </View>
@@ -136,13 +138,13 @@ function Pill({ icon, label, about, open, disabled, onPress }: { icon: IconName;
       disabled={!onPress || disabled}
       hitSlop={6}
       onPress={onPress}
-      style={[styles.pill, { backgroundColor: open ? theme.claudeSoft : theme.raised }]}
+      style={[styles.pill, { backgroundColor: open ? theme.agentSoft : theme.raised }]}
     >
-      <Icon name={icon} size={14} color={open ? theme.claude : theme.muted} />
-      <Text numberOfLines={1} style={[text.small, styles.shrink, { color: open ? theme.claude : theme.text, fontWeight: "600" }]}>
+      <Icon name={icon} size={14} color={open ? theme.agent : theme.muted} />
+      <Text numberOfLines={1} style={[text.small, styles.shrink, { color: open ? theme.agent : theme.text, fontWeight: "600" }]}>
         {label}
       </Text>
-      {onPress && <Icon name="chevron-down" size={12} color={open ? theme.claude : theme.muted} />}
+      {onPress && <Icon name="chevron-down" size={12} color={open ? theme.agent : theme.muted} />}
     </Pressable>
   );
 }

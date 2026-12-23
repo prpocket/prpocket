@@ -2,6 +2,7 @@
 // everything works as it does for a pull request: Claude's change is staged, read and
 // confirmed. The user opens the pull request on GitHub.
 import type { HeadRef } from "../../../packages/agents/src/index.ts";
+import type { AgentId } from "../../../packages/agents/src/agents.ts";
 import type { ForkInspector, SetupReport } from "../../../packages/agents/src/setup.ts";
 import { GitHubError, type GitHubRest } from "../../../packages/github/src/index.ts";
 import type { IssueDetail } from "../../../packages/github/src/issues.ts";
@@ -53,6 +54,8 @@ export interface IssueDeps {
   github: () => Promise<IssueGitHub>;
   jira: Jira;
   setups?: SetupStore;
+  /** The AI the user chose. */
+  agent?: AgentId;
 }
 
 export interface IssueView extends Omit<IssueDetail, "isPrivate" | "defaultBranch"> {
@@ -109,7 +112,7 @@ export async function getIssue(deps: IssueDeps, user: User, id: string): Promise
   const github = await deps.github();
   const [issue, { home, setup }, run, question, tip] = await Promise.all([
     ticket ? readTicket(deps.jira, github, { ...row, ticket }, user.login) : github.getIssue(row.owner, row.repo, row.number!),
-    readingSetup(github, row, user, deps.setups, Date.now()),
+    readingSetup(github, row, user, deps.setups, Date.now(), deps.agent),
     deps.runs.latestFor(user.id, id, "change"),
     deps.runs.latestFor(user.id, id, "ask"),
     row.branch && github.getBranchSha(row.branch),
@@ -146,7 +149,7 @@ export async function forgetIssue(deps: IssueDeps, user: User, id: string): Prom
   const row = await storedWork(deps.store, user.id, id);
   // A question reads the branch too, so it can't go before the answer is there.
   const runs = await Promise.all([deps.runs.latestFor(user.id, id, "change"), deps.runs.latestFor(user.id, id, "ask")]);
-  if (runs.some((run) => run && ["queued", "running", "unknown", "staged"].includes(run.state))) throw new ApiError("run_active", `Claude has an open run on this ${row.ticket ? "ticket" : "issue"}. Discard it first.`);
+  if (runs.some((run) => run && ["queued", "running", "unknown", "staged"].includes(run.state))) throw new ApiError("run_active", `There is an open run on this ${row.ticket ? "ticket" : "issue"}. Discard it first.`);
   if (row.branch) {
     try {
       await (await deps.github()).deleteBranch(row.branch, row.branch.baseSha);

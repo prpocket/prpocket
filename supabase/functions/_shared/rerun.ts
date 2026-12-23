@@ -27,7 +27,7 @@ export async function rerunChecks(
 
   // Moving the branch would make the change Claude is preparing impossible to push.
   if ((await deps.store.activeFor(userId, [prId])).length > 0) {
-    throw new ApiError("run_active", "Claude has a run on this PR. Finish or discard it first.");
+    throw new ApiError("run_active", "There is an AI run on this PR. Finish or discard it first.");
   }
   if (!pull.head || !pull.baseBranch) throw new ApiError("invalid_request", "The repository this PR came from no longer exists.");
   const [tip, login, found] = await Promise.all([github.getBranchSha(pull.head), github.getLogin(), github.branchCommits(row, pull.baseBranch, seen)]);

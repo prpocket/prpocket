@@ -10,7 +10,7 @@ A tour for someone about to change the code. The exact requests and answers are 
 | Backend, `supabase/functions` | Signs users in, reads GitHub, starts and follows runs, pushes on confirm | `prs/index.ts`, `runs/index.ts`, then `_shared/` |
 | Database, `supabase/migrations` | Accounts, encrypted tokens, the inbox, runs | The `.sql` files, oldest first |
 | GitHub client, `packages/github` | One class, `GitHubRest`, over GitHub's REST API | `src/index.ts` |
-| Agents, `packages/agents` | Starts Claude, reads a run's state, checks a fork's setup, writes the workflow | `src/index.ts`, `src/workflow.ts`, `src/setup.ts` |
+| Agents, `packages/agents` | Starts the chosen AI, reads a run's state, checks a fork's setup, writes the workflow | `src/index.ts`, `src/agents.ts`, `src/workflow.ts`, `src/setup.ts` |
 
 The backend imports the two packages by file path. The app shares no code with them; `apps/mobile/src/inbox/types.ts` repeats the shapes from API.md.
 
@@ -60,20 +60,20 @@ While nothing was pushed to the branch, the next change starts from the project'
 
 For projects that use a public Jira, a ticket takes the place of an issue. `_shared/jira.ts` is the only file that talks to Jira: it reads without signing in, builds every address itself, and turns Jira's markup into Markdown. `_shared/tickets.ts` finds a project's Jira and gives a ticket the shape of an issue, so runs, setup and the issue page work for both. A ticket is a row of `issues` with `ticket` instead of `number`. `storedIssue` refuses those, so nothing meant for GitHub's issues ever runs on a ticket; use `storedWork` where either will do.
 
-## A Claude run
+## A run
 
 ```mermaid
 sequenceDiagram
   participant You as You, in the app
   participant API as Backend
   participant Fork as Your fork
-  participant Claude as Claude in Actions
+  participant AI as Your AI in Actions
 
   You->>API: Instruction
   API->>API: Check the fork's setup, store the run
   API->>Fork: Start prpocket-fix.yml
-  Fork->>Claude: Run on a new branch prpocket/fix-ID
-  Claude->>Fork: Push to that branch only
+  Fork->>AI: Work on the change
+  AI->>Fork: The change, on a new branch prpocket/fix-ID
   You->>API: How is it going? (every few seconds)
   API->>Fork: Read the run and the branch
   API-->>You: The change to read
@@ -84,7 +84,7 @@ sequenceDiagram
 Details that matter:
 
 - **A run counts as ready only when a new commit exists on the staging branch.** A workflow can succeed without pushing anything.
-- **The commit is made by the user, not by Claude.** The user reviewed it. It also means the original project's checks run as they do for any push by the user; pushes by a bot wait for approval.
+- **The commit is made by the user, not by the AI.** The user reviewed it. It also means the original project's checks run as they do for any push by the user; pushes by a bot wait for approval.
 - **A confirm names the commit that was read.** If the staging branch or the pull request moved, it is refused.
 - **After a merge, only the files that needed a decision are shown** (`packages/github/src/staged.ts`). If that can't be told for certain, every file is.
 - **History is replaced only when the user chooses it:** to combine commits (`_shared/one-commit.ts`), or to run checks again where GitHub doesn't let the user restart them (`_shared/rerun.ts`). Both name the commit they expect to replace.
@@ -92,13 +92,26 @@ Details that matter:
 - **A run remembers what it was about.** The stored pull request is deleted when it closes, but its runs stay in the user's history (`_shared/history.ts`) until the user deletes them.
 - **The user's choice of model is a fixed word, not a model name.** The workflow turns it into one, and the backend only sends it to a copy that knows it (`version` in `setup.ts`).
 - **A second opinion is a question about the staged change.** It starts from the staging branch and can't edit. The run page shows it under the change.
-- **Dependencies are not cached.** They install while Claude reads, so nobody waits for them, but restoring a cache would delay Claude's start.
+- **Dependencies are not cached.** For Claude they install while it reads, so nobody waits for them, but restoring a cache would delay its start. For Codex and Gemini they install first.
 - **A staging branch is deleted once its change is pushed or discarded.** Those of failed or abandoned runs stay.
 - **Notifications come from looking, not from webhooks.** A timer in the database calls `watch`, which compares each pull request with what was stored (`_shared/watch.ts`, `_shared/push.ts`). What the user turned off or muted (`_shared/notify.ts`) is still read and stored, only not told, so turning it on again brings no flood.
 
+### Three agents, one workflow file
+
+The file has a job for each way of working:
+
+| Job | For | What it may do |
+|---|---|---|
+| `fix` | Claude | Commits and pushes the staging branch itself, through the Claude GitHub App. Can merge, so it can resolve conflicts |
+| `work` | Codex, Gemini | Edits files with a token that can only read. The edits leave as a patch |
+| `save` | After `work` | Applies the patch to a clean copy and pushes the staging branch. No AI, no key and none of the project's code |
+| `read` | All three | Reads someone else's pull request. Can write nowhere |
+
+Everything after that is the same for all: the backend looks for a new commit on the staging branch, whoever made it. To add an agent, see [packages/agents/README.md](../packages/agents/README.md).
+
 ### Reading someone else's pull request
 
-A maintainer or reviewer can ask Claude to explain a pull request. That is a separate job, `read`, in the same workflow, because its code and text come from a stranger. It runs in the user's own repository or fork (`_shared/home.ts`), fetches the pull request as plain files, and lets Claude only read and search those. It has no staging branch and nothing to confirm. [SECURITY.md](../SECURITY.md) lists the safeguards.
+A maintainer or reviewer can ask the AI to explain a pull request. That is a separate job, `read`, in the same workflow, because its code and text come from a stranger. It runs in the user's own repository or fork (`_shared/home.ts`), fetches the pull request as plain files, and lets the AI only read those. It has no staging branch and nothing to confirm. [SECURITY.md](../SECURITY.md) lists the safeguards.
 
 `packages/agents` also has a second way to start Claude, by posting an `@claude` comment. The backend doesn't use it.
 

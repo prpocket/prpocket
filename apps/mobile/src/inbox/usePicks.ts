@@ -8,11 +8,12 @@ import { attachConversation, type Conversation } from "./review";
 import type { PrDetail, RunMode, RunModel, SetupReport } from "./types";
 
 /** What Claude could be shown about a pull request. On someone else's, only what people said. */
-export function offerOf(pr: PrDetail, open: readonly Conversation[]): Offer {
+/** `merges`: whether the agent can resolve a conflict. */
+export function offerOf(pr: PrDetail, open: readonly Conversation[], merges: boolean): Offer {
   const mine = pr.role !== "reviewer";
   return {
     checks: mine ? attachChecks(pr.checks) : null,
-    conflict: mine && pr.badges.includes("conflict") ? CONFLICT : null,
+    conflict: mine && merges && pr.badges.includes("conflict") ? CONFLICT : null,
     talks: open.flatMap((c) => {
       const attachment = attachConversation(c);
       // The user's own name in their words is not about their own comments.

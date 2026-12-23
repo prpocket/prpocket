@@ -1,5 +1,6 @@
 // What deserves a notification, and sending it through Expo. No Deno and no
 // Supabase here, so it is testable offline.
+import { AGENTS } from "../../../packages/agents/src/agents.ts";
 import { type Badge, badgesFor } from "./badges.ts";
 import type { PrRow } from "./inbox.ts";
 import type { Choices, Kind } from "./notify.ts";
@@ -7,7 +8,7 @@ import type { RunView } from "./runs.ts";
 
 export type NoticeKind = Badge | "run" | "several" | "signed_out" | "welcome";
 
-/** Shown on a lock screen, so it never quotes a comment or what Claude said. */
+/** Shown on a lock screen, so it never quotes a comment or what the AI said. */
 export interface Notice {
   title: string;
   body: string;
@@ -78,18 +79,20 @@ export function prNotices(before: PrRow[], after: PrRow[], reviewsAt: string | n
   return [{ title: `${notices.length} pull requests have news`, body: "Open PRPocket to see what each one needs.", data: { kind: "several" } }];
 }
 
-/** A run that just ended, or null while Claude is still working. */
+/** A run that just ended, or null while it still goes on. */
 export function runNotice(run: RunView, pr: PrRow | null): Notice | null {
+  const { name } = AGENTS[run.agent ?? "claude"];
   const title =
-    run.state === "staged" ? "Claude's change is ready to read"
-    : run.state === "answered" ? "Claude answered your question"
-    : run.state === "failed" ? (run.mode === "ask" ? "Claude could not answer" : "Claude made no change")
+    run.state === "staged" ? `${name}'s change is ready to read`
+    : run.state === "answered" ? `${name} answered your question`
+    : run.state === "failed" ? (run.mode === "ask" ? `${name} could not answer` : `${name} made no change`)
     : null;
-  return title && { title, body: pr ? nameOf(pr) : run.issue ?? "Open the run to read more.", data: { kind: "run", prId: run.prId, runId: run.id } };
+  if (title === null) return null;
+  return { title, body: pr ? nameOf(pr) : run.issue ?? "Open the run to read more.", data: { kind: "run", prId: run.prId, runId: run.id } };
 }
 
 export const SIGNED_OUT: Notice = { title: "Sign in to GitHub again", body: "PRPocket can't look at your pull requests until you do.", data: { kind: "signed_out" } };
-export const WELCOME: Notice = { title: "Notifications are on", body: "You'll hear when a pull request needs you or Claude finishes.", data: { kind: "welcome" } };
+export const WELCOME: Notice = { title: "Notifications are on", body: "You'll hear when a pull request needs you or your AI finishes.", data: { kind: "welcome" } };
 
 export const isPushToken = (token: unknown): token is string => typeof token === "string" && /^Expo(nent)?PushToken\[[\w-]{10,100}\]$/.test(token);
 

@@ -15,7 +15,7 @@ export async function updateBranch(
   if (!row) throw new ApiError("not_found", "no such pull request");
   // Moving the branch would make the change Claude is preparing impossible to push.
   if ((await deps.store.activeFor(userId, [prId])).length > 0) {
-    throw new ApiError("run_active", "Claude has a run on this PR. Finish or discard it first.");
+    throw new ApiError("run_active", "There is an AI run on this PR. Finish or discard it first.");
   }
   const github = await deps.github();
   const pull = await github.getPull(row);
@@ -30,7 +30,7 @@ export async function updateBranch(
   } catch (error) {
     if (!(error instanceof GitHubError) || error.rateLimited) throw error;
     if (error.status === 409) {
-      throw new ApiError("invalid_request", "The latest code conflicts with this PR. Ask Claude to resolve the merge conflict.");
+      throw new ApiError("invalid_request", "The latest code conflicts with this PR. The conflict has to be resolved first.");
     }
     if (error.status === 403 || error.status === 404) {
       throw new ApiError("setup_incomplete", `PRPocket can't push to ${owner}/${repo}. Give its GitHub App access to that repository, then try again.`);

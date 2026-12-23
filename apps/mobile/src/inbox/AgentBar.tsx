@@ -1,4 +1,5 @@
 
+import { AgentScope, useAgent } from "../agent";
 import { go } from "../go";
 import { DockBar } from "./DockBar";
 import { isActive, runLabel } from "./logic";
@@ -6,7 +7,19 @@ import type { PrDetail, RunView } from "./types";
 import { useElapsed } from "./useRun";
 
 /** Always in reach at the bottom of a PR: ask, follow, review, or set up. */
-export function ClaudeBar({ pr, run, onAsk }: { pr: PrDetail; run: RunView | null; onAsk: () => void }) {
+export function AgentBar(props: { pr: PrDetail; run: RunView | null; onAsk: () => void }) {
+  // Work that is there has the colour of who did it. A new request has that of the user's choice.
+  return props.run && isActive(props.run.state) ? (
+    <AgentScope agent={props.run.agent}>
+      <Bar {...props} />
+    </AgentScope>
+  ) : (
+    <Bar {...props} />
+  );
+}
+
+function Bar({ pr, run, onAsk }: { pr: PrDetail; run: RunView | null; onAsk: () => void }) {
+  const { name: ai } = useAgent();
   const active = run !== null && isActive(run.state);
   const staged = run?.state === "staged";
   const elapsed = useElapsed(run?.createdAt, active && !staged);
@@ -15,7 +28,7 @@ export function ClaudeBar({ pr, run, onAsk }: { pr: PrDetail; run: RunView | nul
     const stage = run.stages?.find((s) => s.state === "running")?.label;
     return (
       <DockBar
-        claude
+        agent
         icon="check-circle-fill"
         solid={staged}
         working={!staged}
@@ -25,12 +38,12 @@ export function ClaudeBar({ pr, run, onAsk }: { pr: PrDetail; run: RunView | nul
       />
     );
   }
-  if (pr.setup.ready) return <DockBar icon="sparkle-fill" label="Ask Claude" hint="Change something, or just ask" onPress={onAsk} />;
+  if (pr.setup.ready) return <DockBar icon="sparkle-fill" label={`Ask ${ai}`} hint="Change something, or just ask" onPress={onAsk} />;
   return (
     <DockBar
-      claude
+      agent
       icon="tools"
-      label="Set up Claude"
+      label={`Set up ${ai}`}
       hint={`Not ready in ${pr.head.owner}/${pr.head.repo} yet`}
       onPress={() => go({ pathname: "/setup/[id]", params: { id: pr.id } })}
     />

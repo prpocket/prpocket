@@ -1,5 +1,6 @@
 import { Alert, Pressable, Share, StyleSheet, Text, View } from "react-native";
 
+import { useAgent } from "../agent";
 import { go } from "../go";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
@@ -40,6 +41,7 @@ export function RunAboutLink({ run }: { run: RunView }) {
 
 /** What can be done with a run besides pushing it: repeat it, share what Claude said, or delete it. */
 export function RunExtras({ run, onAgain, onDeleted }: { run: RunView; onAgain: () => void; onDeleted: () => void }) {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const shared = shareText(run);
   const over = isOver(run.state);
@@ -56,7 +58,7 @@ export function RunExtras({ run, onAgain, onDeleted }: { run: RunView; onAgain: 
     });
   };
   const confirmRemove = () =>
-    Alert.alert("Delete this from your history?", "PRPocket forgets what you asked and what Claude said. Nothing changes on GitHub, where the run's log stays. This can't be undone.", [
+    Alert.alert("Delete this from your history?", `PRPocket forgets what you asked and what ${ai} said. Nothing changes on GitHub, where the run's log stays. This can't be undone.`, [
       { text: "Keep", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: remove },
     ]);

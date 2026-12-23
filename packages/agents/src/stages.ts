@@ -18,30 +18,30 @@ export interface Stage {
 
 const STAGES: [label: string, step: RegExp][] = [
   ["Starting a machine", /^set up job$/i],
-  ["Getting your code", /checkout|starting commit|original project|pull request's code/i],
-  ["Preparing the project", /setup-(node|java)|install/i],
-  ["Making the change", /claude-code-action/i],
-  ["Checking the result", /closing message|reached the staging/i],
+  ["Getting your code", /checkout|starting commit|original project|pull request's code|write down/i],
+  ["Preparing the project", /setup-(node|java)|^install/i],
+  ["Making the change", /claude-code-action|codex-action|run gemini/i],
+  ["Checking the result", /closing message|collect the change|save the change|reached the staging/i],
 ];
 
 const FAILED = ["failure", "cancelled", "timed_out"];
 const isCleanUp = (step: JobStep): boolean => /^post /i.test(step.name);
 
-/** Why a run ended without a change, for when Claude left no message: which step failed, and whether to try again. */
-export function failureReason(conclusion: string | null, steps: readonly JobStep[]): string {
+/** Why a run ended without a change, for when the agent left no message: which step failed, and whether to try again. */
+export function failureReason(conclusion: string | null, steps: readonly JobStep[], agent = "Claude"): string {
   if (conclusion === "cancelled" || conclusion === "timed_out") {
     return "The run was stopped before it finished. Either someone cancelled it on GitHub, or it took too long.";
   }
   const failed = steps.find((s) => FAILED.includes(s.conclusion ?? "") && !isCleanUp(s));
   if (!failed) return "The run failed, and GitHub did not say at which step. Its log on GitHub may say why.";
   if (/default branch/i.test(failed.name)) {
-    return "This pull request comes from your fork's default branch, and Claude doesn't work on that one. Open it from another branch.";
+    return `This pull request comes from your fork's default branch, and ${agent} doesn't work on that one. Open it from another branch.`;
   }
   const [making, checking] = STAGES.slice(-2).map(([, pattern]) => pattern);
-  if (making.test(failed.name)) return "Claude stopped with an error while making the change. The log on GitHub may say why.";
-  if (checking.test(failed.name)) return "Claude finished, but no change reached GitHub. The log on GitHub may say why.";
+  if (making.test(failed.name)) return `${agent} stopped with an error while making the change. The log on GitHub may say why.`;
+  if (checking.test(failed.name)) return `${agent} finished, but no change reached GitHub. The log on GitHub may say why.`;
   const stage = STAGES.find(([, pattern]) => pattern.test(failed.name))?.[0] ?? "Getting ready";
-  return `The run failed at "${stage}", in the step "${failed.name}". Claude had not started, and nothing was changed. This is often a brief problem on GitHub's side, so try again.`;
+  return `The run failed at "${stage}", in the step "${failed.name}". ${agent} had not started, and nothing was changed. This is often a brief problem on GitHub's side, so try again.`;
 }
 
 /** Steps grouped into stages. Clean-up steps, which GitHub names "Post ...", are left out. */

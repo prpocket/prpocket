@@ -1,4 +1,4 @@
-// Everything Claude did for one user, across pull requests and issues. It never asks GitHub:
+// Everything the AI did for one user, across pull requests and issues. It never asks GitHub:
 // the app follows the few runs that are still working through GET /runs/:id.
 import type { RunMode } from "../../../packages/agents/src/index.ts";
 import { readReport } from "../../../packages/agents/src/report.ts";
@@ -21,7 +21,7 @@ export interface HistoryStore {
 }
 
 /** A run in a list: enough to recognise it. GET /runs/:id has the rest. */
-export interface RunLine extends Pick<RunView, "id" | "prId" | "mode" | "state" | "about" | "branch" | "follows" | "createdAt"> {
+export interface RunLine extends Pick<RunView, "id" | "prId" | "mode" | "state" | "about" | "branch" | "follows" | "agent" | "createdAt"> {
   /** The start of what the user asked. */
   asked: string;
   /** The start of what came of it, as Markdown. */
@@ -60,9 +60,9 @@ function resultOf({ mode, note, reason }: RunRow): string {
 }
 
 export function lineOf(run: RunRow): RunLine {
-  const { id, prId, mode, state, about, branch, follows, createdAt } = viewOf(run);
+  const { id, prId, mode, state, about, branch, follows, agent, createdAt } = viewOf(run);
   const result = start(resultOf(run));
-  return { id, prId, mode, state, ...(about ? { about } : {}), ...(branch ? { branch } : {}), ...(follows ? { follows } : {}), asked: start(run.instruction), ...(result ? { result } : {}), createdAt };
+  return { id, prId, mode, state, ...(about ? { about } : {}), ...(branch ? { branch } : {}), ...(follows ? { follows } : {}), ...(agent ? { agent } : {}), asked: start(run.instruction), ...(result ? { result } : {}), createdAt };
 }
 
 export async function listRuns(deps: { store: HistoryStore; now: () => number }, userId: string, before: string | null, filter: string | null): Promise<RunHistory> {
@@ -113,7 +113,7 @@ export async function deleteRun(store: HistoryStore, userId: string, id: string)
   if (await isOpen(store, userId, run)) {
     throw new ApiError("run_active", run.state === "replaced"
       ? "A later change builds on this one. Push or discard that one first."
-      : run.state === "staged" || run.state === "aside" ? "This change is still waiting for you. Push or discard it first." : "Claude is still working on this. Discard it first.");
+      : run.state === "staged" || run.state === "aside" ? "This change is still waiting for you. Push or discard it first." : "This is still being worked on. Discard it first.");
   }
   if (!(await store.remove(userId, id, run.state))) throw new ApiError("run_active", "This run just changed. Open it again.");
 }

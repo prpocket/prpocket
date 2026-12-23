@@ -29,7 +29,7 @@ body:
       options:
         - iPhone or iPad
         - Android
-        - Claude's workflow on GitHub
+        - The AI's workflow on GitHub
         - The backend, or a script
         - The documentation
     validations:

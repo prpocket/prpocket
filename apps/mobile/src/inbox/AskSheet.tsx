@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { useAgent } from "../agent";
 import { useTheme } from "../theme";
 import { Icon, SectionTitle, text, TextButton } from "../ui";
 import { Composer } from "./Composer";
@@ -30,6 +31,8 @@ const RECENT = 15;
 
 /** Write what Claude should do. What it needs to see is worked out from the words, and can be picked. */
 export function AskSheet({ pr, conversations, now, words, attached: own, onWords, onAttached, onClose, onStarted }: Props) {
+  const { id: agentId, name: ai, limits } = useAgent();
+  const merges = agentId === "claude";
   const theme = useTheme();
   const { busy, error, send } = useSend();
   const [preview, setPreview] = useState(false);
@@ -37,7 +40,7 @@ export function AskSheet({ pr, conversations, now, words, attached: own, onWords
   const readOnly = pr.role === "reviewer";
   const login = useLogin();
   const open = useMemo(() => openConversations(conversations, login), [conversations, login]);
-  const offer = useMemo(() => offerOf(pr, open), [pr, open]);
+  const offer = useMemo(() => offerOf(pr, open, merges), [pr, open, merges]);
   const picks = usePicks(words, { offer, attached: own, onAttached, readOnly, setup: pr.setup });
   const { mode, attached, toggle } = picks;
   const home = pr.home ?? pr.head;
@@ -65,7 +68,7 @@ export function AskSheet({ pr, conversations, now, words, attached: own, onWords
 
   return (
     // Stays open while sending, so the answer is never missed.
-    <Sheet title="Ask Claude" onClose={() => !busy && onClose()}>
+    <Sheet title={`Ask ${ai}`} onClose={() => !busy && onClose()}>
       {error && (
         <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
           {error}
@@ -107,13 +110,13 @@ export function AskSheet({ pr, conversations, now, words, attached: own, onWords
         <Text style={[text.small, styles.grow, { color: theme.muted }]}>
           {mode === "ask"
             ? `Anyone who can see ${home.owner}/${home.repo} can read the answer in the run's log.`
-            : `Runs in ${pr.head.owner}/${pr.head.repo}. Uses your Claude limits.`}
+            : `Runs in ${pr.head.owner}/${pr.head.repo}. Uses your ${limits}.`}
         </Text>
       </View>
 
-      {(quick.length > 0 || comments.length > 0) && <SectionTitle>Add what Claude should see</SectionTitle>}
+      {(quick.length > 0 || comments.length > 0) && <SectionTitle>{`Add what ${ai} should see`}</SectionTitle>}
       {quick.map((a) => (
-        <Choice key={a.id} title={a.title} detail={a.id === "checks" ? `${a.text}. Claude also gets the error output.` : a.text} on={has(a.id)} onPress={() => toggle(a)} />
+        <Choice key={a.id} title={a.title} detail={a.id === "checks" ? `${a.text}. ${ai} also gets the error output.` : a.text} on={has(a.id)} onPress={() => toggle(a)} />
       ))}
       {comments.map(({ attachment: a, last }) => (
         <Choice key={a.id} title={a.title} when={timeAgo(last.at, now)} detail={a.title.startsWith(last.author.replace(/\[bot\]$/, "")) ? plainText(last.body) : `${last.author}: ${plainText(last.body)}`} on={has(a.id)} onPress={() => toggle(a)} />
@@ -122,7 +125,7 @@ export function AskSheet({ pr, conversations, now, words, attached: own, onWords
       {attached.length > 0 && (
         <>
           <TextButton
-            label={preview ? "Hide what Claude gets" : "See exactly what Claude gets"}
+            label={preview ? `Hide what ${ai} gets` : `See exactly what ${ai} gets`}
             icon="eye"
             onPress={() => setPreview(!preview)}
           />

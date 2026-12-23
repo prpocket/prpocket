@@ -27,7 +27,7 @@ function Stage({ stage }: { stage: RunStage }) {
     <View accessible accessibilityLabel={`${stage.label}, ${stage.state}`} style={styles.row}>
       <View style={styles.mark}>
         {running ? (
-          <ActivityIndicator size="small" color={theme.claudeMark} />
+          <ActivityIndicator size="small" color={theme.agentMark} />
         ) : stage.state === "done" ? (
           <Icon name="check-circle-fill" size={16} color={theme.success} />
         ) : stage.state === "failed" ? (

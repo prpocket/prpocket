@@ -16,7 +16,7 @@ This shapes everything below.
 So in v1:
 - Maintainer comments, checks and conflicts are found by **polling**.
 - Replies in review conversations are posted from the app where the project has the PRPocket app installed. Elsewhere GitHub refuses, and the app keeps the text and opens the page on GitHub.
-- Claude's work, and Confirm, happen entirely in the fork. Confirm updates the upstream PR because the PR follows the fork branch.
+- The AI's work, and Confirm, happen entirely in the fork. Confirm updates the upstream PR because the PR follows the fork branch.
 - Private upstream projects are not supported.
 
 GitHub's notifications API accepts only classic personal tokens, so we don't use it.
@@ -34,7 +34,7 @@ Posting replies to every project from inside the app would need a second sign-in
 - GitHub access and refresh tokens stay on the backend, encrypted. **The phone never holds a GitHub token.** Access tokens last 8 hours and are refreshed server-side.
 - The phone holds only a Supabase session, sent as `Authorization: Bearer <session>`.
 - The user's Anthropic key (for review features) is write-only through the API.
-- The Claude credential for fixes is saved by the user as a secret in their fork. PRPocket never sees it.
+- The key for the chosen AI is saved by the user as a secret in their fork. PRPocket never sees it.
 - Every row belongs to a user, enforced with row-level security. A request for another user's id answers `not_found`.
 
 ## 3. Shapes
@@ -74,7 +74,7 @@ interface PrDetail extends PrSummary {
   canTriage?: boolean;        // the user is on the project's team; missing when GitHub did not say
   latestRun?: RunView;        // the active change, or else the newest
   latestQuestion?: RunView;   // the same for questions
-  home?: { owner: string; repo: string } | null; // only for "reviewer": where Claude reads this PR. null when the user has no fork
+  home?: { owner: string; repo: string } | null; // only for "reviewer": where the AI reads this PR. null when the user has no fork
 }
 
 interface OneCommit {
@@ -110,7 +110,7 @@ interface IssueView {         // read live
   ticket?: { key, host, state?: TicketState, assignee?, problem? }; // set when it is a ticket in Jira. problem: why only its title is here
   setup: SetupReport;         // describes `home`
   home?: { owner: string; repo: string }; // the user's fork, if there is one
-  branch?: string;            // in `home`, once Claude started
+  branch?: string;            // in `home`, once the AI started
   openUrl?: string;           // GitHub's page for opening the pull request, once something was pushed
   latestRun?: RunView; latestQuestion?: RunView;
 }
@@ -145,17 +145,18 @@ interface RunView {
   // "answered" ends a question. "replaced" is a finished change that a follow-up is building on.
   // "aside" is one of two tries, waiting next to the other.
   state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded" | "answered" | "replaced" | "aside";
-  instruction: string;        // what the user asked; a follow-up also sends Claude the earlier request and result
-  report?: {                  // what Claude says it did, on a finished change
+  instruction: string;        // what the user asked; a follow-up also sends the AI the earlier request and result
+  report?: {                  // what the AI says it did, on a finished change
     summary: string;
     items: { status: "done" | "partly" | "not_done"; text: string }[];
     tests?: { result: "passed" | "failed" | "not_run"; note?: string };
     unsure: string[];
   };
   answer?: string;            // Markdown, once a question is answered
-  readSha?: string;           // only for someone else's PR: the commit Claude read
+  readSha?: string;           // only for someone else's PR: the commit the AI read
   replaces?: string;          // the earlier change this one builds on
-  model?: "faster" | "stronger"; // the user's choice. Missing when it was left to Claude
+  model?: "faster" | "stronger"; // the user's choice. Missing when it was left to the AI
+  agent?: "codex" | "gemini"; // which AI does it. Missing for Claude, so older apps and backends mean the same
   question?: RunView;         // the last question about a staged change, such as a second opinion. Only from GET /runs/:id
   other?: { id; state; model?; createdAt }; // the other of two tries. Only from GET /runs/:id
   stagedSha?: string;         // only when staged, aside or confirmed
@@ -179,7 +180,7 @@ interface RunAbout {          // stored with the run, so it stays after the PR c
 interface RunLine {           // a run in the history. `asked` and `result` are the first 300 characters
   id, prId, mode, state, about?, branch?, follows?, createdAt; // as in RunView. The app shows a run and its follow-ups as one chat
   asked: string;
-  result?: string;            // Claude's summary or answer, or why it failed. Markdown
+  result?: string;            // The AI's summary or answer, or why it failed. Markdown
 }
 
 interface RunHistory {
@@ -202,16 +203,25 @@ interface RunHistory {
 - A follow-up to anything else starts from the PR branch, with the earlier request and result as background.
 - Both need version 6 of the workflow or newer, except follow-ups that start from the PR branch. An older copy gets `setup_incomplete`.
 - A reply to a follow-up that failed goes on from the change that came back.
-- A question about a change that isn't pushed yet reads that change's staging branch, and Claude is told how to see exactly what it changed. A second opinion is such a question, with a text the app writes. The change shows it as `question`.
+- A question about a change that isn't pushed yet reads that change's staging branch, and the AI is told how to see exactly what it changed. A second opinion is such a question, with a text the app writes. The change shows it as `question`.
+
+### Choice of agent
+
+The agents are `claude`, `codex` and `gemini` (`packages/agents/src/agents.ts`). The app keeps the user's choice on the phone and sends it with each request that depends on it: `?agent=` on the paths under `/prs/:id` and `/issues/:id`, and `agent` in the body that starts a run. Without it, Claude is meant.
+
+- `setup.version` is the workflow's version in the fork, and `setup.agents` lists the agents that have a key there. `setup.ready` is about Claude, as it always was; the app works out the others from these two.
+- Codex and Gemini need version 8 of the workflow. An older copy gets `setup_incomplete`.
+- They can't merge. The app doesn't offer them a merge conflict, and the workflow tells them to change nothing and say so. Only Claude resolves conflicts.
+- A follow-up may use another agent than the run it replies to.
 
 ### Choice of model
 
-`model` is `faster` (Haiku) or `stronger` (Opus). Without it Claude Code chooses: at the time of writing Sonnet for a `claude setup-token` token and Opus for an API key. The workflow holds the names, as Anthropic's aliases, so they follow new models. It needs version 7 of the workflow. An older copy gets `setup_incomplete` when a model was chosen, and otherwise works as before.
-- Claude's report and answer come from the run's log, which anyone can read on a public fork. The backend stores them with the run.
+`model` is `faster` or `stronger`: Haiku or Opus for Claude, less or more thinking for Codex, Flash-Lite or Pro for Gemini. Without it, Codex uses its own default and Gemini uses Flash. Claude Code chooses: at the time of writing Sonnet for a `claude setup-token` token and Opus for an API key. The workflow holds the names, as the makers' aliases, so they follow new models. It needs version 7 of the workflow. An older copy gets `setup_incomplete` when a model was chosen, and otherwise works as before.
+- The report and answer come from the run's log, which anyone can read on a public fork. The backend stores them with the run.
 
-`role=reviewer` lists open PRs by other people where the user's review was requested, that the user already reviewed, or that are in the user's own repositories. The default is `author`. Changes by Claude and updating or combining the branch are refused on them (`invalid_request`), because the branch belongs to someone else.
+`role=reviewer` lists open PRs by other people where the user's review was requested, that the user already reviewed, or that are in the user's own repositories. The default is `author`. Changes by an AI and updating or combining the branch are refused on them (`invalid_request`), because the branch belongs to someone else.
 
-Questions are allowed on them (`mode: "ask"`). Claude runs in `home`: the project itself when the user's own account owns it, or else the user's fork. `setup` describes `home`, and `POST /prs/:id/setup` opens the setup PR there. A question about someone else's PR uses the workflow's `read` job, which can write nowhere. The answer is about `readSha`, so compare it with `headSha` to see if the PR has moved on.
+Questions are allowed on them (`mode: "ask"`). The AI runs in `home`: the project itself when the user's own account owns it, or else the user's fork. `setup` describes `home`, and `POST /prs/:id/setup` opens the setup PR there. A question about someone else's PR uses the workflow's `read` job, which can write nowhere. The answer is about `readSha`, so compare it with `headSha` to see if the PR has moved on.
 
 `review_requested`: the user was asked and has not reviewed since. `new_commits`: the PR has commits newer than the user's last review.
 
@@ -269,10 +279,10 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `GET /prs/:id/checkup` | | `{ items: { id, status: "ok" \| "warn" \| "unknown", title, detail, url?, ask? }[] }`: what the project expects of a PR, checked by rules, not AI |
 | `GET /prs/:id/tickets` | | `{ tickets: (Partial<TicketCard> & { key, url, main: boolean })[] }`: up to 5 Jira tickets that the description links to or the title names. `main`: the title names it. Only `key` and `url` when Jira could not say more |
 | `PUT /prs/:id/mute` | `{ muted: boolean }` | `{ muted }`: stops the notifications about it, or starts them again. See [Choosing](#choosing-what-to-hear-about) |
-| `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command Claude will run, or null |
-| `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while Claude has a run on the PR |
-| `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows?, model?, another? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups). `model`: see [Choice of model](#choice-of-model) |
-| `GET /projects` | | `{ items: ProjectView[], suggestions: { owner, repo }[], issues: { id, owner, repo, number, title, url }[] }`: `issues` are those Claude started on. A Jira ticket among them has its key in `ticket` |
+| `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command the AI will run, or null |
+| `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while a run is working on the PR |
+| `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows?, model?, agent?, another? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups). `model`: see [Choice of model](#choice-of-model) |
+| `GET /projects` | | `{ items: ProjectView[], suggestions: { owner, repo }[], issues: { id, owner, repo, number, title, url }[] }`: `issues` are those a run was started on. A Jira ticket among them has its key in `ticket` |
 | `PUT /projects/:owner/:repo` | | `ProjectView`. `not_found` when it is private or doesn't exist |
 | `DELETE /projects/:owner/:repo` | | `204` |
 | `GET /projects/:owner/:repo?after=` | | `Board` |
@@ -302,7 +312,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `GET /projects/:owner/:repo/waiting/:number` | | `WaitingChecks` |
 | `POST /projects/:owner/:repo/waiting/:number` | `{ headSha, runs: id[] }` | `{ started }`: starts those checks. `branch_moved` when the pull request is no longer at `headSha` |
 | `GET /issues/:id` | | `IssueView` |
-| `GET /issues/:id/pull` | | `{ title, body, template, url }`: a start for the text of the pull request: the project's template (`template: true`) with the issue filled in, or what Claude reported. `url` is GitHub's page for opening it, to which the app adds the text. `invalid_request` before there is a branch |
+| `GET /issues/:id/pull` | | `{ title, body, template, url }`: a start for the text of the pull request: the project's template (`template: true`) with the issue filled in, or what the AI reported. `url` is GitHub's page for opening it, to which the app adds the text. `invalid_request` before there is a branch |
 | `POST /issues/:id/comments` | `{ body }` | `{ url }`: posts an answer as the user |
 | `POST /issues/:id/close` | `{ reason: "completed" \| "not_planned" }` | `204` |
 | `POST /issues/:id/runs` | As for a pull request, without `includeFailures` | `RunView` |
@@ -317,7 +327,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /prs/:id/rerun` | `{ headSha, push?: true }` | `{ started, headSha }`: asks GitHub to restart the failed checks. `started: false` means that it doesn't let the user, and nothing happened. With `push`, the last commit is saved again as the user, with the same files, message and parents, in its place on the branch: that starts every check. Refused when that commit is someone else's |
 | `POST /runs/:id/confirm` | `{ stagedSha, oneCommit? }` | `RunView` |
 | `POST /runs/:id/discard` | | `RunView` (gives up on a run; the PR is untouched) |
-| `POST /runs/:id/keep` | | `RunView`: makes a try that was set aside the current one, and sets the other aside. `run_active` while Claude is still working on the other |
+| `POST /runs/:id/keep` | | `RunView`: makes a try that was set aside the current one, and sets the other aside. `run_active` while the AI is still working on the other |
 | `PUT /me/anthropic-key` | `{ key }` | `204` |
 | `DELETE /me/anthropic-key` | | `204` |
 | `PUT /me/push-token` | `{ expoToken }` | `{ welcome: "sent" \| "failed" \| "not_needed" }`: sends notifications to this phone, starting with one that shows they arrive |
@@ -330,11 +340,11 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 There is no merge endpoint, by design.
 
 Rules:
-- `requestKey` is a UUID made by the phone. Repeating a request returns the same run, so a retry never starts Claude twice.
+- `requestKey` is a UUID made by the phone. Repeating a request returns the same run, so a retry never starts the AI twice.
 - One active run per PR or issue.
 - When GitHub's answer to a push is lost, the backend looks at the branch. If that doesn't settle it, the message says to look on GitHub first, and nothing is sent again by itself.
-- `confirm` moves the branch only if the staging branch is still at the `stagedSha` the user reviewed, and the PR branch hasn't moved. It never forces, with one exception: `oneCommit: true`, chosen by the user on the confirm step, replaces the branch's history with a single commit holding exactly the reviewed files. That, `squash` and `rerun` with `push` are the only places history is rewritten. They name the commit they expect to replace, so newer work is never overwritten, and are refused when someone else's commits would lose their author. Otherwise the branch gets one new commit made by the user, with exactly the reviewed files, so Claude is not its author.
-- When Claude merged the project's base branch, `merge` is set and `files` has only the files where the result differs from putting both sides together. `otherFiles` counts the rest. If that can't be told for certain, every file is listed.
+- `confirm` moves the branch only if the staging branch is still at the `stagedSha` the user reviewed, and the PR branch hasn't moved. It never forces, with one exception: `oneCommit: true`, chosen by the user on the confirm step, replaces the branch's history with a single commit holding exactly the reviewed files. That, `squash` and `rerun` with `push` are the only places history is rewritten. They name the commit they expect to replace, so newer work is never overwritten, and are refused when someone else's commits would lose their author. Otherwise the branch gets one new commit made by the user, with exactly the reviewed files, so the AI is not its author.
+- When the AI merged the project's base branch, `merge` is set and `files` has only the files where the result differs from putting both sides together. `otherFiles` counts the rest. If that can't be told for certain, every file is listed.
 - A diff with `truncated: true` or a file without `patch` must link to GitHub before Confirm is offered.
 
 ### Comments on lines
@@ -372,13 +382,13 @@ Messages never contain tokens or keys.
 - A refresh looks at all quiet pull requests in one GraphQL request (`glance.ts`). One whose commit, conflict and check counts are the same as last time is not read again, for at most two hours.
 - `GET /prs/:id` starts reading the checks of the commit it saw last before it knows that this is still the newest one, and reads them again when it isn't.
 - A fork whose setup is complete is taken as complete for an hour (`setups.ts`). Starting a run always checks, and a refusal with `setup_incomplete` ends that hour.
-- `GET /runs` answers from the database and never asks GitHub. The app then asks `GET /runs/:id` about the runs that are working, three at a time, every 10 seconds while the Claude tab is open and once elsewhere. This also settles runs that ended while the app was closed.
+- `GET /runs` answers from the database and never asks GitHub. The app then asks `GET /runs/:id` about the runs that are working, three at a time, every 10 seconds while the AI's tab is open and once elsewhere. This also settles runs that ended while the app was closed.
 
 ## 7. Push notifications
 
 Data: `{ kind, prId?, runId? }`. `kind` is a badge (`needs_reply`, `review_requested`, `new_commits`, `ci_failing`, `conflict`, `approved`), `run`, `several`, `signed_out` or `welcome`. The app opens the run, or else the PR. The text names the repo and the PR's number and title, but quotes no comment and nothing Claude said, since it can appear on a lock screen.
 
-- A timer in the database (`pg_cron`) calls `POST /watch` every 2 minutes, and only while someone has notifications on. Claude's runs are followed each time, pull requests every 5 minutes.
+- A timer in the database (`pg_cron`) calls `POST /watch` every 2 minutes, and only while someone has notifications on. Runs are followed each time, pull requests every 5 minutes.
 - Only a badge a PR didn't have before is news. What the user already saw in the app isn't sent. A second comment on a PR that already needs a reply is not told again.
 - More than 3 PRs with news at once become one notification.
 - When GitHub needs a new sign-in, one notification says so and the phone is forgotten until the app is opened again.

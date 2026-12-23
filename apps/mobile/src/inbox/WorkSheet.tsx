@@ -32,7 +32,7 @@ export function WorkSheet({ works, chosen, onChoose, onClose }: { works: Work[];
                   accessibilityState={{ selected: work.id === chosen }}
                   accessibilityLabel={`${work.title}, ${workLabel(work)}`}
                   onPress={() => onChoose(work)}
-                  style={({ pressed }) => [styles.row, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: work.id === chosen ? theme.claude : theme.border }]}
+                  style={({ pressed }) => [styles.row, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: work.id === chosen ? theme.agent : theme.border }]}
                 >
                   <Icon name={WORK_ICON[kind]} size={18} color={theme.muted} />
                   <View style={styles.grow}>
@@ -43,7 +43,7 @@ export function WorkSheet({ works, chosen, onChoose, onClose }: { works: Work[];
                       {workLabel(work)}
                     </Text>
                   </View>
-                  {work.id === chosen && <Icon name="check" size={18} color={theme.claude} />}
+                  {work.id === chosen && <Icon name="check" size={18} color={theme.agent} />}
                 </Pressable>
               ))}
             </View>

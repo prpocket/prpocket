@@ -1,5 +1,6 @@
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 
+import { chosenAgent } from "../agent";
 import { supabase } from "../auth/supabase";
 import { SERVER_REGION, SUPABASE_URL } from "../config";
 import { feelDone } from "../haptics";
@@ -30,6 +31,7 @@ async function currentSession() {
 const real = httpPrSource({
       supabaseUrl: SUPABASE_URL,
       region: SERVER_REGION,
+      agent: chosenAgent,
       // While developing: where the time goes, in the window that Expo runs in.
       ...(__DEV__ ? { onAnswer: (line: string) => console.log(line) } : {}),
       onWrite: noteWrite,
@@ -48,7 +50,7 @@ let demo: PrSource | null = null;
 
 /** From now on every screen gets the demo's data, from its start. */
 export function enterDemo(): void {
-  demo = createDemo({ onWrite: () => noteWrite("demo") });
+  demo = createDemo({ agent: chosenAgent, onWrite: () => noteWrite("demo") });
   setDemo(true);
 }
 

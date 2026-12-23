@@ -1,4 +1,5 @@
 // What Claude did for the user: how the Claude tab sorts and words it, and what a run is shared or repeated as.
+import { agentOf } from "../agents.ts";
 import { plainText, runLabel } from "./logic.ts";
 import { CHECK_OUTPUT } from "./next.ts";
 import type { RunHistory, RunLine, RunReport, RunView } from "./types.ts";
@@ -81,18 +82,19 @@ const STATUS: Partial<Record<RunView["state"], string>> = {
   replaced: "A later change took its place.",
 };
 
-/** Claude's report or answer as plain text for someone else, or null when there is none. What the user asked is not in it. */
+/** The report or answer as plain text for someone else, or null when there is none. What the user asked is not in it. */
 export function shareText(run: RunView): string | null {
   const { about, report, answer } = run;
+  const { name } = agentOf(run);
   const said = report ? reportLines(report).map(plainText).filter(Boolean).join("\n\n") : answer ? plainText(answer) : "";
   if (!said || isWorking(run.state)) return null;
   const where = about?.number === undefined ? "" : ` ${report ? "for" : "about"} ${about.owner}/${about.repo}#${about.number}${about.title ? `: ${about.title}` : ""}`;
   const status = report ? STATUS[run.state] : undefined;
-  return withoutPrivate(`Claude's ${report ? "report" : "answer"}${where}${status ? `\n${status}` : ""}\n\n${said}\n\nWritten by Claude. It can be wrong.`);
+  return withoutPrivate(`${name}'s ${report ? "report" : "answer"}${where}${status ? `\n${status}` : ""}\n\n${said}\n\nWritten by ${name}. It can be wrong.`);
 }
 
-/** Claude may quote what it saw. Access tokens and links to logs are not for others. */
+/** An agent may quote what it saw. Access tokens and links to logs are not for others. */
 const withoutPrivate = (text: string): string =>
   text
-    .replace(/\b(gh[a-z]_|github_pat_|sk-ant-)[\w-]{10,}/g, "[token removed]")
+    .replace(/\b(gh[a-z]_|github_pat_|sk-|AIza)[\w-]{10,}/g, "[token removed]")
     .replace(/https?:\/\/(github\.com\/[^\s)>\]]+\/actions\/|[^\s/]*\.(actions\.githubusercontent|blob\.core\.windows)\.(com|net)\/)[^\s)>\]]*/g, "[log link removed]");

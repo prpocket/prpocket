@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   ClaudeCommentAdapter,
-  ClaudeWorkflowAdapter,
+  WorkflowAdapter,
   FIX_WORKFLOW,
   runTitle,
   stagingBranchFor,
@@ -61,7 +61,7 @@ const done = (conclusion: string | null): WorkflowRun => ({
 
 test("workflow dispatch runs in the fork, from its default branch", async () => {
   const { state, client } = fakeGitHub();
-  const run = await new ClaudeWorkflowAdapter(client, () => "id1").dispatch(task);
+  const run = await new WorkflowAdapter(client, () => "id1").dispatch(task);
   assert.deepEqual(state.started, [
     {
       owner: "me",
@@ -83,7 +83,7 @@ test("workflow dispatch runs in the fork, from its default branch", async () => 
 
 test("a chosen model is sent along, for changes and for reading", async () => {
   const { state, client } = fakeGitHub();
-  const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
+  const adapter = new WorkflowAdapter(client, () => "id1");
   await adapter.dispatch({ ...task, model: "stronger" });
   await adapter.read({ pr: task.pr, home: { owner: "me", repo: "app" }, sha: "c".repeat(40), instruction: "why?", model: "faster" });
   await adapter.read({ pr: task.pr, home: { owner: "me", repo: "app" }, sha: "c".repeat(40), instruction: "why?" });
@@ -92,7 +92,7 @@ test("a chosen model is sent along, for changes and for reading", async () => {
 
 test("workflow dispatch refuses the default branch and missing branches", async () => {
   const { state, client } = fakeGitHub();
-  const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
+  const adapter = new WorkflowAdapter(client, () => "id1");
   await assert.rejects(() => adapter.dispatch({ ...task, head: { ...task.head, branch: "main" } }), /default branch/);
   await assert.rejects(() => adapter.dispatch({ ...task, head: { ...task.head, branch: "nope" } }), /does not exist/);
   assert.deepEqual(state.started, []);
@@ -100,7 +100,7 @@ test("workflow dispatch refuses the default branch and missing branches", async 
 
 test("both adapters reject an empty instruction", async () => {
   const { state, client } = fakeGitHub();
-  for (const adapter of [new ClaudeWorkflowAdapter(client, () => "x"), new ClaudeCommentAdapter(client)]) {
+  for (const adapter of [new WorkflowAdapter(client, () => "x"), new ClaudeCommentAdapter(client)]) {
     await assert.rejects(() => adapter.dispatch({ ...task, instruction: "  " }), /must not be empty/);
   }
   assert.deepEqual([state.started, state.comments], [[], []]);
@@ -108,7 +108,7 @@ test("both adapters reject an empty instruction", async () => {
 
 test("workflow status follows the run and looks it up by title", async () => {
   const { state, client } = fakeGitHub();
-  const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
+  const adapter = new WorkflowAdapter(client, () => "id1");
   const run = await adapter.dispatch(task);
   assert.equal((await adapter.status(run)).state, "queued");
   state.run = { id: 5, status: "in_progress", conclusion: null, url: "u" };
@@ -124,7 +124,7 @@ test("workflow status follows the run and looks it up by title", async () => {
 
 test("a successful run counts as staged only when the staging branch has a new commit", async () => {
   const { state, client } = fakeGitHub();
-  const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
+  const adapter = new WorkflowAdapter(client, () => "id1");
   const run = await adapter.dispatch(task);
   state.run = done("success");
   for (const staged of [undefined, "aaa"]) {
@@ -140,7 +140,7 @@ test("a successful run counts as staged only when the staging branch has a new c
 
 test("confirm moves the PR branch to the staged work, in the user's own commit", async () => {
   const { state, client } = fakeGitHub();
-  const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
+  const adapter = new WorkflowAdapter(client, () => "id1");
   const run = await adapter.dispatch(task);
   await assert.rejects(() => adapter.confirm(run, "bbb"), /no staged commit/);
   state.branches["prpocket/fix-id1"] = "bbb";
@@ -150,7 +150,7 @@ test("confirm moves the PR branch to the staged work, in the user's own commit",
 
 test("confirm refuses when the PR branch moved while the agent worked", async () => {
   const { state, client } = fakeGitHub();
-  const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
+  const adapter = new WorkflowAdapter(client, () => "id1");
   const run = await adapter.dispatch(task);
   state.branches["prpocket/fix-id1"] = "bbb";
   state.branches["fix/total"] = "ccc";
@@ -160,7 +160,7 @@ test("confirm refuses when the PR branch moved while the agent worked", async ()
 
 test("confirm refuses staged work the user has not reviewed", async () => {
   const { state, client } = fakeGitHub();
-  const adapter = new ClaudeWorkflowAdapter(client, () => "id1");
+  const adapter = new WorkflowAdapter(client, () => "id1");
   const run = await adapter.dispatch(task);
   state.branches["prpocket/fix-id1"] = "ddd"; // moved after the user saw "bbb"
   await assert.rejects(() => adapter.confirm(run, "bbb"), /since you reviewed/);
@@ -196,11 +196,18 @@ test("the workflow template matches the adapter and keeps its safeguards", () =>
 test("a chosen model can only become one of two fixed arguments", () => {
   const yml = readFileSync(new URL(`../templates/${FIX_WORKFLOW}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.ok(yml.includes("type: choice\n        options: [automatic, faster, stronger]\n        default: automatic"));
-  const uses = yml.split("\n").filter((line) => line.includes("inputs.model"));
+  const all = yml.split("\n").filter((line) => line.includes("inputs.model"));
+  const uses = all.filter((line) => line.includes("--model"));
   assert.equal(uses.length, 3, "a change, a question and reading");
   for (const line of uses) {
     assert.equal(line, "            ${{ inputs.model == 'faster' && '--model haiku' || inputs.model == 'stronger' && '--model opus' || '' }}");
   }
+  // Codex and Gemini, for the user's own branch and for reading.
+  const others = [
+    "          effort: ${{ inputs.model == 'faster' && 'low' || inputs.model == 'stronger' && 'high' || '' }}",
+    "          MODEL: ${{ inputs.model == 'faster' && 'flash-lite' || inputs.model == 'stronger' && 'pro' || 'flash' }}",
+  ];
+  assert.deepEqual(all.filter((line) => !line.includes("--model")), [...others, ...others]);
 });
 
 test("a change isn't assumed to have a pull request, and asks for the project's kind of commit message", () => {
@@ -226,7 +233,8 @@ test("reading a stranger's PR gives Claude no way to write, run code or reach th
   assert.match(read, /^            --strict-mcp-config$/m);
   assert.match(read, /--disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,mcp__\*,/);
   assert.ok(!read.includes("--allowedTools"));
-  assert.ok(!/npm |pnpm|yarn|mvnw/.test(read), "nothing from the project is installed or run");
+  const own = read.replace(/^.*npm install --prefix "\$RUNNER_TEMP\/gemini" --ignore-scripts .*@google\/gemini-cli@[\d.]+$/m, "");
+  assert.ok(!/npm |pnpm|yarn|mvnw/.test(own), "nothing from the project is installed or run");
   // Inputs reach the script as variables, never as part of its text.
   const script = read.slice(read.indexOf("        run: |"), read.indexOf("      - uses:"));
   assert.ok(!script.includes("${{"));

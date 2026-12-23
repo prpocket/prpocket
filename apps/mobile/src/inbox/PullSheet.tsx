@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Share, StyleSheet, Text, TextInput } from "react-native";
 
+import { useAgent, useSetup } from "../agent";
 import { useAuth } from "../auth/AuthProvider";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
@@ -23,6 +24,8 @@ interface Props {
 
 /** Writes the title and description of the pull request, which the user then opens on GitHub. */
 export function PullSheet({ issue, words, onWords, onClose, onStarted }: Props) {
+  const { name: ai } = useAgent();
+  const setup = useSetup(issue.setup);
   const theme = useTheme();
   const { signOut } = useAuth();
   const [draft, setDraft] = useState<PullDraft | null>(null);
@@ -76,13 +79,13 @@ export function PullSheet({ issue, words, onWords, onClose, onStarted }: Props) 
       {!draft && !error && <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading the project's template" />}
       {draft && now && (
         <>
-          {written && written.body !== now.body && <Button kind="quiet" icon="sparkle-fill" label="Use Claude's text" onPress={useWritten} />}
+          {written && written.body !== now.body && <Button kind="quiet" icon="sparkle-fill" label={`Use ${ai}'s text`} onPress={useWritten} />}
           <SectionTitle>Title</SectionTitle>
           <TextInput accessibilityLabel="Title" multiline scrollEnabled={false} value={now.title} onChangeText={(title) => onWords({ body: now.body, title: title.replace(/\n/g, " ") })} style={field} />
           <SectionTitle>Description</SectionTitle>
           <Text style={[text.small, { color: theme.muted }]}>{draft.template ? "This is the project's template. Fill in what it asks for." : "The project has no template. Say what changes and why."}</Text>
           <TextInput accessibilityLabel="Description" multiline scrollEnabled={false} value={now.body} onChangeText={(body) => onWords({ title: now.title, body })} style={[field, styles.body]} />
-          {issue.setup.ready && !issue.setup.outdated && <TextButton icon="sparkle-fill" label="Let Claude write it" onPress={() => setAsking(true)} />}
+          {setup.ready && !setup.outdated && <TextButton icon="sparkle-fill" label={`Let ${ai} write it`} onPress={() => setAsking(true)} />}
           <Button icon="mark-github" label="Continue on GitHub" disabled={!now.title.trim()} onPress={open} />
           <Text style={[text.small, { color: theme.muted }]}>Nothing is posted yet. GitHub shows the text once more, and you open the pull request there.</Text>
           <TextButton icon="share" label="Copy or share the description" onPress={() => void Share.share({ message: now.body }).catch(() => undefined)} />
@@ -90,9 +93,9 @@ export function PullSheet({ issue, words, onWords, onClose, onStarted }: Props) 
       )}
       {asking && draft && (
         <StartSheet
-          title="Let Claude write it"
-          about={`Claude reads your change and fills in the text. It changes no code. In a public fork, anyone can read the answer in the run's log. When it is done, come back here to use it.`}
-          action="Ask Claude"
+          title={`Let ${ai} write it`}
+          about={`${ai} reads your change and fills in the text. It changes no code. In a public fork, anyone can read the answer in the run's log. When it is done, come back here to use it.`}
+          action={`Ask ${ai}`}
           prId={issue.id}
           instruction={writeInstruction(draft)}
           options={{ mode: "ask", onIssue: true }}

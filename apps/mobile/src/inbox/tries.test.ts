@@ -32,7 +32,7 @@ test("two tries can be compared once both are finished, the older one first", ()
   assert.equal(canCompare(run({ other: { ...other, state: "aside" } })), true);
   assert.equal(canCompare(run({ state: "aside", other: { ...other, state: "running" } })), false);
   assert.equal(canCompare(run({})), false);
-  assert.match(otherLine(run({ state: "aside", other: { ...other, state: "running" } })), /working on another try/);
+  assert.match(otherLine(run({ state: "aside", other: { ...other, state: "running" } })), /another try is being worked on/i);
   assert.match(otherLine(run({ state: "running", other: { ...other, state: "aside" } })), /comes back/);
   const [a, b] = [run({}), run(other)];
   assert.deepEqual(inOrder(b, a).map((r) => r.id), ["a", "b"]);

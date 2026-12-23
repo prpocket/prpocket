@@ -1,3 +1,4 @@
+import { type AgentId, AGENTS } from "./agents.ts";
 import { sayReport } from "./report.ts";
 import { failureReason, type JobStep } from "./stages.ts";
 
@@ -23,7 +24,7 @@ export interface AgentTask {
   mode?: RunMode;
   /** Work to continue from, when it is not on the PR branch yet. */
   start?: { branch: string; sha: string };
-  /** Leaves the model to Claude when missing. */
+  /** Leaves the model to the agent when missing. */
   model?: RunModel;
 }
 
@@ -34,6 +35,8 @@ export type RunModel = "faster" | "stronger";
 /** Plain data, so it can be stored and checked later. */
 export interface RunHandle {
   adapter: string;
+  /** Missing for Claude. */
+  agent?: AgentId;
   runId: string;
   head: HeadRef;
   /** Commit the PR branch was on before the agent started. */
@@ -122,19 +125,27 @@ function cleanInstruction(instruction: string): string {
 
 /**
  * Default adapter. Starts the fix workflow in the contributor's own fork, so
- * the upstream project needs no setup and sees no extra comments. Claude
+ * the upstream project needs no setup and sees no extra comments. The agent
  * commits to a staging branch; the PR moves only when the user confirms.
- * (A push by the Claude bot to the PR itself leaves the project's checks
+ * (A push by a bot to the PR itself leaves the project's checks
  * waiting for approval. A push by the user does not.)
  */
-export class ClaudeWorkflowAdapter implements AgentAdapter {
-  readonly name = "claude-workflow";
+export class WorkflowAdapter implements AgentAdapter {
+  readonly name: string;
   private readonly github: GitHubClient;
   private readonly newId: () => string;
+  private readonly agent: AgentId;
 
-  constructor(github: GitHubClient, newId: () => string) {
+  constructor(github: GitHubClient, newId: () => string, agent: AgentId = "claude") {
     this.github = github;
     this.newId = newId;
+    this.agent = agent;
+    this.name = `${agent}-workflow`;
+  }
+
+  /** Older copies of the workflow don't know this input, and always run Claude. */
+  private get chosen(): { agent?: AgentId } {
+    return this.agent === "claude" ? {} : { agent: this.agent };
   }
 
   async dispatch({ head, instruction, mode = "change", start, model }: AgentTask): Promise<RunHandle> {
@@ -161,10 +172,12 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
         ...(mode === "ask" ? { mode } : {}),
         ...(start ? { start: start.branch } : {}),
         ...(model ? { model } : {}),
+        ...this.chosen,
       },
     });
     return {
       adapter: this.name,
+      ...this.chosen,
       runId,
       head,
       beforeSha,
@@ -184,14 +197,14 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
       workflow: FIX_WORKFLOW,
       ref: branch,
       // `branch` is required, but only names the queue here.
-      inputs: { branch: pull, instruction: text, request_id: runId, mode: "ask", pull, commit: sha, ...(model ? { model } : {}) },
+      inputs: { branch: pull, instruction: text, request_id: runId, mode: "ask", pull, commit: sha, ...(model ? { model } : {}), ...this.chosen },
     });
-    return { adapter: this.name, runId, head: { ...home, branch }, beforeSha: sha, mode: "ask", pull };
+    return { adapter: this.name, ...this.chosen, runId, head: { ...home, branch }, beforeSha: sha, mode: "ask", pull };
   }
 
   /**
    * When GitHub gave no answer, the run may have started all the same. It is followed like any
-   * other, because calling it refused would make the user start Claude twice.
+   * other, because calling it refused would make the user start it twice.
    */
   private async start(request: Parameters<GitHubClient["startWorkflow"]>[0]): Promise<void> {
     try {
@@ -204,6 +217,7 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
   /** `startedAt` is for a run that is not new any more: many others may have run since. */
   async status(run: RunHandle, startedAt?: string): Promise<RunStatus> {
     const { head } = run;
+    const { name } = AGENTS[run.agent ?? "claude"];
     const found = await this.github.findWorkflowRun({
       owner: head.owner,
       repo: head.repo,
@@ -222,11 +236,11 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
         this.github.getRunNote(head.owner, head.repo, found.id),
         this.github.getRunSteps(head.owner, head.repo, found.id),
       ]);
-      return { state: "failed", reason: note ? `Claude said: ${sayReport(note)}` : failureReason(found.conclusion, steps), url, steps };
+      return { state: "failed", reason: note ? `${name} said: ${sayReport(note)}` : failureReason(found.conclusion, steps, name), url, steps };
     }
     const note = await this.github.getRunNote(head.owner, head.repo, found.id);
     if (run.mode === "ask") {
-      return note ? { state: "answered", note, url } : { state: "failed", reason: "Claude finished but left no answer.", url };
+      return note ? { state: "answered", note, url } : { state: "failed", reason: `${name} finished but left no answer.`, url };
     }
     // An agent can report success without its commit ever reaching GitHub.
     const commitSha = await this.stagedSha(run);

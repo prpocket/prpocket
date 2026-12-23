@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 
+import { useAgent } from "../agent";
 import { type Theme, useTheme } from "../theme";
 import { Card, Icon, type IconName, text } from "../ui";
 import { ITEM_LABEL, TESTS_LABEL } from "./history";
@@ -13,11 +14,12 @@ const testLook = (result: NonNullable<RunReport["tests"]>["result"], theme: Them
 
 /** What Claude says it did. It is Claude's word, so the change itself is always shown too. */
 export function ReportCard({ report }: { report: RunReport }) {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   return (
     <Card>
       <Text accessibilityRole="header" style={[text.strong, { color: theme.text }]}>
-        {"Claude's report"}
+        {`${ai}'s report`}
       </Text>
       {report.summary !== "" && (
         <Text selectable style={[text.body, { color: theme.text }]}>

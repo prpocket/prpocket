@@ -643,3 +643,30 @@ test("another try needs a finished change on a branch that hasn't moved, and the
   await assert.rejects(startRun(moved.deps, "u", PR, another), { code: "branch_moved" });
   assert.deepEqual(moved.state(), ["staged"]);
 });
+
+test("another agent needs its own key and a workflow that knows it, and is remembered with the run", async () => {
+  const { deps, world, rows } = setup();
+  const start = (agent: unknown) => startRun(deps, "u", PR, { instruction: "Fix it", requestKey: KEY, agent });
+  await assert.rejects(start("gpt"), /agent must be/);
+  world.workflow = `# prpocket-workflow: 7\n${WORKFLOW}`;
+  world.secrets = ["OPENAI_API_KEY"];
+  await assert.rejects(start("codex"), /Codex needs the newer PRPocket workflow.*Update|Codex needs the newer PRPocket workflow/);
+  world.workflow = `# ${WORKFLOW_VERSION}\n${WORKFLOW}`;
+  await assert.rejects(start("gemini"), /Save GEMINI_API_KEY/);
+  assert.equal(rows.length, 0);
+
+  const run = await start("codex");
+  assert.equal(run.agent, "codex");
+  assert.equal(world.inputs.agent, "codex");
+  world.run = { status: "completed", conclusion: "failure", url: "https://github.com/x" };
+  world.note = "The task is unclear.";
+  const failed = await getRun(deps, "u", run.id);
+  assert.deepEqual([failed.state, failed.reason], ["failed", "Codex said: The task is unclear."]);
+});
+
+test("a run by Claude names no agent, which older workflows would refuse", async () => {
+  const { deps, world } = setup();
+  const run = await startRun(deps, "u", PR, { instruction: "Fix it", requestKey: KEY, agent: "claude" });
+  assert.equal("agent" in run, false);
+  assert.equal("agent" in world.inputs, false);
+});

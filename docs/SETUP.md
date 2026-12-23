@@ -31,12 +31,12 @@ Repository permissions. Leave everything else as "No access":
 
 | Permission | Access | Why |
 |---|---|---|
-| Actions | Read and write | Start Claude's workflow and follow it, start checks that wait for approval, restart failed ones |
+| Actions | Read and write | Start the workflow and follow it, start checks that wait for approval, restart failed ones |
 | Checks | Read | Show check results |
 | Contents | Read and write | Move your branch when you confirm |
 | Issues | Read and write | Answer, close and reopen issues, set labels, assign people |
 | Pull requests | Read and write | Read them, open the setup pull request, post reviews and replies, resolve conversations, request reviews, close and reopen |
-| Secrets | Read | See that a Claude token is saved. GitHub gives names only, never values |
+| Secrets | Read | See which AI has a key saved. GitHub gives names only, never values |
 | Workflows | Read and write | Add `prpocket-fix.yml` through a setup pull request |
 
 GitHub adds "Metadata: read" by itself. Create the app, copy the **Client ID** (not a secret), and generate a **client secret**. You don't need a private key.
@@ -100,6 +100,6 @@ It walks you through signing in, then prints PASS lines and never prints a token
 
 **What a GitHub App token can read** (optional; needs Device Flow). In `packages/github`, set `GITHUB_APP_CLIENT_ID`, `LIVE_UPSTREAM` (a public `owner/repo` whose pull request #1 is yours) and `LIVE_FORK` (your fork of it, with PRPocket set up), then run `npm run login-check`. It only reads.
 
-## Let Claude work in a fork
+## Let an AI work in a fork
 
-The app guides you through this: open one of your pull requests and tap **Set up Claude**. It covers installing the GitHub App on the fork, merging the workflow file, turning Actions on, saving a Claude token as a secret, and installing the [Claude GitHub App](https://github.com/apps/claude) on that fork.
+The app guides you through this: open one of your pull requests and tap **Set up Claude**, or the AI you chose. It covers installing the GitHub App on the fork, merging the workflow file, turning Actions on and saving the AI's key as a secret. Claude also needs the [Claude GitHub App](https://github.com/apps/claude) on that fork.

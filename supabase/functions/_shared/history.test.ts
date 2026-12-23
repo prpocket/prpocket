@@ -98,7 +98,7 @@ test("a run from before its pull request was stored with it still says where it 
 test("only a finished run of the user's own can be deleted", async () => {
   const { rows, store } = setup([row(1), row(2, { state: "staged" }), row(3, { state: "running" }), row(4, { user: "other" }), row(5, { mode: "ask", state: "answered", follows: id(1) })]);
   await assert.rejects(deleteRun(store, "u", id(2)), { code: "run_active", message: /Push or discard/ });
-  await assert.rejects(deleteRun(store, "u", id(3)), { code: "run_active", message: /still working/ });
+  await assert.rejects(deleteRun(store, "u", id(3)), { code: "run_active", message: /still being worked on/ });
   await assert.rejects(deleteRun(store, "u", id(4)), { code: "not_found" });
   await assert.rejects(deleteRun(store, "u", "1"), { code: "not_found" });
   await deleteRun(store, "u", id(1));

@@ -15,7 +15,7 @@ export const writeInstruction = ({ title, body, template }: Pick<PullDraft, "tit
 Read what the branch changes. Answer with nothing but the text itself, ready to paste:
 The first line is "Title: " and a title like those of the project's recent commits${/^[A-Z][A-Z\d_]*-\d+: /.test(title) ? `, starting with "${title.split(" ")[0]}"` : ""}. After an empty line comes the description, as Markdown.
 ${template ? "Fill in the project's template below and keep its headings and checkboxes. Leave out its notes to the author." : "Say in a few plain sentences what changes and why, then how it can be tested."}
-Keep the line that names the issue. Tick a checkbox only when you saw in the code that it is true, and leave the others for the user. Don't claim that you ran something. If the template asks about the use of AI, say that Claude helped.
+Keep the line that names the issue. Tick a checkbox only when you saw in the code that it is true, and leave the others for the user. Don't claim that you ran something. If the template asks about the use of AI, say that you helped, by your name.
 
 The issue is called "${title}". ${template ? "The template" : "What is known so far"}:
 ${body.slice(0, MAX_TEMPLATE)}`;

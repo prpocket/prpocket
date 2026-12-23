@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { useAgent } from "../agent";
 import { useTheme } from "../theme";
 import { Card, Icon, type IconName, openLink, text, TextButton } from "../ui";
 import type { Attachment } from "./logic";
@@ -10,6 +11,7 @@ import type { Checkup } from "./useCheckup";
 
 /** What the project expects of a pull request, in one line until it is opened. */
 export function CheckupCard({ checkup, onAsk }: { checkup: Checkup; onAsk?: (a: Attachment) => void }) {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   const { items, failed, retry } = checkup;
@@ -57,7 +59,7 @@ export function CheckupCard({ checkup, onAsk }: { checkup: Checkup; onAsk?: (a: 
               </View>
               {(attachment || url) && (
                 <View style={styles.actions}>
-                  {attachment && <TextButton label="Ask Claude" icon="sparkle-fill" onPress={() => onAsk(attachment)} />}
+                  {attachment && <TextButton label={`Ask ${ai}`} icon="sparkle-fill" onPress={() => onAsk(attachment)} />}
                   {url && <TextButton link label="Open" icon="link-external" color={theme.muted} onPress={() => openLink(url)} />}
                 </View>
               )}

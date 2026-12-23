@@ -3,6 +3,8 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Alert, AppState, StyleSheet, Text, View } from "react-native";
 
+import { forgetAgent, useAgent } from "../../../agent";
+import { AgentPicker } from "../../../AgentPicker";
 import { go } from "../../../go";
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
@@ -22,14 +24,15 @@ import { forgetWelcome } from "../../../welcome";
 const REPO_URL = "https://github.com/prpocket/prpocket";
 const INSTALL_URL = "https://github.com/apps/prpocket/installations/new";
 
-const FACTS: [IconName, string][] = [
+const factsOf = (ai: string): [IconName, string][] => [
   ["eye", "Shows your open pull requests, and the ones waiting for your review."],
-  ["sparkle-fill", "Asks Claude for a fix in your own fork, when you tell it to."],
+  ["sparkle-fill", `Asks ${ai} for a fix in your own fork, when you tell it to.`],
   ["shield-check", "Never merges a pull request, and pushes only what you confirm."],
-  ["lock", "Your Claude token stays in your GitHub. PRPocket never sees it."],
+  ["lock", `Your ${ai} key stays in your GitHub. PRPocket never sees it.`],
 ];
 
 export default function SettingsScreen() {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const { session, signOut } = useAuth();
   const [known] = useState(knownNow);
@@ -84,7 +87,7 @@ export default function SettingsScreen() {
     setBusy("delete");
     try {
       await prSource.deleteAccount();
-      if (session) await Promise.all([forgetReplies(session.user.id), forgetModel(session.user.id), forgetWelcome(session.user.id)]);
+      if (session) await Promise.all([forgetReplies(session.user.id), forgetModel(session.user.id), forgetAgent(session.user.id), forgetWelcome(session.user.id)]);
       forget();
     } catch (e) {
       setBusy(null);
@@ -102,7 +105,7 @@ export default function SettingsScreen() {
   const confirmDelete = () =>
     Alert.alert(
       "Delete your account and data?",
-      "PRPocket removes:\n• the GitHub tokens it stored for you\n• your list of pull requests\n• your projects\n• your Claude run history\n• your notification choices\n• the lists, saved replies and choice of model on this phone\n\nNothing on GitHub changes: your pull requests, branches, forks and the Claude workflow stay as they are.",
+      "PRPocket removes:\n• the GitHub tokens it stored for you\n• your list of pull requests\n• your projects\n• your history with the AI\n• your notification choices\n• the lists, saved replies and choice of AI and model on this phone\n\nNothing on GitHub changes: your pull requests, branches, forks and the PRPocket workflow stay as they are.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -139,6 +142,10 @@ export default function SettingsScreen() {
           )}
         </Card>
 
+        <SectionTitle>Your AI</SectionTitle>
+        <AgentPicker />
+        <Text style={[text.small, styles.note, { color: theme.muted }]}>It runs in your own forks. Each one needs the key of the AI you choose, and the app shows you how to save it.</Text>
+
         <SectionTitle>Notifications</SectionTitle>
         <PushCard />
 
@@ -150,7 +157,7 @@ export default function SettingsScreen() {
                 <Text style={[text.body, { color: theme.text }]}>
                   {me.installations.length > 0
                     ? `PRPocket is installed on ${me.installations.join(", ")}.`
-                    : "PRPocket isn't installed on any account yet. You need it only for repositories where Claude should work."}
+                    : "PRPocket isn't installed on any account yet. You need it only for repositories where the AI should work."}
                 </Text>
               )}
               <TextButton link icon="link-external" label="Choose accounts and repositories" onPress={() => openLink(INSTALL_URL)} />
@@ -160,7 +167,7 @@ export default function SettingsScreen() {
 
         <SectionTitle>What PRPocket can and can&apos;t do</SectionTitle>
         <Card>
-          {FACTS.map(([icon, fact]) => (
+          {factsOf(ai).map(([icon, fact]) => (
             <View key={fact} style={styles.row}>
               <Icon name={icon} size={18} color={markColor(icon, theme)} />
               <Text style={[text.small, styles.grow, { color: theme.text }]}>{fact}</Text>
@@ -200,4 +207,5 @@ const styles = StyleSheet.create({
   content: { padding: 14, gap: 10, paddingBottom: 28 },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   grow: { flex: 1 },
+  note: { paddingHorizontal: 6 },
 });

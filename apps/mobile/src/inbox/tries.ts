@@ -19,7 +19,7 @@ export const canCompare = (run: RunView): boolean => {
 export function otherLine({ state, other }: RunView): string {
   if (!other) return "";
   if (state !== "staged" && state !== "aside") return "Your first try is kept. It comes back if this one fails or you discard it.";
-  if (isActive(other.state) && other.state !== "staged") return "Claude is working on another try. You can compare them when it is done.";
+  if (isActive(other.state) && other.state !== "staged") return "Another try is being worked on. You can compare them when it is done.";
   return state === "aside" ? "This one is set aside. Compare it with the other, then push the better one." : "You have two tries. Compare them, then push the better one.";
 }
 

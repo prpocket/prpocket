@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Glass } from "../glass";
 import { DockRoom } from "../page";
 import { useTheme } from "../theme";
-import { Icon, type IconName, isClaudes, text } from "../ui";
+import { Icon, type IconName, isAgents, text } from "../ui";
 
 /** Floats at the bottom of a Screen, clear of the home indicator, and tells the page how much room it takes. */
 function Float({ children }: { children: ReactNode }) {
@@ -34,10 +34,10 @@ export function Dock({ children, row = false }: { children: ReactNode; row?: boo
 }
 
 /** The one main action of a screen, always in reach. */
-export function DockBar(props: { icon: IconName; label: string; hint: string; onPress: () => void; solid?: boolean; working?: boolean; claude?: boolean }) {
+export function DockBar(props: { icon: IconName; label: string; hint: string; onPress: () => void; solid?: boolean; working?: boolean; agent?: boolean }) {
   const theme = useTheme();
-  const { solid = false, claude = isClaudes(props.icon) } = props;
-  const strong = claude ? theme.claudeStrong : theme.accentStrong;
+  const { solid = false, agent = isAgents(props.icon) } = props;
+  const strong = agent ? theme.agentStrong : theme.accentStrong;
   const color = solid ? "#ffffff" : theme.text;
   return (
     <Float>

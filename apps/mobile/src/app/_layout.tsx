@@ -2,6 +2,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, useColorScheme, View } from "react-native";
 
+import { useAgent, useStoredAgent } from "../agent";
 import { AuthProvider, useAuth } from "../auth/AuthProvider";
 import { useHeader } from "../header";
 import { inDemo } from "../inbox/demo-mode";
@@ -36,10 +37,12 @@ export default function RootLayout() {
 }
 
 function Screens() {
+  const { name: ai } = useAgent();
   const { session } = useAuth();
   const theme = useTheme();
   const header = useHeader();
   usePush(Boolean(session) && !inDemo());
+  useStoredAgent(session?.user.id);
   useWelcome(session?.user.id);
   if (session === undefined) {
     return (
@@ -56,9 +59,9 @@ function Screens() {
         <Stack.Screen name="pr/[id]/files" options={{ title: "Changes" }} />
         <Stack.Screen name="project/[owner]/[repo]" options={{ title: "" }} />
         <Stack.Screen name="issue/[id]" options={{ title: "Issue" }} />
-        <Stack.Screen name="run/[id]" options={{ title: "Claude run" }} />
+        <Stack.Screen name="run/[id]" options={{ title: `${ai} run` }} />
         <Stack.Screen name="compare/[id]" options={{ title: "Compare" }} />
-        <Stack.Screen name="setup/[id]" options={{ title: "Set up Claude" }} />
+        <Stack.Screen name="setup/[id]" options={{ title: `Set up ${ai}` }} />
         <Stack.Screen name="welcome" options={{ title: "Welcome", headerShown: false }} />
       </Stack.Protected>
       <Stack.Protected guard={session === null}>

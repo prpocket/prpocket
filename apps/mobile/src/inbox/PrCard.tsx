@@ -1,16 +1,17 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { AgentScope } from "../agent";
 import { go } from "../go";
 import { useTheme } from "../theme";
 import { Avatar, Icon, text } from "../ui";
 import { Badges } from "./Badges";
-import { BADGE_LABEL, knownBadges, RUN_LABEL, timeAgo } from "./logic";
+import { BADGE_LABEL, knownBadges, runLabel, timeAgo } from "./logic";
 import type { PrSummary } from "./types";
 
 export function PrCard({ pr, now }: { pr: PrSummary; now: number }) {
   const theme = useTheme();
   const where = `${pr.owner}/${pr.repo} #${pr.number}`;
-  const run = pr.activeRun ? RUN_LABEL[pr.activeRun.state] : null;
+  const run = pr.activeRun ? runLabel(pr.activeRun) : null;
   const updated = timeAgo(pr.updatedAt, now);
   const author = pr.role === "reviewer" ? pr.author : undefined;
   const spoken = [pr.title, where, author && `opened by ${author}`, ...knownBadges(pr.badges).map((b) => BADGE_LABEL[b]), run, pr.muted && "notifications muted", `updated ${updated}`];
@@ -49,12 +50,21 @@ export function PrCard({ pr, now }: { pr: PrSummary; now: number }) {
       )}
       <Badges badges={pr.badges} />
       {run && (
-        <View style={styles.row}>
-          <Icon name="sparkle-fill" size={14} color={theme.claudeMark} />
-          <Text style={[text.small, { color: theme.claude, fontWeight: "600" }]}>{run}</Text>
-        </View>
+        <AgentScope agent={pr.activeRun?.agent}>
+          <RunLine label={run} />
+        </AgentScope>
       )}
     </Pressable>
+  );
+}
+
+function RunLine({ label }: { label: string }) {
+  const theme = useTheme();
+  return (
+    <View style={styles.row}>
+      <Icon name="sparkle-fill" size={14} color={theme.agentMark} />
+      <Text style={[text.small, { color: theme.agent, fontWeight: "600" }]}>{label}</Text>
+    </View>
   );
 }
 

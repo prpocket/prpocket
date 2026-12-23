@@ -40,7 +40,7 @@ export function titleOf(asked: string): string {
 }
 
 /** What came of it, on one line. Whose words they are shows already. */
-export const resultOf = ({ result = "" }: Pick<RunLine, "result">): string => plainText(result).replace(/\s+/g, " ").trim().replace(/^Claude said: /, "");
+export const resultOf = ({ result = "" }: Pick<RunLine, "result">): string => plainText(result).replace(/\s+/g, " ").trim().replace(/^(Claude|Codex|Gemini) said: /, "");
 
 export function filterChats(chats: readonly Chat[], query: string): Chat[] {
   const parts = query.toLowerCase().split(/\s+/).filter(Boolean);

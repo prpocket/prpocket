@@ -2,6 +2,8 @@ import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
+import { agentOf } from "../../agents";
+import { useAgent, useSetup } from "../../agent";
 import { go } from "../../go";
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
@@ -13,7 +15,7 @@ import { useInstalled } from "../../inbox/useInstalled";
 import { useManageAhead } from "../../inbox/useManageAhead";
 import { useTalk } from "../../inbox/useTalk";
 import { CheckupCard } from "../../inbox/CheckupCard";
-import { ClaudeBar } from "../../inbox/ClaudeBar";
+import { AgentBar } from "../../inbox/AgentBar";
 import type { Talk } from "../../inbox/ConversationActions";
 import { ConversationCard } from "../../inbox/ConversationCard";
 import { Dock, DockBar } from "../../inbox/DockBar";
@@ -62,6 +64,8 @@ export default function PrScreen() {
 }
 
 function PullRequest({ opened }: { opened: string }) {
+  const agent = useAgent();
+  const { name: ai } = agent;
   const [known] = useState(knownNow);
   // Opened from a project it has a stand-in, until the server answers with the real one.
   const [id, setId] = useState(() => known.ids.get(opened) ?? opened);
@@ -188,6 +192,7 @@ function PullRequest({ opened }: { opened: string }) {
     }, [known, id, load]),
   );
 
+  const setup = useSetup(pr?.detail.setup);
   if (!pr) {
     const retry = () => {
       setProblem(null);
@@ -197,7 +202,7 @@ function PullRequest({ opened }: { opened: string }) {
   }
 
   const { now } = pr;
-  const detail = { ...pr.detail, threads };
+  const detail = { ...pr.detail, threads, setup: setup ?? pr.detail.setup };
   const failed = detail.checks.filter((c) => c.state === "failed").length;
   const mine = detail.role !== "reviewer";
   const waiting = detail.checks.some((c) => c.state === "waiting_approval");
@@ -207,7 +212,7 @@ function PullRequest({ opened }: { opened: string }) {
     setAttached((list) => (list.some((x) => x.id === a.id) ? list : [...list, a]));
     setAsking(true);
   };
-  const step = nextStep(detail, run, checkup.items, now);
+  const step = nextStep(detail, run, checkup.items, now, agent);
   const update = async () => {
     setUpdating(true);
     let failure: string | null = null;
@@ -245,8 +250,9 @@ function PullRequest({ opened }: { opened: string }) {
     setAsking(true);
   };
 
+  const atWork = [run, question].find((r) => r !== null && isWorking(r.state));
   return (
-    <Screen working={[run, question].some((r) => r !== null && isWorking(r.state))}>
+    <Screen working={atWork !== undefined} agent={agentOf(atWork ?? run ?? question).id}>
       <Stack.Screen
         options={{
           title: `#${detail.number}`,
@@ -335,7 +341,7 @@ function PullRequest({ opened }: { opened: string }) {
         {mine && tab !== "Comments" && !(run && isActive(run.state)) && <SquashBranch pr={detail} onDone={load} />}
         {mine && detail.setup.ready && detail.setup.outdated && (
           <TextButton
-            label="A better Claude workflow is available. Update"
+            label={"A better workflow is available. Update"}
             icon="zap"
             onPress={() => go({ pathname: "/setup/[id]", params: { id: detail.id } })}
           />
@@ -383,7 +389,7 @@ function PullRequest({ opened }: { opened: string }) {
       ) : picked && canAsk ? (
         <PickBar conversations={conversations} open={open} picked={picked} words={words} onPicked={setPicked} onAsk={askPicked} />
       ) : (
-        <ClaudeBar pr={detail} run={run} onAsk={() => setAsking(true)} />
+        <AgentBar pr={detail} run={run} onAsk={() => setAsking(true)} />
       )}
       {managing && (
         <ManageSheet
@@ -476,6 +482,7 @@ const reviewLook = (state: Reviewer["state"], theme: Theme): [IconName, string] 
 const openRun = (id: string, pr: PrDetail) => go({ pathname: "/run/[id]", params: { id, branch: pr.head.branch } });
 
 function Overview({ pr, run, question, checkup, onAsk }: { pr: PrDetail; run: RunView | null; question: RunView | null; checkup: Checkup; onAsk?: (a: Attachment) => void }) {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const description = plainText(pr.body);
   // Once the checks it was about pass, why it changed nothing is history. The Claude tab still has it.
@@ -488,7 +495,7 @@ function Overview({ pr, run, question, checkup, onAsk }: { pr: PrDetail; run: Ru
           <Card>
             <View style={styles.row}>
               <Icon name={finished.state === "confirmed" ? "check-circle-fill" : answered ? "comment-discussion" : "alert"} color={finished.state === "confirmed" || answered ? theme.success : theme.warning} />
-              <Text style={[text.strong, styles.grow, { color: theme.text }]}>{answered ? runLabel(finished) : `Last Claude run: ${runLabel(finished).replace(/^[A-Z]/, (c) => c.toLowerCase())}`}</Text>
+              <Text style={[text.strong, styles.grow, { color: theme.text }]}>{answered ? runLabel(finished) : `The last run: ${runLabel(finished).replace(/^[A-Z]/, (c) => c.toLowerCase())}`}</Text>
               <Icon name="chevron-right" color={theme.muted} />
             </View>
             <Text numberOfLines={3} style={[text.small, { color: theme.muted }]}>
@@ -661,6 +668,7 @@ interface PickBarProps {
 
 /** Takes the place of the Claude bar while the user ticks conversations. */
 function PickBar({ conversations, open, picked, words, onPicked, onAsk }: PickBarProps) {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const attach = (list: Conversation[]) => list.map(attachConversation).filter((a) => a !== null);
   const chosen = attach(conversations.filter((c) => picked.includes(c.id)));
@@ -676,7 +684,7 @@ function PickBar({ conversations, open, picked, words, onPicked, onAsk }: PickBa
           Too much for one request, by {over} characters. Untick something and ask about it next.
         </Text>
       )}
-      <Button icon="sparkle-fill" label={`Ask Claude about ${chosen.length}`} disabled={chosen.length === 0 || over > 0} onPress={() => onAsk(chosen)} />
+      <Button icon="sparkle-fill" label={`Ask ${ai} about ${chosen.length}`} disabled={chosen.length === 0 || over > 0} onPress={() => onAsk(chosen)} />
     </Dock>
   );
 }

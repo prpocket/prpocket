@@ -2,6 +2,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { useAgent, useSetup } from "../agent";
 import { Button } from "../Button";
 import { go } from "../go";
 import { useTheme } from "../theme";
@@ -44,6 +45,8 @@ function useWorks(): Work[] {
 
 /** Ask Claude without looking for the page first. What it is about follows the words, until the user chooses. */
 export function AskBox({ recent, onStarted }: { /** What the newest chat is about. */ recent?: string; onStarted: (run: RunView) => void }) {
+  const { id: agentId, name: ai } = useAgent();
+  const merges = agentId === "claude";
   const theme = useTheme();
   const { open: openInbox } = useSharedInbox();
   const works = useWorks();
@@ -69,22 +72,22 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
   const workId = work?.id ?? null;
   const { pr, issue, problem, retry } = useWork(work, turn);
   const open = useMemo(() => (pr ? openConversations(groupComments(pr.threads), login) : []), [pr, login]);
-  const offer = useMemo(() => (pr ? offerOf(pr, open) : null), [pr, open]);
+  const offer = useMemo(() => (pr ? offerOf(pr, open, merges) : null), [pr, open, merges]);
   const onAttached = (next: Attachment[]) => {
     // It belongs to this one, whatever the next words name.
     setPicked(workId);
     setOwn(next);
   };
   const readOnly = work?.kind === "review";
-  const setup = (pr ?? issue)?.setup;
+  const setup = useSetup((pr ?? issue)?.setup);
   const picks = usePicks(words, { offer, attached: own, onAttached, readOnly, setup });
   const { mode, attached } = picks;
 
   if (!work) {
     return (
-      <View style={[styles.note, { backgroundColor: theme.claudeSoft }]}>
-        <Text style={[text.small, { color: theme.text }]}>Claude works on your pull requests and issues. Once you have one, you can ask about it here.</Text>
-        <TextButton icon="repo" color={theme.claude} label="Find something to work on" onPress={() => go("/projects")} />
+      <View style={[styles.note, { backgroundColor: theme.agentSoft }]}>
+        <Text style={[text.small, { color: theme.text }]}>{ai} works on your pull requests and issues. Once you have one, you can ask about it here.</Text>
+        <TextButton icon="repo" color={theme.agent} label="Find something to work on" onPress={() => go("/projects")} />
       </View>
     );
   }
@@ -133,14 +136,14 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
             disabled={busy}
             hitSlop={6}
             onPress={() => setChoosing(true)}
-            style={[styles.about, { backgroundColor: theme.claudeSoft }]}
+            style={[styles.about, { backgroundColor: theme.agentSoft }]}
           >
-            <Icon name={WORK_ICON[work.kind]} size={14} color={theme.claude} />
+            <Icon name={WORK_ICON[work.kind]} size={14} color={theme.agent} />
             <Text numberOfLines={1} style={[text.small, styles.shrink, { color: theme.text }]}>
-              <Text style={{ fontWeight: "700", color: theme.claude }}>{workLabel(work)}</Text>
+              <Text style={{ fontWeight: "700", color: theme.agent }}>{workLabel(work)}</Text>
               {`  ${work.title}`}
             </Text>
-            {loaded || problem ? <Icon name="chevron-down" size={14} color={theme.claude} /> : <ActivityIndicator size="small" color={theme.claude} />}
+            {loaded || problem ? <Icon name="chevron-down" size={14} color={theme.agent} /> : <ActivityIndicator size="small" color={theme.agent} />}
           </Pressable>
         }
         words={words}
@@ -165,11 +168,11 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
         send={{ ready, onSend: () => void start() }}
       />
       {loaded && !setup?.ready ? (
-        <Button claude kind="quiet" icon="tools" label="Set up Claude here first" onPress={() => go({ pathname: "/setup/[id]", params: { id: work.id, ...(issue ? { issue: "1" } : {}) } })} />
+        <Button agent kind="quiet" icon="tools" label={`Set up ${ai} here first`} onPress={() => go({ pathname: "/setup/[id]", params: { id: work.id, ...(issue ? { issue: "1" } : {}) } })} />
       ) : blocked && words !== "" ? (
         <View style={[styles.note, { backgroundColor: theme.notice }]}>
           <Text style={[text.small, { color: theme.onNotice }]}>
-            {holds?.state === "staged" ? "Claude's last change here waits for you. Read it, then push or discard it, before you ask for another." : "Claude is already changing something here. You can still ask a question."}
+            {holds?.state === "staged" ? `${ai}'s last change here waits for you. Read it, then push or discard it, before you ask for another.` : `${ai} is already changing something here. You can still ask a question.`}
           </Text>
           <TextButton icon="eye" color={theme.onNotice} label="Open it" onPress={() => holds && go({ pathname: "/run/[id]", params: { id: holds.id } })} />
         </View>

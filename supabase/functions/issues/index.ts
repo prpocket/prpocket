@@ -1,3 +1,4 @@
+import { isAgent } from "../../../packages/agents/src/agents.ts";
 import { GitHubError } from "../../../packages/github/src/index.ts";
 import { AuthError } from "../_shared/auth.ts";
 import { ApiError } from "../_shared/errors.ts";
@@ -21,7 +22,8 @@ serve(async (request) => {
   const store = issueStore(db);
   const runs = runDeps(db, github);
   const setups = setupStore(db);
-  const deps: IssueDeps = { store, runs: runs.store, github, jira: publicJira(), setups };
+  const agent = new URL(request.url).searchParams.get("agent");
+  const deps: IssueDeps = { store, runs: runs.store, github, jira: publicJira(), setups, ...(isAgent(agent) ? { agent } : {}) };
   const to = issueRoute(request.method, request.url);
   if (to.name === "detail") startGitHub(github);
   try {

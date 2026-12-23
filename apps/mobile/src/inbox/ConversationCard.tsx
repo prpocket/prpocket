@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { useAgent } from "../agent";
 import { MONO, useTheme } from "../theme";
 import { Avatar, Card, Icon, text, TextButton } from "../ui";
 import { ConversationActions, type Talk } from "./ConversationActions";
@@ -25,6 +26,7 @@ interface Props {
 }
 
 export function ConversationCard({ conversation, now, talk, onAsk, pick }: Props) {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const [expanded, setExpanded] = useState(false);
   const { path, line, comments, resolved, outdated } = conversation;
@@ -66,7 +68,7 @@ export function ConversationCard({ conversation, now, talk, onAsk, pick }: Props
       ))}
       {!pick && (
         <ConversationActions conversation={conversation} talk={talk}>
-          {onAsk && <TextButton label="Ask Claude" icon="sparkle-fill" onPress={onAsk} />}
+          {onAsk && <TextButton label={`Ask ${ai}`} icon="sparkle-fill" onPress={onAsk} />}
         </ConversationActions>
       )}
     </Card>

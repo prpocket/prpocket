@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Text } from "react-native";
 
+import type { Agent } from "../agents";
+import { useAgent } from "../agent";
 import { useTheme } from "../theme";
 import { text } from "../ui";
 import { Composer } from "./Composer";
@@ -24,6 +26,8 @@ interface Props {
 
 /** Answer Claude about one run. Claude is told what was asked before and what it said. */
 export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
+  const agent = useAgent();
+  const { name: ai } = agent;
   const theme = useTheme();
   const [model, setModel] = useModel(start.model);
   const [words, setWords] = useState(start.words);
@@ -48,7 +52,7 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
   const over = words.trim().length - MAX_INSTRUCTION;
   return (
     // Stays open while sending, so the answer is never missed.
-    <Sheet title={another ? "Another try" : again ? "Run again" : "Reply to Claude"} onClose={() => !busy && onClose()}>
+    <Sheet title={another ? "Another try" : again ? "Run again" : `Reply to ${ai}`} onClose={() => !busy && onClose()}>
       {(error || over > 0) && (
         <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
           {error ?? `Too long by ${over} characters.`}
@@ -67,22 +71,22 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
         busy={busy}
         send={{ ready: words.trim() !== "" && over <= 0, onSend: () => void answer() }}
       />
-      <Text style={[text.small, { color: theme.muted }]}>{another ? ANOTHER : again ? hintAgain(run, mode, freshChecks) : hint(run, mode)}</Text>
+      <Text style={[text.small, { color: theme.muted }]}>{another ? anotherHint(agent) : again ? hintAgain(ai, run, mode, freshChecks) : hint(ai, run, mode)}</Text>
     </Sheet>
   );
 }
 
-const ANOTHER =
-  "Claude starts over and doesn't see its first change, so it may find another way. The first one is kept. Then you compare the two and push the better one. This uses your Claude limits once more.";
+const anotherHint = ({ name: ai, limits }: Agent): string =>
+  `${ai} starts over and doesn't see the first change, so it may find another way. The first one is kept. Then you compare the two and push the better one. This uses your ${limits} once more.`;
 
-function hintAgain(run: RunView, mode: RunMode, freshChecks: boolean): string {
-  const start = `These are the words from last time. Change them if you like.${freshChecks ? " Claude also gets what the failing checks say now." : ""}`;
+function hintAgain(ai: string, run: RunView, mode: RunMode, freshChecks: boolean): string {
+  const start = `These are the words from last time. Change them if you like.${freshChecks ? ` ${ai} also gets what the failing checks say now.` : ""}`;
   if (mode === "ask") return `${start} Anyone who can see your fork can read the answer in the run's log.`;
   return `${start} You review the change before it reaches ${run.issue ? "your branch" : "the PR"}.`;
 }
 
-function hint(run: RunView, mode: RunMode): string {
-  const before = "Claude knows what you asked before and what it said.";
+function hint(ai: string, run: RunView, mode: RunMode): string {
+  const before = `${ai} knows what you asked before and what was answered.`;
   if (mode === "ask") return `${before} Anyone who can see your fork can read the answer in the run's log.`;
   if (run.state === "staged") return `${before} It continues from this change. If that fails or you discard it, this change comes back.`;
   return `${before} You review the change before it reaches ${run.issue ? "your branch" : "the PR"}.`;

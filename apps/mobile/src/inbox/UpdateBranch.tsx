@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 
+import { useAgent } from "../agent";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { Card, Icon, text } from "../ui";
@@ -10,6 +11,7 @@ import type { PrDetail } from "./types";
 
 /** One tap for the commonest fix: take in the project's latest code, which runs the checks again. */
 export function UpdateBranch({ pr, onUpdated }: { pr: PrDetail; onUpdated: () => Promise<void> }) {
+  const { id, name: ai } = useAgent();
   const theme = useTheme();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +58,9 @@ export function UpdateBranch({ pr, onUpdated }: { pr: PrDetail; onUpdated: () =>
           </Text>
         </View>
         <Text style={[text.small, { color: theme.muted }]}>
-          The branch was not changed. Tap Ask Claude below and tell it to merge the project&apos;s latest code and resolve the conflicts.
+          {id === "claude"
+            ? "The branch was not changed. Tap Ask Claude below and tell it to merge the project's latest code and resolve the conflicts."
+            : `The branch was not changed. ${ai} can't make merges in PRPocket, so resolve the conflicts on GitHub.`}
         </Text>
       </Card>
     );

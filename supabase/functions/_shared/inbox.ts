@@ -1,5 +1,6 @@
 // The PR inbox. Storage and GitHub are injected, so it is testable offline.
 // Every store call takes the user id: nothing is ever looked up without it.
+import type { AgentId } from "../../../packages/agents/src/agents.ts";
 import { checkForkSetup, type ForkInspector, type SetupReport } from "../../../packages/agents/src/setup.ts";
 import {
   GitHubError,
@@ -101,8 +102,10 @@ export interface InboxDeps {
   /** A client holding this user's token. Only built when GitHub is needed. */
   github: () => Promise<InboxGitHub>;
   runs?: Pick<RunStore, "activeFor" | "latestFor">;
-  /** Forks that were ready for Claude a short while ago. */
+  /** Forks that were ready a short while ago. */
   setups?: SetupStore;
+  /** The AI the user chose. */
+  agent?: AgentId;
   now: () => number;
   /** PRs to read again in a refresh, although nothing says they changed. */
   readAgain?: (row: PrRow) => boolean;
@@ -147,14 +150,14 @@ export interface PrDetail extends PrSummary {
   /** Whether the user is on the project's team. Missing when GitHub did not say. */
   canTriage?: boolean;
   latestRun?: RunView;
-  /** The last question about this PR, with Claude's answer once there is one. */
+  /** The last question about this PR, with the answer once there is one. */
   latestQuestion?: RunView;
   head: { owner: string; repo: string; branch: string };
   threads: Omit<PullComment, "reviewState">[];
   checks: Check[];
-  /** Whether Claude can run in `home`. */
+  /** Whether Claude can run in `home`, and which agents have a key there. */
   setup: SetupReport;
-  /** Where Claude runs. Missing when the user has no fork of someone else's project yet. */
+  /** Where the AI runs. Missing when the user has no fork of someone else's project yet. */
   home?: Home;
   oneCommit?: OneCommit;
   /** Only while checks of the user's own PR fail, and something is known. */
@@ -439,9 +442,9 @@ export async function listPrs(
 
 type SetupReads = ForkInspector & Pick<GitHubRest, "findFork">;
 
-/** On someone else's PR Claude only reads, from the user's own copy of the project. */
-export const readingSetup = (github: SetupReads, row: Pick<PrRow, "owner" | "repo">, user: User, setups: SetupStore | undefined, now: number): Promise<FoundSetup> =>
-  rememberedSetup(setups, user.id, placeOf(false, row), now, () => findReadingSetup(github, row, user.login));
+/** On someone else's PR the AI only reads, from the user's own copy of the project. */
+export const readingSetup = (github: SetupReads, row: Pick<PrRow, "owner" | "repo">, user: User, setups: SetupStore | undefined, now: number, agent?: AgentId): Promise<FoundSetup> =>
+  rememberedSetup(setups, user.id, placeOf(false, row), now, () => findReadingSetup(github, row, user.login), agent);
 
 async function findReadingSetup(github: SetupReads, row: Pick<PrRow, "owner" | "repo">, login: string): Promise<FoundSetup> {
   let home: Home | null;
@@ -556,7 +559,7 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
       deps.runs?.latestFor(user.id, row.id, "ask"),
     ]),
   );
-  const reading = theirs ? early(readingSetup(github, row, user, deps.setups, deps.now())) : null;
+  const reading = theirs ? early(readingSetup(github, row, user, deps.setups, deps.now(), deps.agent)) : null;
   const follow = (tip: Tip) => {
     const { head, baseBranch } = tip;
     const checks = early(github.listChecks(row.owner, row.repo, tip.headSha));
@@ -566,7 +569,7 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
       checks,
       // Only the author is told what to do about them.
       failure: theirs ? undefined : early(checks.then((list) => failureFor(github, row, tip.headSha, list))),
-      setup: early(reading ?? (head ? rememberedSetup(deps.setups, user.id, placeOf(true, head), deps.now(), look) : look())),
+      setup: early(reading ?? (head ? rememberedSetup(deps.setups, user.id, placeOf(true, head), deps.now(), look, deps.agent) : look())),
       behind: early(head && baseBranch ? behindFor(github, row, baseBranch, head) : Promise.resolve(null)),
       // Someone else's branch is not the user's to rewrite.
       offer: theirs ? undefined : early(offerForPull(github, row, tip, user.login, () => checks)),

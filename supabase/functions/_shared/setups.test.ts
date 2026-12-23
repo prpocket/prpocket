@@ -61,3 +61,15 @@ test("a store that fails costs nothing but time", async () => {
   await forgetSetups(store, "u");
   assert.equal(placeOf(false, { owner: "Me", repo: "App" }), "for:me/app");
 });
+
+test("a setup remembered for one agent doesn't hide that another one's key was just saved", async () => {
+  const { store } = world();
+  const checks = good.setup.checks;
+  const place = placeOf(true, { owner: "me", repo: "app" });
+  const read = (agents: ("claude" | "codex")[], agent: "claude" | "codex") => rememberedSetup(store, "u", place, NOW, async () => ({ ...good, setup: { ready: true, version: 8, agents, checks } }), agent);
+  assert.deepEqual((await read(["claude"], "claude")).setup.agents, ["claude"]);
+  assert.deepEqual((await read(["claude"], "codex")).setup.agents, ["claude"]);
+  assert.deepEqual((await read(["claude", "codex"], "codex")).setup.agents, ["claude", "codex"]);
+  // Now that one is remembered, also for the other.
+  assert.deepEqual((await read([], "claude")).setup.agents, ["claude", "codex"]);
+});

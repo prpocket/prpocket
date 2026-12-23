@@ -455,11 +455,15 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   async getRunSteps(owner: string, repo: string, runId: number): Promise<JobStep[]> {
     const data = await this.orNull(`${repoPath(owner, repo)}/actions/runs/${runId}/jobs`, [403, 404]);
     const jobs = data === null ? [] : list(data, "jobs");
-    // A workflow with several jobs skips those that weren't asked for.
-    const job = jobs.find((j) => (j as { conclusion?: unknown }).conclusion !== "skipped") ?? jobs[0];
-    const { steps } = (job ?? {}) as { steps?: unknown };
+    // A workflow with several jobs skips those that weren't asked for. A second one continues the first, on a machine of its own.
+    const steps = jobs
+      .filter((j) => (j as { conclusion?: unknown }).conclusion !== "skipped")
+      .flatMap((j, i) => {
+        const own = (j as { steps?: unknown }).steps;
+        return (Array.isArray(own) ? own : []).filter((s) => i === 0 || !/^(set up|complete) job$/i.test(str(s, "name")));
+      });
     const time = (value: unknown) => (typeof value === "string" ? value : null);
-    return (Array.isArray(steps) ? steps : []).map((s) => ({
+    return steps.map((s) => ({
       name: str(s, "name"),
       status: str(s, "status"),
       conclusion: time(s.conclusion),

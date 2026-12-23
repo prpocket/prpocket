@@ -1,3 +1,4 @@
+import { AGENT_IDS, type AgentId, AGENTS, TAKES_AGENT } from "./agents.ts";
 import { FIX_WORKFLOW, stagingBranchFor } from "./index.ts";
 import { WORKFLOW_VERSION } from "./workflow.ts";
 
@@ -18,16 +19,38 @@ export interface SetupCheck {
 }
 
 export interface SetupReport {
-  /** True when nothing is known to be missing. "unknown" checks may still fail a run. */
+  /** True when nothing is known to be missing for Claude. "unknown" checks may still fail a run. For the others, see `readyFor`. */
   ready: boolean;
   /** The workflow works, but a newer one is available. */
   outdated?: boolean;
   /** Which of our versions the workflow is. 0 when it doesn't say. */
   version?: number;
+  /** The agents that have a key here. Missing when the names of secrets can't be read. */
+  agents?: AgentId[];
   checks: SetupCheck[];
 }
 
-const SECRETS = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
+const SECRETS = AGENTS.claude.secrets;
+
+/** Whether this agent can work there. Claude also runs on older copies of the workflow. */
+export function readyFor(setup: SetupReport, agent: AgentId): boolean {
+  if (agent === "claude") return setup.ready;
+  return (
+    setup.checks.every((c) => c.id === "secret" || c.id === "claude-app" || c.status !== "missing") &&
+    (setup.version ?? 0) >= TAKES_AGENT && (setup.agents ?? []).includes(agent)
+  );
+}
+
+/** What is missing for this agent, in words for the user. */
+export function missingFor(setup: SetupReport, agent: AgentId): string {
+  const { name, secrets } = AGENTS[agent];
+  const found = setup.checks.filter((c) => c.status === "missing" && (agent === "claude" || c.id !== "secret")).map((c) => c.message);
+  if (agent !== "claude") {
+    if (setup.checks.some((c) => c.id === "workflow-file" && c.status === "ok") && (setup.version ?? 0) < TAKES_AGENT) found.push(`${name} needs the newer PRPocket workflow. Update it on the setup page.`);
+    if (setup.agents && !setup.agents.includes(agent)) found.push(`Save ${secrets.join(" or ")} as an Actions secret on your fork.`);
+  }
+  return found.join(" ");
+}
 const PATH = `.github/workflows/${FIX_WORKFLOW}`;
 
 export async function checkForkSetup(github: ForkInspector, owner: string, repo: string): Promise<SetupReport> {
@@ -69,5 +92,6 @@ export async function checkForkSetup(github: ForkInspector, owner: string, repo:
 
   const outdated = file !== null && !file.includes(WORKFLOW_VERSION);
   const version = Number(/^# prpocket-workflow: (\d+)\s*$/m.exec(file ?? "")?.[1] ?? 0);
-  return { ready: checks.every((c) => c.status !== "missing"), outdated, version, checks };
+  const agents = secrets === null ? {} : { agents: AGENT_IDS.filter((id) => AGENTS[id].secrets.some((name) => secrets.includes(name))) };
+  return { ready: checks.every((c) => c.status !== "missing"), outdated, version, ...agents, checks };
 }

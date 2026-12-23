@@ -2,13 +2,15 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
 
+import type { AgentId } from "../../agents";
+import { AgentScope, ChosenScope, chosenAgent, useAgent } from "../../agent";
 import { go } from "../../go";
 import { Button } from "../../Button";
 import { DiffFile } from "../../inbox/Diff";
 import { Bubble, EarlierTurns } from "../../inbox/EarlierTurns";
 import { againOf } from "../../inbox/history";
 import { historyWarning, isActive, mergeNote, onlyAnswered, plainText, runLabel } from "../../inbox/logic";
-import { type ModelPick, modelLabel, strongerTry } from "../../inbox/models";
+import { badKey, type ModelPick, modelLabel, strongerTry } from "../../inbox/models";
 import { OtherTry } from "../../inbox/OtherTry";
 import { ReplyPill } from "../../inbox/ReplyPill";
 import { ReplySheet } from "../../inbox/ReplySheet";
@@ -33,10 +35,18 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "Something wen
 export default function RunScreen() {
   const { id, branch } = useLocalSearchParams<{ id: string; branch?: string }>();
   // Starts over for another run: choosing one of two tries can land on the page that showed the other.
-  return <Run key={id} id={id} branch={branch} />;
+  const [agent, setAgent] = useState<{ of: string; is?: AgentId }>({ of: id, is: chosenAgent() });
+  const onAgent = useCallback((is?: AgentId) => setAgent({ of: id, is }), [id]);
+  // The page is about whoever did this, whichever AI the user would choose now.
+  return (
+    <AgentScope agent={agent.is}>
+      <Run key={id} id={id} branch={branch} onAgent={onAgent} />
+    </AgentScope>
+  );
 }
 
-function Run({ id, branch }: { id: string; branch?: string }) {
+function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (agent?: AgentId) => void }) {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const [run, setRun] = useState<RunView | null>(null);
   const [diff, setDiff] = useState<RunDiff | null>(null);
@@ -53,11 +63,12 @@ function Run({ id, branch }: { id: string; branch?: string }) {
       prSource.getRun(id).then(
         (next) => {
           setRun(next);
+          onAgent(next.agent);
           setError(null);
         },
         (e) => setError(message(e)),
       ),
-    [id],
+    [id, onAgent],
   );
   useEffect(() => {
     void load();
@@ -119,7 +130,7 @@ function Run({ id, branch }: { id: string; branch?: string }) {
     );
   };
   const discard = () =>
-    Alert.alert("Discard this run?", `${staged || aside ? "Claude's change is deleted. " : ""}${aside ? "The other try stays. " : run?.replaces ? "Its earlier change comes back. " : run?.other ? "The other try comes back. " : ""}${run?.issue ? "Nothing is pushed." : "Your pull request stays as it is."}`, [
+    Alert.alert("Discard this run?", `${staged || aside ? `${ai}'s change is deleted. ` : ""}${aside ? "The other try stays. " : run?.replaces ? "Its earlier change comes back. " : run?.other ? "The other try comes back. " : ""}${run?.issue ? "Nothing is pushed." : "Your pull request stays as it is."}`, [
       { text: "Keep", style: "cancel" },
       { text: "Discard", style: "destructive", onPress: () => void act(() => prSource.discardRun(id), () => router.back()) },
     ]);
@@ -147,7 +158,7 @@ function Run({ id, branch }: { id: string; branch?: string }) {
 
   return (
     <Screen working={working}>
-      <Stack.Screen options={{ title: ask ? "Question" : staged || aside ? "Changes" : "Claude run" }} />
+      <Stack.Screen options={{ title: ask ? "Question" : staged || aside ? "Changes" : `${ai} run` }} />
       <PageScroll contentContainerStyle={styles.content}>
         {error && (
           <Card>
@@ -166,7 +177,7 @@ function Run({ id, branch }: { id: string; branch?: string }) {
           <Card>
             <View style={styles.row}>
               {working ? (
-                <ActivityIndicator color={theme.claudeMark} />
+                <ActivityIndicator color={theme.agentMark} />
               ) : (
                 <Icon
                   name={answered ? "comment-discussion" : run.state === "failed" ? "alert" : run.state === "discarded" ? "trash" : run.state === "replaced" ? "history" : aside ? "git-compare" : "check-circle-fill"}
@@ -185,33 +196,37 @@ function Run({ id, branch }: { id: string; branch?: string }) {
                 {plainText(run.reason)}
               </Text>
             )}
-            {run.logUrl && run.reason?.includes("CLAUDE_CODE_OAUTH_TOKEN") && (
-              <TextButton link label="Replace the token" icon="key" onPress={() => openLink(`${run.logUrl!.split("/actions/")[0]}/settings/secrets/actions`)} />
+            {run.logUrl && badKey(run) && (
+              <TextButton link label="Replace the key" icon="key" onPress={() => openLink(`${run.logUrl!.split("/actions/")[0]}/settings/secrets/actions`)} />
             )}
             {model && <Text style={[text.small, { color: theme.muted }]}>Model: {model}</Text>}
             {run.logUrl && <TextButton link label="Run log on GitHub" icon="link-external" onPress={() => openLink(run.logUrl!)} />}
-            {run.state === "failed" && run.replaces && <TextButton link label="Open Claude's earlier change" icon="history" onPress={() => openRun(run.replaces!)} />}
+            {run.state === "failed" && run.replaces && <TextButton link label={`Open ${ai}'s earlier change`} icon="history" onPress={() => openRun(run.replaces!)} />}
           </Card>
         )}
         {run?.answer && (
           <Card>
             <View style={styles.row}>
-              <Icon name="sparkle-fill" size={18} color={theme.claudeMark} />
-              <Text accessibilityRole="header" style={[text.strong, { color: theme.claude }]}>
-                Claude
+              <Icon name="sparkle-fill" size={18} color={theme.agentMark} />
+              <Text accessibilityRole="header" style={[text.strong, { color: theme.agent }]}>
+                {ai}
               </Text>
             </View>
             <Text selectable style={[text.body, { color: theme.text }]}>
               {plainText(run.answer)}
             </Text>
             {run.readSha && (
-              <Text style={[text.small, { color: theme.muted }]}>Claude read commit {run.readSha.slice(0, 7)} and ran nothing. It can be wrong, so read the changes yourself before you decide.</Text>
+              <Text style={[text.small, { color: theme.muted }]}>{ai} read commit {run.readSha.slice(0, 7)} and could change nothing. It can be wrong, so read the changes yourself before you decide.</Text>
             )}
           </Card>
         )}
         {run?.report && <ReportCard report={run.report} />}
         {run && <OtherTry run={run} onOpen={openRun} />}
-        {canReply && !ask && <ReplyPill onPress={() => setReply({ mode: "change", words: "" })} />}
+        {canReply && !ask && (
+          <ChosenScope>
+            <ReplyPill onPress={() => setReply({ mode: "change", words: "" })} />
+          </ChosenScope>
+        )}
         {staged && !run.other && !diff?.merge && <TextButton icon="git-compare" label="Ask for another try and compare" onPress={() => void anotherTry(run)} />}
         {stronger && <TextButton icon="zap" label="Try again with a stronger model" onPress={() => setReply({ ...stronger, model: "stronger" })} />}
 
@@ -258,13 +273,15 @@ function Run({ id, branch }: { id: string; branch?: string }) {
               <DiffFile key={file.path} file={file} wrap={wrap} />
             ))}
             {staged && run.prId && (
-              <SecondOpinion
-                key={run.id}
-                run={run}
-                prId={run.prId}
-                onOpen={(question) => go({ pathname: "/run/[id]", params: { id: question.id, branch } })}
-                onFix={(question) => setReply({ to: question, mode: "change", words: "Fix the problems you found." })}
-              />
+              <ChosenScope>
+                <SecondOpinion
+                  key={run.id}
+                  run={run}
+                  prId={run.prId}
+                  onOpen={(question) => go({ pathname: "/run/[id]", params: { id: question.id, branch } })}
+                  onFix={(question) => setReply({ to: question, mode: "change", words: "Fix the problems you found." })}
+                />
+              </ChosenScope>
             )}
             {diff.message && !(combine && diff.oneCommit) && (
               <Card>
@@ -301,21 +318,25 @@ function Run({ id, branch }: { id: string; branch?: string }) {
       )}
       {ask && canReply && (
         <Dock row>
-          <ReplyPill fill onPress={() => setReply({ mode: run.readSha ? "ask" : "change", words: "" })} />
+          <ChosenScope>
+            <ReplyPill fill onPress={() => setReply({ mode: run.readSha ? "ask" : "change", words: "" })} />
+          </ChosenScope>
           {run.state === "answered" && !run.readSha && <Button icon="pencil" label="Do it" fill onPress={() => setReply({ mode: "change", words: "Make the change you described." })} />}
         </Dock>
       )}
       {reply && run?.prId && (
-        <ReplySheet
-          run={reply.to ?? run}
-          prId={run.prId}
-          start={reply}
-          onClose={() => setReply(null)}
-          onStarted={(started) => {
-            setReply(null);
-            openRun(started.id);
-          }}
-        />
+        <ChosenScope>
+          <ReplySheet
+            run={reply.to ?? run}
+            prId={run.prId}
+            start={reply}
+            onClose={() => setReply(null)}
+            onStarted={(started) => {
+              setReply(null);
+              openRun(started.id);
+            }}
+          />
+        </ChosenScope>
       )}
       {run?.state === "confirmed" && (
         <Dock row>

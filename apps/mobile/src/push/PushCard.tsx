@@ -2,6 +2,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Alert, Linking, StyleSheet, Text, View } from "react-native";
 
+import { useAgent } from "../agent";
 import { LoadNote } from "../inbox/LoadNote";
 import { useTheme } from "../theme";
 import { Card, text, Toggle } from "../ui";
@@ -11,6 +12,7 @@ import { useChoices } from "./useChoices";
 
 /** The switch for notifications in Settings. */
 export function PushCard() {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const [on, setOn] = useState(pushIsOnNow);
   /** Where the switch is going while the server is told, which can take some seconds. */
@@ -53,7 +55,7 @@ export function PushCard() {
         <Toggle label="Notify me" value={going ?? on} onValueChange={(next) => void change(next)} disabled={busy || (problem !== null && !on)} />
       </View>
       <Text style={[text.small, { color: theme.muted }]}>
-        {problem ?? (on && choices ? "News can take a few minutes to arrive. These choices count for all your phones." : "When Claude finishes, a maintainer writes, a review is requested, a check fails, or your pull request has a conflict or is approved. It can take a few minutes.")}
+        {problem ?? (on && choices ? "News can take a few minutes to arrive. These choices count for all your phones." : `When ${ai} finishes, a maintainer writes, a review is requested, a check fails, or your pull request has a conflict or is approved. It can take a few minutes.`)}
       </Text>
       {on && <LoadNote problem={unread && `Could not load your choices. ${unread}`} now={0} onRetry={() => void load()} />}
       {on && choices && (

@@ -1,3 +1,4 @@
+import { agentOf } from "../agents.ts";
 import type { PrDetail, Badge, PrCheck, PrSummary, PrThread, Reviewer, Role, RunView } from "./types.ts";
 import { dropHidden, showHidden } from "./visible.ts";
 
@@ -16,15 +17,16 @@ export const BADGE_LABEL: Record<Badge, string> = {
   new_commits: "New commits",
 };
 
+/** Without a name, for where it is clear who is meant. */
 export const RUN_LABEL: Record<RunView["state"], string> = {
-  queued: "Claude is starting",
-  running: "Claude is working",
-  staged: "Claude's change is ready",
+  queued: "Starting",
+  running: "Working",
+  staged: "The change is ready",
   confirmed: "Pushed to the PR",
   failed: "No change made",
   unknown: "Status unknown",
   discarded: "Discarded",
-  answered: "Claude answered",
+  answered: "Answered",
   replaced: "Continued in a follow-up",
   aside: "Set aside, next to another try",
 };
@@ -33,7 +35,7 @@ const ASKING = /^(what|what's|whats|why|how|where|who|when|which|is|are|was|were
 const TELL = /^(explain|describe|summari[sz]e|tell me|show me)\b/i;
 const CHANGING = /\b(fix|add|remove|make|rename|replace|change it)\b/i;
 
-/** Whether these words only want an answer. Claude would be sent to change code for them otherwise. */
+/** Whether these words only want an answer. The AI would be sent to change code for them otherwise. */
 export function wantsAnswer(words: string): boolean {
   const said = words.trim();
   const asked = said.replace(/^((please|can you|could you|would you|will you)\s+)+/i, "");
@@ -45,18 +47,23 @@ export function wantsAnswer(words: string): boolean {
   return said.endsWith("?") || (/^(what|why|how)/i.test(said) && !CHANGING.test(said));
 }
 
-/** A question that was sent as a change: Claude answered it, and rightly changed nothing. */
+/** The agent's own words, which the server puts its name in front of. Null when the reason is not from the agent. */
+export const saidOf = (reason: string): string | null => /^(?:Claude|Codex|Gemini) said:\s*([\s\S]*)$/.exec(reason)?.[1] ?? null;
+
+/** A question that was sent as a change: the agent answered it, and rightly changed nothing. */
 export const onlyAnswered = ({ state, mode, instruction = "", reason = "" }: Pick<RunView, "state" | "mode"> & Partial<Pick<RunView, "instruction" | "reason">>): boolean =>
-  state === "failed" && mode !== "ask" && reason.startsWith("Claude said:") && wantsAnswer(instruction.split("\n")[0]);
+  state === "failed" && mode !== "ask" && saidOf(reason) !== null && wantsAnswer(instruction.split("\n")[0]);
 
-export const runLabel = (run: Pick<RunView, "state" | "mode"> & Partial<Pick<RunView, "instruction" | "reason">>): string =>
-  onlyAnswered(run) ? RUN_LABEL.answered : labelOf(run);
-
-const labelOf = ({ state, mode }: Pick<RunView, "state" | "mode">): string =>
-  mode !== "ask" ? (RUN_LABEL[state] ?? state)
-  : state === "running" ? "Claude is reading the code"
-  : state === "failed" ? "No answer"
-  : (RUN_LABEL[state] ?? state);
+export function runLabel(run: Pick<RunView, "state" | "mode"> & Partial<Pick<RunView, "instruction" | "reason" | "agent">>): string {
+  const { state, mode } = run;
+  const { name } = agentOf(run);
+  if (state === "answered" || onlyAnswered(run)) return `${name} answered`;
+  if (state === "queued") return `${name} is starting`;
+  if (state === "running") return mode === "ask" ? `${name} is reading the code` : `${name} is working`;
+  if (state === "staged") return `${name}'s change is ready`;
+  if (state === "failed" && mode === "ask") return "No answer";
+  return RUN_LABEL[state] ?? state;
+}
 
 /** Badges this version of the app knows. A newer backend may send more. */
 export const knownBadges = (badges: readonly Badge[]): Badge[] => badges.filter((b) => ORDER.includes(b));
@@ -309,8 +316,8 @@ export function timeAgo(iso: string, now: number): string {
 }
 
 /** Why a merge of hundreds of files shows only a few. */
-export function mergeNote({ from, otherFiles }: { from: string; otherFiles: number }, shown: number): string {
+export function mergeNote({ from, otherFiles }: { from: string; otherFiles: number }, shown: number, ai = "Claude"): string {
   const rest = otherFiles === 1 ? "The other file only takes in" : `The other ${otherFiles} files only take in`;
   const others = otherFiles > 0 ? ` ${rest} the project's latest code, exactly as it is there.` : "";
-  return (shown === 0 ? `Claude merged ${from}, and nothing needed a decision.` : `Claude merged ${from}. Check the ${shown === 1 ? "file" : "files"} below.`) + others;
+  return (shown === 0 ? `${ai} merged ${from}, and nothing needed a decision.` : `${ai} merged ${from}. Check the ${shown === 1 ? "file" : "files"} below.`) + others;
 }

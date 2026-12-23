@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasClaude, inShort, planOf } from "./plan.ts";
+import { hasAgent, inShort, planOf } from "./plan.ts";
 import type { PrSummary, RunView } from "./types.ts";
 
 const run = (state: RunView["state"]): RunView => ({ id: "r", state, instruction: "", createdAt: "" });
@@ -15,7 +15,7 @@ test("the plan starts with a finished change, then goes by urgency, and leaves o
     pr("busy", ["ci_failing"], { activeRun: run("running") }),
   ];
   assert.deepEqual(planOf(items).map((p) => p.id), ["staged", "reply", "ci"]);
-  assert.deepEqual(items.filter(hasClaude).map((p) => p.id), ["busy"]);
+  assert.deepEqual(items.filter(hasAgent).map((p) => p.id), ["busy"]);
   assert.deepEqual(planOf([]), []);
 });
 

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Alert, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { useAgent } from "../agent";
 import { useAuth } from "../auth/AuthProvider";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
@@ -23,6 +24,7 @@ interface Props {
 
 /** Answers an issue as the user, and closes it when they are allowed to. */
 export function AnswerSheet({ issue, body, onBody, onClose, onDone }: Props) {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const { signOut } = useAuth();
   const [busy, setBusy] = useState<CloseReason | "answer" | null>(null);
@@ -90,7 +92,7 @@ export function AnswerSheet({ issue, body, onBody, onClose, onDone }: Props) {
         onChangeText={onBody}
         style={[styles.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.border }]}
       />
-      {claudes && !body.includes(claudes) && <TextButton icon="sparkle-fill" label="Start from Claude's answer" disabled={busy !== null} onPress={() => onBody(insertReply(body, claudes))} />}
+      {claudes && !body.includes(claudes) && <TextButton icon="sparkle-fill" label={`Start from ${ai}'s answer`} disabled={busy !== null} onPress={() => onBody(insertReply(body, claudes))} />}
       <SavedReplies body={body} onBody={onBody} disabled={busy !== null} />
       <Button label="Post answer" busy={busy === "answer"} disabled={!words || busy !== null} onPress={() => confirm(null)} />
       {issue.canClose && issue.open && (

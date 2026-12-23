@@ -1,4 +1,5 @@
 // Copied from docs/API.md section 3.
+import type { AgentId } from "../agents.ts";
 import type { EditSource, Reaction } from "./edit.ts";
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
 import type { TicketInfo, TicketSource } from "./tickets.ts";
@@ -39,10 +40,12 @@ export interface RunView {
   state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded" | "answered" | "replaced" | "aside";
   mode?: RunMode;
   model?: RunModel;
+  /** Who does it. Missing for Claude. */
+  agent?: AgentId;
   /** The last question about a change that waits to be pushed. Only GET /runs/:id sends it. */
   question?: RunView;
   /** The other of two tries at the same task. Only GET /runs/:id sends it. */
-  other?: Pick<RunView, "id" | "state" | "model" | "createdAt">;
+  other?: Pick<RunView, "id" | "state" | "model" | "agent" | "createdAt">;
   report?: RunReport;
   /** Claude's answer to a question, as Markdown. */
   answer?: string;
@@ -80,7 +83,7 @@ export interface RunAbout {
 }
 
 /** A run in the history. `getRun` has the rest. */
-export interface RunLine extends Pick<RunView, "id" | "prId" | "mode" | "state" | "about" | "branch" | "createdAt"> {
+export interface RunLine extends Pick<RunView, "id" | "prId" | "mode" | "state" | "agent" | "about" | "branch" | "createdAt"> {
   /** The earlier run it answers. Missing from an older backend. */
   follows?: string;
   /** The start of what the user asked. */
@@ -150,9 +153,14 @@ export interface PrCheck {
 }
 
 export interface SetupReport {
+  /** For Claude. `setupFor` says it for the agent the user chose. */
   ready: boolean;
   /** The workflow works, but a newer one is available. */
   outdated?: boolean;
+  /** Which version of the workflow is there. Missing from an older backend, like `agents`. */
+  version?: number;
+  /** The agents that have a key there. */
+  agents?: AgentId[];
   checks: { id: string; status: "ok" | "missing" | "unknown"; message: string }[];
 }
 

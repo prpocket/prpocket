@@ -2,6 +2,7 @@ import { useFocusEffect } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from "react-native";
 
+import { useAgent } from "../../../agent";
 import { Button } from "../../../Button";
 import { go } from "../../../go";
 import { ActivityRow } from "../../../inbox/ActivityRow";
@@ -36,6 +37,7 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hou
 
 /** Ask Claude about any pull request or issue, and find every chat with it again. */
 export default function ClaudeScreen() {
+  const { name: ai } = useAgent();
   const theme = useTheme();
   const { waiting, working, week, items, more, loaded, filter, error, refreshing, loadingMore, now, show, load, refresh, choose, loadMore } = useSharedActivity();
   const login = useLogin();
@@ -90,7 +92,7 @@ export default function ClaudeScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.accent} />}
         ListHeaderComponent={
           <View style={styles.header}>
-            <Text style={[styles.greeting, { color: theme.claude }]}>{greeting(new Date(now).getHours(), login)}</Text>
+            <Text style={[styles.greeting, { color: theme.agent }]}>{greeting(new Date(now).getHours(), login)}</Text>
             <AskBox
               recent={newest?.prId}
               onStarted={(run) => {
@@ -106,7 +108,7 @@ export default function ClaudeScreen() {
                 {!loaded && <Button kind="quiet" label="Try again" onPress={() => void load()} />}
               </View>
             )}
-            {!loaded && !error && <ActivityIndicator style={styles.loading} color={theme.claude} accessibilityLabel="Loading your chats" />}
+            {!loaded && !error && <ActivityIndicator style={styles.loading} color={theme.agent} accessibilityLabel="Loading your chats" />}
             <Week week={week} />
           </View>
         }
@@ -116,7 +118,7 @@ export default function ClaudeScreen() {
               <Text accessibilityRole="header" style={[text.strong, { color: theme.text }]}>
                 No chats yet
               </Text>
-              <Text style={[text.body, styles.middle, { color: theme.muted }]}>Write above, or tap one of the ideas. What Claude answers and changes stays here.</Text>
+              <Text style={[text.body, styles.middle, { color: theme.muted }]}>Write above, or tap one of the ideas. What {ai} answers and changes stays here.</Text>
             </View>
           ) : undefined
         }
