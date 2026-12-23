@@ -7,6 +7,7 @@ import { go } from "../../../go";
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
 import { ApiError } from "../../../inbox/http";
+import { inDemo } from "../../../inbox/demo-mode";
 import { LoadNote } from "../../../inbox/LoadNote";
 import { forgetModel } from "../../../inbox/ModelChoice";
 import { forget, keep, knownNow } from "../../../inbox/remember";
@@ -33,6 +34,7 @@ export default function SettingsScreen() {
   const { session, signOut } = useAuth();
   const [known] = useState(knownNow);
   const [me, setMe] = useState(known.me);
+  const [demo] = useState(inDemo);
   const login = me?.login ?? known.saved.login;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"sign-out" | "delete" | null>(null);
@@ -120,33 +122,41 @@ export default function SettingsScreen() {
         <SectionTitle>Account</SectionTitle>
         <Card>
           {login && (
-            <View accessible accessibilityLabel={`Signed in as ${login}`} style={styles.row}>
+            <View accessible accessibilityLabel={demo ? "You are looking at the demo" : `Signed in as ${login}`} style={styles.row}>
               <Avatar login={login} size={40} />
               <View style={styles.grow}>
-                <Text style={[text.small, { color: theme.muted }]}>Signed in as</Text>
+                <Text style={[text.small, { color: theme.muted }]}>{demo ? "In the demo you are" : "Signed in as"}</Text>
                 <Text style={[text.strong, { color: theme.text }]}>{login}</Text>
               </View>
             </View>
           )}
           {!login && !error && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading your account" />}
           <LoadNote problem={error} now={0} onRetry={() => void load()} />
-          <Button kind="quiet" icon="sign-out" label="Sign out" busy={busy === "sign-out"} disabled={busy === "delete"} onPress={confirmSignOut} />
+          {demo ? (
+            <Button icon="mark-github" label="Leave the demo and sign in" onPress={() => void signOut()} />
+          ) : (
+            <Button kind="quiet" icon="sign-out" label="Sign out" busy={busy === "sign-out"} disabled={busy === "delete"} onPress={confirmSignOut} />
+          )}
         </Card>
 
         <SectionTitle>Notifications</SectionTitle>
         <PushCard />
 
-        <SectionTitle>GitHub access</SectionTitle>
-        <Card>
-          {me && (
-            <Text style={[text.body, { color: theme.text }]}>
-              {me.installations.length > 0
-                ? `PRPocket is installed on ${me.installations.join(", ")}.`
-                : "PRPocket isn't installed on any account yet. You need it only for repositories where Claude should work."}
-            </Text>
-          )}
-          <TextButton link icon="link-external" label="Choose accounts and repositories" onPress={() => openLink(INSTALL_URL)} />
-        </Card>
+        {!demo && (
+          <>
+            <SectionTitle>GitHub access</SectionTitle>
+            <Card>
+              {me && (
+                <Text style={[text.body, { color: theme.text }]}>
+                  {me.installations.length > 0
+                    ? `PRPocket is installed on ${me.installations.join(", ")}.`
+                    : "PRPocket isn't installed on any account yet. You need it only for repositories where Claude should work."}
+                </Text>
+              )}
+              <TextButton link icon="link-external" label="Choose accounts and repositories" onPress={() => openLink(INSTALL_URL)} />
+            </Card>
+          </>
+        )}
 
         <SectionTitle>What PRPocket can and can&apos;t do</SectionTitle>
         <Card>
@@ -166,17 +176,21 @@ export default function SettingsScreen() {
           <TextButton link icon="mark-github" label="Source code and ideas" onPress={() => openLink(REPO_URL)} />
         </Card>
 
-        <SectionTitle>Delete</SectionTitle>
-        <Card>
-          <Text style={[text.small, { color: theme.muted }]}>Removes everything PRPocket stores about you. Nothing on GitHub changes. To take away its access too, uninstall it under GitHub access above.</Text>
-          <TextButton
-            icon="trash"
-            color={theme.danger}
-            label={busy === "delete" ? "Deleting…" : "Delete my account and data"}
-            disabled={busy !== null}
-            onPress={confirmDelete}
-          />
-        </Card>
+        {!demo && (
+          <>
+            <SectionTitle>Delete</SectionTitle>
+            <Card>
+              <Text style={[text.small, { color: theme.muted }]}>Removes everything PRPocket stores about you. Nothing on GitHub changes. To take away its access too, uninstall it under GitHub access above.</Text>
+              <TextButton
+                icon="trash"
+                color={theme.danger}
+                label={busy === "delete" ? "Deleting…" : "Delete my account and data"}
+                disabled={busy !== null}
+                onPress={confirmDelete}
+              />
+            </Card>
+          </>
+        )}
       </PageScroll>
     </Screen>
   );

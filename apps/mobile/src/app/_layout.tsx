@@ -4,6 +4,7 @@ import { ActivityIndicator, useColorScheme, View } from "react-native";
 
 import { AuthProvider, useAuth } from "../auth/AuthProvider";
 import { useHeader } from "../header";
+import { inDemo } from "../inbox/demo-mode";
 import { usePush } from "../push/push";
 import { useTheme } from "../theme";
 import { useWelcome } from "../welcome";
@@ -38,7 +39,7 @@ function Screens() {
   const { session } = useAuth();
   const theme = useTheme();
   const header = useHeader();
-  usePush(Boolean(session));
+  usePush(Boolean(session) && !inDemo());
   useWelcome(session?.user.id);
   if (session === undefined) {
     return (

@@ -4,6 +4,7 @@ import * as SecureStore from "expo-secure-store";
 import { useEffect } from "react";
 import { Platform } from "react-native";
 
+import { inDemo } from "../inbox/demo-mode";
 import { prSource } from "../inbox/source";
 import { pathOf } from "./logic";
 
@@ -17,7 +18,8 @@ const projectId = (): string | undefined => Constants.expoConfig?.extra?.eas?.pr
 
 /** Why this phone can't have notifications, or null when it can. */
 export const pushProblem = (): string | null =>
-  !supported ? "Notifications don't work in Expo Go on this phone. They need the installed app."
+  inDemo() ? "The demo has no notifications. Sign in to turn them on."
+  : !supported ? "Notifications don't work in Expo Go on this phone. They need the installed app."
   : !projectId() ? "This copy of PRPocket isn't set up for notifications yet."
   : null;
 

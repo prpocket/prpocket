@@ -1,0 +1,462 @@
+// The demo: made-up pull requests that answer like real ones. Nothing leaves the phone, and
+// every start begins from the same state. Names are GitHub's own mascots.
+import { ApiError } from "./http.ts";
+import { EXPLAIN, isActive } from "./logic.ts";
+import type { ManageView, Person } from "./manage.ts";
+import { isOpinion } from "./models.ts";
+import type { JiraView, TicketCard } from "./tickets.ts";
+import type { Board, BoardIssue, BoardPull, IssueView, Label, PrDetail, PrSource, PrSummary, PrThread, ProjectRef, RunDiff, RunLine, RunReport, RunStage, RunView } from "./types.ts";
+
+const HOME = "https://github.com/prpocket/prpocket";
+const ME = "octocat";
+const SHA = "d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0";
+/** How long Claude seems to work. Long enough to see the steps, short enough to wait for. */
+export const DEMO_RUN_MS = 14_000;
+const STAGES: [string, number][] = [["Getting your code", 0.15], ["Installing what the project needs", 0.4], ["Claude is working", 0.85], ["Saving the change", 1]];
+
+const BUG: Label = { name: "bug", color: "d73a4a" };
+const EASY: Label = { name: "good first issue", color: "7057ff" };
+const IDEA: Label = { name: "enhancement", color: "a2eeef" };
+const DOCS: Label = { name: "docs", color: "0075ca" };
+const PEOPLE: Person[] = [{ login: ME, name: "Mona Lisa" }, { login: "hubot", name: "Hubot" }];
+
+/** Written with a margin, because an editor would remove the spaces that a patch needs. */
+const patch = (text: string): string => text.replace(/\n\|/g, "\n").replace(/\n(?=\n|$)/g, "\n ");
+
+type Files = RunDiff["files"];
+const SERVICE: Files[number] = { path: "src/share/share.service.ts", additions: 3, deletions: 2, patch: patch(`@@ -12,7 +12,8 @@ export class ShareService {
+|   constructor(private http: Http) {}
+|
+|-  openLink(note: Note) {
+|-    return this.http.post("/links", { id: note.id });
+|+  createShareLink(note: Note, days = 7) {
+|+    const expiresAt = addDays(new Date(), days);
+|+    return this.http.post("/links", { id: note.id, expiresAt });
+|   }
+| }`) };
+const DIALOG: Files[number] = { path: "src/share/ShareDialog.tsx", additions: 1, deletions: 0, patch: patch(`@@ -1,3 +1,4 @@
+| import { Dialog } from "../ui";
+|+import { ErrorNote } from "../ui/ErrorNote";
+|
+| export function ShareDialog() {`) };
+const TEST: Files[number] = { path: "src/share/share.service.test.ts", additions: 3, deletions: 0, patch: patch(`@@ -8,0 +9,3 @@
+|+test("an expired link is refused", async () => {
+|+  await expect(open(expired)).rejects.toThrow();
+|+});`) };
+
+const REPORT: RunReport = {
+  summary: "Renamed the method as the reviewer asked, and the dialog now shows an error when the link can't be made.",
+  items: [{ status: "done", text: "Rename openLink to createShareLink" }, { status: "done", text: "Show an error in the dialog" }, { status: "not_done", text: "Add a test - you didn't ask for one, but the reviewer may" }],
+  tests: { result: "passed", note: "npm test, 214 tests" },
+  unsure: ["Links made before this change keep working. Is that what you want?"],
+};
+
+interface DemoRun extends RunView {
+  mode: "change" | "ask";
+  prId: string;
+  /** When it is finished, on the demo's clock. */
+  doneAt: number;
+  outcome: { report?: RunReport; answer?: string; files?: Files };
+}
+
+interface Options {
+  now?: () => number;
+  /** Told after anything that changes what is on screen. */
+  onWrite?: () => void;
+  /** How long an answer takes, to feel like a real one. */
+  delay?: number;
+}
+
+export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 200 }: Options = {}): PrSource {
+  const at = (hours: number) => new Date(now() - hours * 3_600_000).toISOString();
+  const missing = (what: string) => new ApiError("not_found", 404, `This ${what} isn't part of the demo.`);
+  const shorten = (text: string) => text.split("\n")[0].slice(0, 90);
+  let count = 100;
+
+  const comment = (id: string, author: string, body: string, hours: number, more: Partial<PrThread> = {}): PrThread => ({ id, author, isBot: false, body, url: HOME, at: at(hours), ...more });
+  const inline = { path: SERVICE.path, line: 14, conversation: "c1", thread: "T1", resolved: false, canReply: true, canResolve: true };
+  const pull = (id: string, repo: string, number: number, title: string, hours: number, more: Partial<PrDetail> = {}): PrDetail => ({
+    id, owner: ME, repo, number, title, url: HOME, badges: [], role: "author", updatedAt: at(hours),
+    headSha: SHA, baseBranch: "main", behindBy: 0, body: "This pull request is part of the demo.", labels: [], assignees: [],
+    canTriage: more.role === "reviewer", reviewers: [{ login: "hubot", isBot: false, state: "requested" }],
+    head: { owner: ME, repo, branch: `demo-${number}` }, home: { owner: ME, repo }, threads: [], setup: { ready: true, checks: [] },
+    checks: [{ name: "build", state: "passed", url: HOME }, { name: "test (windows)", state: "passed", url: HOME }],
+    ...more,
+  });
+  const pulls: PrDetail[] = [
+    pull("demo-a", "notes-app", 214, "Share a note with a link that expires", 1, {
+      badges: ["needs_reply", "ci_failing"], labels: [IDEA], assignees: [ME],
+      body: "### What changed\nA shared note now has **its own link**.\n\n- The link stops working after 7 days\n- Only the owner can make one",
+      reviewers: [{ login: "hubot", isBot: false, state: "changes_requested" }],
+      threads: [
+        comment("1", "hubot", "`openLink` sounds like it opens something. Call it createShareLink?", 3, inline),
+        comment("2", "hubot", "Please show an error when the link can't be made.", 3, { ...inline, path: DIALOG.path, line: 3, conversation: "c2", thread: "T2" }),
+        comment("3", "hubot", "Nice work! Two small things and it's ready.", 2),
+      ],
+      checks: [{ name: "build", state: "passed", url: HOME }, { name: "test (windows)", state: "failed", url: HOME }],
+    }),
+    pull("demo-b", "api-server", 88, "Limit sign-in attempts per address", 5, { badges: ["conflict"], behindBy: 12 }),
+    pull("demo-c", "ui-kit", 431, "Keep focus inside the dialog while it is open", 20, { badges: ["approved"], reviewers: [{ login: "hubot", isBot: false, state: "approved" }] }),
+    pull("demo-d", "ui-kit", 469, "Add a dark theme to the date picker", 30),
+    pull("demo-e", "docs-site", 12, "Explain how to run the tests", 24 * 40, { badges: ["stale"] }),
+    pull("demo-r1", "notes-app", 222, "Add filters to the notes list", 2, {
+      role: "reviewer", author: "hubot", badges: ["review_requested"], reviewers: [{ login: ME, isBot: false, state: "requested" }], head: { owner: "hubot", repo: "notes-app", branch: "filters" },
+      body: "Filter notes by label and by date. The choice stays when you come back to the list.",
+      checks: [{ name: "build", state: "passed", url: HOME }, { name: "test (windows)", state: "waiting_approval", url: HOME }],
+    }),
+    pull("demo-r2", "notes-app", 190, "Fix the date format in exports", 7, { role: "reviewer", author: "hubot", badges: ["new_commits"], reviewers: [{ login: ME, isBot: false, state: "changes_requested" }], head: { owner: "hubot", repo: "notes-app", branch: "dates" } }),
+  ];
+  const issue = (id: string, number: number, title: string, body: string, more: Partial<IssueView> = {}): IssueView => ({
+    id, owner: ME, repo: "notes-app", number, title, body, url: HOME, open: true, canTriage: true, canClose: true, author: "hubot", createdAt: at(26), labels: [], assignees: [], pulls: [],
+    comments: [], totalComments: 0, setup: { ready: true, checks: [] }, home: { owner: ME, repo: "notes-app" }, ...more,
+  });
+  const issues: IssueView[] = [
+    issue("demo-i220", 220, "Export button does nothing on small screens", "### What happens\nOn a phone the **Export** button can be tapped but nothing is saved.\n\n### Steps\n1. Open a note\n2. Tap Export", {
+      labels: [BUG, EASY], totalComments: 1, comments: [{ author: "hubot", isBot: false, body: "The button is probably covered by the bottom bar.", at: at(4), url: HOME }],
+    }),
+    issue("demo-i211", 211, "Say how many notes are selected", "When several notes are selected, the bar should say how many.", { labels: [EASY] }),
+    issue("demo-i209", 209, "Support dark mode in the editor", "The editor stays white in dark mode.", { labels: [IDEA], assignees: ["hubot"] }),
+  ];
+  /** Issues the user opened, newest first. */
+  const started = ["demo-i220"];
+  let projects: ProjectRef[] = [{ owner: ME, repo: "notes-app" }, { owner: ME, repo: "ui-kit" }];
+  let jira: JiraView | null = { host: "jira.example.org", project: "NOTE", url: HOME };
+  const tickets: TicketCard[] = [
+    { key: "NOTE-12", url: HOME, title: "Totals are rounded twice in the yearly report", state: "todo", createdAt: at(20) },
+    { key: "NOTE-9", url: HOME, title: "Let people sign in with a passkey", state: "doing", assignee: "Mona Lisa", createdAt: at(50) },
+  ];
+  const requested = new Map<string, Person[]>();
+  const choices: Record<string, boolean> = {};
+
+  const runs: DemoRun[] = [];
+  const addRun = (more: Pick<DemoRun, "id" | "prId" | "mode" | "state" | "instruction" | "createdAt" | "outcome"> & Partial<DemoRun>): DemoRun => {
+    const work = pulls.find((p) => p.id === more.prId) ?? issues.find((i) => i.id === more.prId);
+    if (!work) throw missing("run");
+    const isPull = "headSha" in work;
+    const run: DemoRun = {
+      doneAt: 0, logUrl: HOME, branch: isPull ? work.head.branch : `issue-${work.number}`,
+      about: { kind: isPull ? "pr" : "issue", owner: work.owner, repo: work.repo, number: work.number, title: work.title },
+      ...(isPull ? {} : { issue: `${work.owner}/${work.repo}#${work.number}` }),
+      ...more,
+    };
+    runs.unshift(run);
+    return run;
+  };
+  const finished = (run: DemoRun): DemoRun => Object.assign(run, run.outcome.report ? { report: run.outcome.report, stagedSha: SHA } : {}, run.outcome.answer ? { answer: run.outcome.answer } : {});
+  finished(addRun({ id: "demo-run-1", prId: "demo-a", mode: "ask", state: "answered", instruction: "Why does the check fail on Windows only?", createdAt: at(5), outcome: { answer: "Because of the path in `scripts/copy.js`, line 14.\n\nIt joins folders with `/`, so the check on line 21 never matches on Windows." } }));
+  finished(addRun({ id: "demo-run-2", prId: "demo-a", mode: "change", state: "staged", instruction: "Do what hubot asked: rename the method and show an error.", createdAt: at(0.4), outcome: { report: REPORT, files: [SERVICE, DIALOG] } }));
+
+  const find = <T extends { id: string }>(list: T[], id: string, what: string): T => {
+    const found = list.find((one) => one.id === id);
+    if (!found) throw missing(what);
+    return found;
+  };
+  const asideOf = (prId: string) => runs.find((r) => r.prId === prId && r.state === "aside");
+  const current = (prId: string) => runs.find((r) => r.prId === prId && r.mode === "change" && isActive(r.state));
+
+  /** Moves the runs along, the way GitHub would. */
+  function advance(): void {
+    for (const run of runs) {
+      if (run.state !== "queued" && run.state !== "running") continue;
+      if (now() >= run.doneAt) finished(run).state = run.mode === "ask" ? "answered" : "staged";
+      else if (now() >= run.doneAt - DEMO_RUN_MS + 1_500) run.state = "running";
+    }
+  }
+  function stagesOf(run: DemoRun): RunStage[] {
+    const done = 1 - (run.doneAt - now()) / DEMO_RUN_MS;
+    return STAGES.map(([label, end], i) => {
+      const from = i ? STAGES[i - 1][1] : 0;
+      const name = run.mode === "ask" && i === 2 ? "Claude is reading the code" : label;
+      if (done >= end) return { label: name, state: "done", seconds: Math.max(1, Math.round(((end - from) * DEMO_RUN_MS) / 1000)) };
+      return done >= from ? { label: name, state: "running", startedAt: new Date(run.doneAt - (1 - from) * DEMO_RUN_MS).toISOString() } : { label: name, state: "waiting" };
+    });
+  }
+  function view(run: DemoRun): RunView {
+    const { doneAt: _, outcome: __, ...shown } = run;
+    const other = run.mode !== "change" ? undefined : run.state === "aside" ? current(run.prId) : isActive(run.state) ? asideOf(run.prId) : undefined;
+    const question = run.state === "staged" ? runs.find((r) => r.mode === "ask" && r.follows === run.id) : undefined;
+    return {
+      ...shown,
+      ...(run.state === "queued" || run.state === "running" ? { stages: stagesOf(run) } : {}),
+      ...(other ? { other: { id: other.id, state: other.state, createdAt: other.createdAt, ...(other.model ? { model: other.model } : {}) } } : {}),
+      ...(question ? { question: view(question) } : {}),
+    };
+  }
+  const latest = (prId: string, mode: "change" | "ask") => (mode === "change" ? current(prId) : undefined) ?? runs.find((r) => r.prId === prId && r.mode === mode);
+  const latestOf = (prId: string) => {
+    const [change, question] = [latest(prId, "change"), latest(prId, "ask")];
+    return { latestRun: change && view(change), latestQuestion: question && view(question) };
+  };
+
+  function outcomeOf(instruction: string, mode: "change" | "ask", another: boolean): DemoRun["outcome"] {
+    if (mode === "change") {
+      return {
+        files: another ? [SERVICE, DIALOG, TEST] : [SERVICE, DIALOG],
+        report: {
+          summary: `This is the demo, so Claude didn't really work on “${shorten(instruction)}”. With your account, what it did for you is here.`,
+          items: [{ status: "done", text: "The change below is an example" }, ...(another ? [{ status: "done" as const, text: "This second try also adds a test" }] : [])],
+          tests: { result: "passed", note: "npm test, 214 tests" },
+          unsure: [],
+        },
+      };
+    }
+    if (isOpinion({ instruction })) return { answer: "**Fix one thing first.** (An example from the demo.)\n\n1. `src/share/share.service.ts`, line 14: `days` can be negative, which makes a link that has already expired. Refuse values below 1." };
+    if (instruction.startsWith(EXPLAIN.split("\n")[0])) return { answer: "**What it does.** The notes list gets filters for label and date, and remembers them. (An example from the demo.)\n\n**Look here first.** `src/notes/filter.ts`, where both filters are combined.\n\n**What could go wrong.** An empty label hides every note, and there is no test for it.\n\n**Ask the author.** Should the filter also apply to search?" };
+    if (instruction.startsWith("Write the title and description")) return { answer: "Title: Make the Export button work on small screens\n\nThe bottom bar covered the button, so taps never reached it. The button now sits above the bar.\n\nFixes #220" };
+    return { answer: `This is the demo, so Claude didn't really look at “${shorten(instruction)}”.\n\nWith your account, the answer is here, with the files and lines it relies on.` };
+  }
+
+  const summary = ({ id, owner, repo, number, title, url, badges, role, author, updatedAt, muted }: PrDetail): PrSummary => {
+    const run = current(id);
+    return { id, owner, repo, number, title, url, badges, role, updatedAt, muted, ...(author ? { author } : {}), ...(run ? { activeRun: view(run) } : {}) };
+  };
+  const boardPull = (p: PrDetail): BoardPull => ({
+    number: p.number, title: p.title, url: HOME, author: p.author ?? ME, isBot: false, firstTime: false, since: p.updatedAt, updatedAt: p.updatedAt, additions: 24, deletions: 6, files: 3, comments: p.threads.length, labels: p.labels ?? [],
+    ...(p.badges.includes("approved") ? { stage: "merge", why: "Approved" } : p.badges.includes("ci_failing") ? { stage: "author", why: "Checks are failing" } : { stage: "review", why: "No review yet" }),
+  });
+  const boardIssue = (i: IssueView): BoardIssue => ({ number: i.number, title: i.title, url: HOME, author: i.author, createdAt: i.createdAt, comments: i.totalComments, assigned: i.assignees.length > 0, hasPull: i.pulls.length > 0, labels: i.labels });
+  const inProject = <T extends ProjectRef>(list: T[], { repo, owner }: ProjectRef) => list.filter((one) => one.repo === repo && one.owner === owner);
+  const openIssues = (p: ProjectRef) => inProject(issues, p).filter((i) => i.open && !i.ticket);
+  const item = (p: ProjectRef, number: number): PrDetail | IssueView => {
+    const found = [...inProject<PrDetail | IssueView>(pulls, p), ...inProject(issues, p)].find((one) => one.number === number);
+    if (!found) throw missing("page");
+    return found;
+  };
+  const person = (login: string): Person => PEOPLE.find((p) => p.login === login) ?? { login };
+  const visit = (id: string) => {
+    if (!started.includes(id)) started.unshift(id);
+    return { id };
+  };
+  const runLine = (r: DemoRun): RunLine => ({ id: r.id, prId: r.prId, mode: r.mode, state: r.state, about: r.about, branch: r.branch, createdAt: r.createdAt, asked: r.instruction, result: r.report?.summary ?? r.answer });
+  const checkedRun = (id: string) => (advance(), find(runs, id, "run"));
+
+  const source: PrSource = {
+    async list(_cursor, role = "author") {
+      advance();
+      return { items: pulls.filter((p) => p.role === role).map(summary), syncedAt: at(0) };
+    },
+    async get(id) {
+      advance();
+      return { ...find(pulls, id, "pull request"), ...latestOf(id) };
+    },
+    async refresh() {},
+    async startRun(prId, instruction, requestKey, { mode = "change", model, follows, another = false } = {}) {
+      advance();
+      const id = `demo-run-${requestKey}`;
+      const repeat = runs.find((r) => r.id === id);
+      if (repeat) return view(repeat);
+      const before = follows ? find(runs, follows, "run") : undefined;
+      const active = current(prId);
+      if (mode === "change" && active && !another && before?.id !== active.id && before?.follows !== active.id) throw new ApiError("run_active", 409, "Claude already has a run here.");
+      if (another && active) active.state = "aside";
+      else if (mode === "change" && active) active.state = "replaced";
+      const reading = pulls.some((p) => p.id === prId && p.role === "reviewer");
+      const run = addRun({
+        id, prId, mode, instruction, state: "queued", createdAt: at(0), doneAt: now() + DEMO_RUN_MS, outcome: outcomeOf(instruction, mode, another),
+        ...(model ? { model } : {}), ...(follows ? { follows } : {}), ...(mode === "change" && active && !another ? { replaces: active.id } : {}), ...(reading ? { readSha: SHA } : {}),
+      });
+      return view(run);
+    },
+    openSetup: async () => ({ url: HOME, check: "npm test" }),
+    async updateBranch(prId) {
+      const found = find(pulls, prId, "pull request");
+      const updated = (found.behindBy ?? 0) > 0;
+      found.behindBy = 0;
+      return { updated };
+    },
+    getRun: async (id) => view(checkedRun(id)),
+    async getDiff(id) {
+      return { stagedSha: SHA, files: checkedRun(id).outcome.files ?? [], truncated: false, message: "Rename openLink and show an error", compareUrl: HOME };
+    },
+    async confirmRun(id) {
+      const run = checkedRun(id);
+      if (run.state !== "staged") throw new ApiError("invalid_request", 400, "There is no staged change to push.");
+      run.state = "confirmed";
+      const other = asideOf(run.prId);
+      if (other) other.state = "discarded";
+      const target = pulls.find((p) => p.id === run.prId);
+      if (target) {
+        Object.assign(target, { badges: [], updatedAt: at(0), checks: target.checks.map((c) => ({ ...c, state: "passed" })) });
+      } else find(issues, run.prId, "issue").openUrl = HOME;
+      return view(run);
+    },
+    squash: async () => ({ headSha: SHA }),
+    async discardRun(id) {
+      const run = checkedRun(id);
+      const wasAside = run.state === "aside";
+      run.state = "discarded";
+      const back = run.mode === "change" && !wasAside ? (runs.find((r) => r.id === run.replaces && r.state === "replaced") ?? asideOf(run.prId)) : undefined;
+      if (back) back.state = "staged";
+      return view(run);
+    },
+    async keepRun(id) {
+      const run = checkedRun(id);
+      const active = current(run.prId);
+      if (run.state !== "aside") return view(run);
+      if (active && active.state !== "staged") throw new ApiError("run_active", 409, "Claude is still working on the other try. Wait for it, or discard it.");
+      if (active) active.state = "aside";
+      run.state = "staged";
+      return view(run);
+    },
+    async listRuns({ filter }) {
+      advance();
+      const over = runs.filter((r) => !isActive(r.state));
+      return {
+        waiting: runs.filter((r) => r.state === "staged").map(runLine),
+        working: runs.filter((r) => isActive(r.state) && r.state !== "staged").map(runLine),
+        week: { changes: runs.filter((r) => r.stagedSha).length, pushed: runs.filter((r) => r.state === "confirmed").length, answers: runs.filter((r) => r.state === "answered").length },
+        items: over.filter((r) => !filter || r.mode === (filter === "changes" ? "change" : "ask")).map(runLine),
+      };
+    },
+    deleteRun: async (id) => void runs.splice(runs.indexOf(checkedRun(id)), 1),
+    getFiles: async () => ({ headSha: SHA, files: [SERVICE, DIALOG, TEST], truncated: false, url: HOME, lineComments: 50 }),
+    async submitReview(prId, event, body, _sha, comments = []) {
+      const found = find(pulls, prId, "pull request");
+      found.badges = [];
+      found.reviewers = [{ login: ME, isBot: false, state: event === "approve" ? "approved" : event === "request_changes" ? "changes_requested" : "commented" }];
+      if (body) found.threads = [...found.threads, comment(`n${count++}`, ME, body, 0)];
+      for (const c of comments) found.threads = [...found.threads, comment(`n${count}`, ME, c.body, 0, { ...inline, path: c.path, line: c.line, conversation: `c${count}`, thread: `T${count++}` })];
+      return { url: HOME };
+    },
+    async replyTo(prId, thread, body) {
+      const found = find(pulls, prId, "pull request");
+      const first = found.threads.find((t) => t.thread === thread);
+      if (first) found.threads = [...found.threads, { ...first, id: `n${count++}`, author: ME, body, at: at(0) }];
+    },
+    async setResolved(prId, thread, resolved) {
+      const found = find(pulls, prId, "pull request");
+      found.threads = found.threads.map((t) => (t.thread === thread ? { ...t, resolved } : t));
+    },
+    getCheckup: async () => ({
+      items: [
+        { id: "tests", status: "warn", title: "No test changed", detail: "share.service.ts has a test beside it, but it was not changed.", ask: "Add a test" },
+        { id: "title", status: "ok", title: "Title", detail: "It follows the project's pattern." },
+      ],
+    }),
+    listProjects: async () => ({
+      items: projects.map((p) => ({ ...p, openPulls: inProject(pulls, p).length, openIssues: openIssues(p).length })),
+      suggestions: [{ owner: ME, repo: "api-server" }].filter((s) => inProject(projects, s).length === 0),
+      issues: started.map((id) => find(issues, id, "issue")).map(({ id, owner, repo, number, title, ticket }) => ({ id, owner, repo, number, title, ...(ticket ? { ticket: ticket.key } : {}) })),
+    }),
+    listIssues: async (project, { filter }) => {
+      const found = openIssues(project).filter((i) => (filter === "free" ? i.assignees.length === 0 : filter === "starter" ? i.labels.includes(EASY) : true));
+      return { total: found.length, issues: found.map(boardIssue) };
+    },
+    async addProject({ owner, repo }) {
+      if (inProject(pulls, { owner, repo }).length === 0) throw new ApiError("not_found", 404, `The demo only knows its own projects, such as ${ME}/api-server. Sign in to add ${owner}/${repo}.`);
+      if (inProject(projects, { owner, repo }).length === 0) projects = [...projects, { owner, repo }];
+      return { owner, repo };
+    },
+    removeProject: async ({ owner, repo }) => void (projects = projects.filter((p) => p.repo !== repo || p.owner !== owner)),
+    getBoard: async (project): Promise<Board> => {
+      const [open, waiting] = [inProject(pulls, project), openIssues(project)];
+      return { owner: project.owner, repo: project.repo, url: HOME, totalPulls: open.length, totalIssues: waiting.length, pulls: open.map(boardPull), issues: waiting.map(boardIssue) };
+    },
+    async openPull(project, number) {
+      const found = inProject(pulls, project).find((p) => p.number === number);
+      if (!found) throw missing("pull request");
+      return { id: found.id };
+    },
+    async openIssue(project, number) {
+      const found = inProject(issues, project).find((i) => i.number === number);
+      if (!found) throw missing("issue");
+      return visit(found.id);
+    },
+    async getIssue(id) {
+      advance();
+      return { ...find(issues, id, "issue"), ...latestOf(id) };
+    },
+    async getPullDraft(id) {
+      const { title, number } = find(issues, id, "issue");
+      return { title, body: `## What does this change?\n\n<!-- One or two sentences -->\n\n## Checklist\n\n- [ ] I added a test\n\nFixes #${number}`, template: true, url: HOME };
+    },
+    forgetIssue: async (id) => void started.splice(started.indexOf(id), started.includes(id) ? 1 : 0),
+    async answerIssue(id, body) {
+      const found = find(issues, id, "issue");
+      found.comments = [...found.comments, { author: ME, isBot: false, body, at: at(0), url: `${HOME}#${count++}` }];
+      found.totalComments++;
+      return { url: HOME };
+    },
+    closeIssue: async (id) => void (find(issues, id, "issue").open = false),
+    getLabels: async (project, number) => ({ canTriage: true, on: (item(project, number).labels ?? []).map((l) => l.name), all: [BUG, DOCS, IDEA, EASY] }),
+    async changeLabels(project, number, { add, remove }) {
+      const found = item(project, number);
+      const names = new Set((found.labels ?? []).map((l) => l.name));
+      add.forEach((n) => names.add(n));
+      remove.forEach((n) => names.delete(n));
+      found.labels = [BUG, DOCS, IDEA, EASY].filter((l) => names.has(l.name));
+      return { labels: found.labels };
+    },
+    async getManage(project, number): Promise<ManageView> {
+      const found = item(project, number);
+      const isPull = "headSha" in found;
+      return {
+        kind: isPull ? "pull" : "issue", author: found.author ?? ME, state: isPull || found.open ? "open" : "closed", canTriage: true, canClose: true, canReopen: true,
+        assignees: (found.assignees ?? []).map(person), requested: requested.get(found.id) ?? [], suggested: PEOPLE.filter((p) => p.login !== found.author),
+      };
+    },
+    findPeople: async (_project, query) => ({ people: PEOPLE.filter((p) => `${p.login} ${p.name}`.toLowerCase().includes(query.toLowerCase())) }),
+    async setPerson(project, number, which, login, on) {
+      const found = item(project, number);
+      const before = which === "assignees" ? (found.assignees ?? []).map(person) : (requested.get(found.id) ?? []);
+      const people = [...before.filter((p) => p.login !== login), ...(on ? [person(login)] : [])];
+      if (which === "assignees") found.assignees = people.map((p) => p.login);
+      else requested.set(found.id, people);
+      return { people };
+    },
+    async setState(project, number, state, body) {
+      const found = item(project, number);
+      if ("headSha" in found) throw new ApiError("invalid_request", 400, "The demo keeps its pull requests open.");
+      found.open = state === "open";
+      return { state, ...(body ? { comment: "posted" as const } : {}) };
+    },
+    getWaiting: async () => ({ headSha: SHA, author: "hubot", canApprove: true, runs: [{ id: 1, name: "test (windows)", url: HOME }], files: [], others: 3, truncated: false, url: HOME }),
+    async startWaiting(project, number) {
+      const found = item(project, number);
+      if ("checks" in found) found.checks = found.checks.map((c) => ({ ...c, state: "passed" }));
+      return { started: 1 };
+    },
+    getPrTickets: async () => ({ tickets: [] }),
+    async listTickets({ repo }, { free }) {
+      if (repo !== "notes-app" || !jira) return { jira: null, tickets: [] };
+      const found = tickets.filter((t) => !free || !t.assignee);
+      return { jira, total: found.length, tickets: found };
+    },
+    async openTicket(_project, key) {
+      const card = tickets.find((t) => t.key === key);
+      if (!card) throw missing("ticket");
+      const id = `demo-${key}`;
+      if (!issues.some((i) => i.id === id)) {
+        issues.push(issue(id, Number(key.split("-")[1]), card.title, "This ticket is part of the demo.", { ticket: { key, host: "jira.example.org", state: card.state, assignee: card.assignee }, canTriage: false, canClose: false, author: "Hubot" }));
+      }
+      return visit(id);
+    },
+    async connectJira() {
+      jira = { host: "jira.example.org", project: "NOTE", url: HOME };
+      return { jira };
+    },
+    disconnectJira: async () => void (jira = null),
+    me: async () => ({ login: ME, installations: [ME] }),
+    async deleteAccount() {},
+    addPhone: async () => ({ welcome: "not_needed" }),
+    async removePhone() {},
+    getChoices: async () => ({ ...choices }),
+    setChoice: async (kind, on) => void (choices[kind] = on),
+    setMuted: async (prId, muted) => void (find(pulls, prId, "pull request").muted = muted),
+  };
+
+  const READS = /^(list|get|find|me$|refresh$)/;
+  const answered = Object.entries(source).map(([name, method]) => [
+    name,
+    async (...args: unknown[]) => {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      const change = !READS.test(name);
+      if (change) onWrite();
+      // A copy, as from a server: the screens may not change the demo's own data.
+      const answer = JSON.stringify(await (method as (...a: unknown[]) => Promise<unknown>)(...args));
+      if (change) onWrite();
+      return answer === undefined ? undefined : JSON.parse(answer);
+    },
+  ]);
+  return Object.fromEntries(answered) as PrSource;
+}

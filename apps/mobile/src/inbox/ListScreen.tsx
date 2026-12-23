@@ -3,10 +3,10 @@ import { useCallback, useEffect, useState } from "react";
 import { RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../Button";
-import { USE_SAMPLE_DATA } from "../config";
 import { PageList, PageScroll, Screen } from "../page";
 import { useTheme } from "../theme";
 import { SectionTitle, text, TextButton } from "../ui";
+import { DemoNote } from "./DemoNote";
 import { FilterBar } from "./FilterBar";
 import { LoadNote } from "./LoadNote";
 import { filterPrs, groupInbox, presentBadges, timeAgo } from "./logic";
@@ -64,9 +64,6 @@ export function ListScreen({ role }: { role: Role }) {
 
   return (
     <Screen>
-      {USE_SAMPLE_DATA && (
-        <Text style={[styles.banner, { backgroundColor: theme.notice, color: theme.onNotice }]}>Sample data. These are not your pull requests.</Text>
-      )}
       {items === null && error ? (
         <View style={styles.center}>
           <Text accessibilityRole="alert" style={[styles.body, { color: theme.muted }]}>
@@ -87,12 +84,13 @@ export function ListScreen({ role }: { role: Role }) {
           keyboardDismissMode="on-drag"
           renderSectionHeader={({ section }) => <SectionTitle count={section.data.length}>{section.title}</SectionTitle>}
           keyExtractor={(pr) => pr.id}
-          renderItem={({ item }) => <PrCard pr={item} now={now} openable={!USE_SAMPLE_DATA} />}
+          renderItem={({ item }) => <PrCard pr={item} now={now} />}
           contentContainerStyle={styles.list}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh(role)} tintColor={theme.accent} />}
           onEndReached={() => void loadMore(role)}
           ListHeaderComponent={
             <View style={styles.header}>
+              <DemoNote />
               {items.length > 0 && <FilterBar query={query} onQuery={setQuery} badges={badges} badge={badge} onBadge={setChosen} />}
               <LoadNote problem={error} loading={syncing} now={now} onRetry={() => retry(role)} />
               {syncedAt && (
@@ -129,7 +127,6 @@ export function ListScreen({ role }: { role: Role }) {
 }
 
 const styles = StyleSheet.create({
-  banner: { fontSize: 14, fontWeight: "600", textAlign: "center", padding: 10 },
   center: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
   list: { flexGrow: 1, padding: 14, gap: 10 },
   header: { gap: 10 },

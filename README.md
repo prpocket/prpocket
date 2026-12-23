@@ -70,6 +70,7 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 - Ideas for what to ask Claude, picked from what the pull request or issue needs.
 - Write the pull request's title and description in the app, with the project's template filled in, or let Claude draft them.
 - Choose which notifications you get, and mute a single pull request.
+- **A demo without an account**: look around with made-up data before you sign in.
 - Paste a link to any public pull request or issue to open it in the app.
 - A new look, with Apple's Liquid Glass on iOS 26 and a frosted version elsewhere.
 
@@ -128,7 +129,7 @@ cd prpocket/apps/mobile
 npm ci
 ```
 
-Start it with made-up pull requests:
+Start it with the demo, which needs no account:
 
 ```bash
 # macOS and Linux
@@ -140,11 +141,9 @@ EXPO_PUBLIC_DATA_SOURCE=sample npx expo start --clear
 $env:EXPO_PUBLIC_DATA_SOURCE = "sample"; npx expo start --clear
 ```
 
-Scan the QR code with your phone. A banner says "Sample data" when it worked.
+Scan the QR code with your phone. The demo opens with made-up pull requests that you can try everything on: ask Claude, read a change, push it. Nothing is sent to GitHub or Claude, and leaving the demo resets it.
 
-Sample mode has two limits today: the sign-in screen still comes first, and the sample pull requests can't be opened. Both are [good first issues](docs/GOOD_FIRST_ISSUES.md).
-
-Without `EXPO_PUBLIC_DATA_SOURCE`, the app shows your real pull requests through the PRPocket backend. To run a backend of your own, follow [docs/SETUP.md](docs/SETUP.md).
+Without `EXPO_PUBLIC_DATA_SOURCE`, the app starts with the sign-in screen, which also has a button for the demo. After signing in, it shows your real pull requests through the PRPocket backend. To run a backend of your own, follow [docs/SETUP.md](docs/SETUP.md).
 
 ## What's in this repository
 

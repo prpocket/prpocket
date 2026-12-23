@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { createDemo, DEMO_RUN_MS } from "./demo.ts";
+import { parsePatch } from "./logic.ts";
+import { canCompare } from "./tries.ts";
+import { SECOND_OPINION } from "./models.ts";
+import { writeInstruction, writtenText } from "./pull-text.ts";
+
+function world() {
+  let time = Date.parse("2026-12-23T10:00:00Z");
+  let writes = 0;
+  const demo = createDemo({ now: () => time, delay: 0, onWrite: () => writes++ });
+  return { demo, wait: (ms = DEMO_RUN_MS) => (time += ms), writes: () => writes };
+}
+const notes = { owner: "octocat", repo: "notes-app" };
+
+test("everything the lists show can be opened, and nothing links to a made-up address", async () => {
+  const { demo } = world();
+  const seen: unknown[] = [];
+  for (const role of ["author", "reviewer"] as const) for (const pr of (await demo.list(undefined, role)).items) seen.push(pr, await demo.get(pr.id));
+  const { items, issues } = await demo.listProjects();
+  for (const i of issues ?? []) seen.push(await demo.getIssue(i.id));
+  for (const project of items) {
+    const board = await demo.getBoard(project);
+    seen.push(board);
+    for (const p of board.pulls) seen.push(await demo.get((await demo.openPull(project, p.number)).id));
+    for (const i of board.issues) seen.push(await demo.getIssue((await demo.openIssue(project, i.number)).id));
+    for (const t of (await demo.listTickets(project, {})).tickets) seen.push(await demo.getIssue((await demo.openTicket(project, t.key)).id));
+  }
+  const history = await demo.listRuns({});
+  for (const run of [...(history.waiting ?? []), ...history.items]) seen.push(await demo.getRun(run.id));
+  assert.ok(seen.length > 25);
+  assert.deepEqual(new Set(JSON.stringify(seen).match(/https:\/\/[\w./-]+/g)), new Set(["https://github.com/prpocket/prpocket"]));
+});
+
+test("Claude seems to work, the change can be read and pushed, and the pull request is better for it", async () => {
+  const { demo, wait, writes } = world();
+  await demo.discardRun("demo-run-2");
+  const { id } = await demo.startRun("demo-a", "Rename it", "k");
+  assert.equal((await demo.startRun("demo-a", "Rename it", "k")).id, id, "a retry starts nothing");
+  wait(DEMO_RUN_MS / 2);
+  const working = await demo.getRun(id);
+  assert.deepEqual([working.state, working.stages?.map((s) => s.state)], ["running", ["done", "done", "running", "waiting"]]);
+  await assert.rejects(demo.startRun("demo-a", "And this", "k2"), { code: "run_active" });
+  wait();
+  const staged = await demo.getRun(id);
+  assert.match(staged.report?.summary ?? "", /This is the demo/);
+  const diff = await demo.getDiff(id);
+  for (const file of diff.files) {
+    const lines = (file.patch ?? "").split("\n").slice(1);
+    assert.deepEqual([lines.filter((l) => l.startsWith("+")).length, lines.filter((l) => l.startsWith("-")).length], [file.additions, file.deletions]);
+    assert.ok(lines.every((l) => /^[ +-]/.test(l)) && parsePatch(file.patch ?? "").length > 0);
+  }
+  assert.equal((await demo.confirmRun(id, diff.stagedSha)).state, "confirmed");
+  assert.deepEqual((await demo.get("demo-a")).badges, []);
+  assert.ok(writes() > 0);
+});
+
+test("two tries, follow-ups and answers behave like the real ones", async () => {
+  const { demo, wait } = world();
+  const second = await demo.startRun("demo-a", "Again", "k", { another: true });
+  assert.equal((await demo.getRun("demo-run-2")).state, "aside");
+  wait();
+  assert.equal(canCompare(await demo.getRun(second.id)), true);
+  assert.deepEqual([(await demo.keepRun("demo-run-2")).state, (await demo.getRun(second.id)).state], ["staged", "aside"]);
+  await demo.discardRun(second.id);
+
+  const more = await demo.startRun("demo-a", "Also a test", "k2", { follows: "demo-run-2" });
+  assert.equal(more.replaces, "demo-run-2");
+  await demo.discardRun(more.id);
+  assert.equal((await demo.getRun("demo-run-2")).state, "staged");
+
+  await demo.startRun("demo-a", SECOND_OPINION, "k3", { mode: "ask", follows: "demo-run-2" });
+  wait();
+  assert.match((await demo.getRun("demo-run-2")).question?.answer ?? "", /Fix one thing/);
+  const text = await demo.startRun("demo-i220", writeInstruction(await demo.getPullDraft("demo-i220")), "k4", { mode: "ask", onIssue: true });
+  wait();
+  assert.match(writtenText(await demo.getRun(text.id))?.title ?? "", /Export button/);
+});
+
+test("what a maintainer does stays until the demo starts over", async () => {
+  const { demo } = world();
+  await demo.changeLabels(notes, 220, { add: ["docs"], remove: ["bug"] });
+  await demo.setPerson(notes, 220, "assignees", "hubot", true);
+  await demo.answerIssue("demo-i220", "Thanks");
+  const issue = await demo.getIssue("demo-i220");
+  assert.deepEqual([issue.labels.map((l) => l.name), issue.assignees, issue.comments.at(-1)?.body], [["docs", "good first issue"], ["hubot"], "Thanks"]);
+  issue.title = "changed by a screen";
+  assert.notEqual((await demo.getIssue("demo-i220")).title, issue.title);
+  assert.equal((await world().demo.getIssue("demo-i220")).assignees.length, 0);
+  await assert.rejects(demo.addProject({ owner: "someone", repo: "else" }), /Sign in to add/);
+});

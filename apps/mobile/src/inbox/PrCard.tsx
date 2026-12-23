@@ -7,8 +7,7 @@ import { Badges } from "./Badges";
 import { BADGE_LABEL, knownBadges, RUN_LABEL, timeAgo } from "./logic";
 import type { PrSummary } from "./types";
 
-/** `openable` is false for sample data, which has no detail to show. */
-export function PrCard({ pr, now, openable }: { pr: PrSummary; now: number; openable: boolean }) {
+export function PrCard({ pr, now }: { pr: PrSummary; now: number }) {
   const theme = useTheme();
   const where = `${pr.owner}/${pr.repo} #${pr.number}`;
   const run = pr.activeRun ? RUN_LABEL[pr.activeRun.state] : null;
@@ -19,14 +18,14 @@ export function PrCard({ pr, now, openable }: { pr: PrSummary; now: number; open
   return (
     <Pressable
       accessible
-      accessibilityRole={openable ? "button" : undefined}
+      accessibilityRole="button"
       accessibilityLabel={spoken.filter(Boolean).join(", ")}
-      accessibilityHint={openable ? "Opens the pull request" : undefined}
-      onPress={openable ? () => go({ pathname: "/pr/[id]", params: { id: pr.id } }) : undefined}
+      accessibilityHint="Opens the pull request"
+      onPress={() => go({ pathname: "/pr/[id]", params: { id: pr.id } })}
       style={({ pressed }) => [
         styles.card,
         { backgroundColor: theme.card, borderColor: theme.border },
-        pressed && openable && styles.pressed,
+        pressed && styles.pressed,
       ]}
     >
       <View style={styles.row}>

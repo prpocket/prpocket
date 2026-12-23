@@ -1,12 +1,13 @@
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 
 import { supabase } from "../auth/supabase";
-import { SUPABASE_URL, USE_SAMPLE_DATA } from "../config";
+import { SUPABASE_URL } from "../config";
 import { feelDone } from "../haptics";
+import { createDemo } from "./demo";
+import { inDemo, setDemo } from "./demo-mode";
 import { ApiError, httpPrSource } from "./http";
 import { changesNothing } from "./known";
 import { noteWrite } from "./remember";
-import { samplePrSource } from "./sample";
 import type { PrSource } from "./types";
 
 const unreachable = () => new ApiError("network", 0, "Could not reach PRPocket. Check your connection.");
@@ -26,9 +27,7 @@ async function currentSession() {
   }
 }
 
-export const prSource: PrSource = USE_SAMPLE_DATA
-  ? samplePrSource
-  : httpPrSource({
+const real = httpPrSource({
       supabaseUrl: SUPABASE_URL,
       onWrite: noteWrite,
       onWritten: (path) => {
@@ -41,3 +40,19 @@ export const prSource: PrSource = USE_SAMPLE_DATA
         return data.session?.access_token ?? null;
       },
     });
+
+let demo: PrSource | null = null;
+
+/** From now on every screen gets the demo's data, from its start. */
+export function enterDemo(): void {
+  demo = createDemo({ onWrite: () => noteWrite("demo") });
+  setDemo(true);
+}
+
+export function leaveDemo(): void {
+  setDemo(false);
+  demo = null;
+}
+
+/** Where every screen gets its data: the backend, or the demo. */
+export const prSource: PrSource = new Proxy(real, { get: (target, name) => Reflect.get(inDemo() && demo ? demo : target, name) });

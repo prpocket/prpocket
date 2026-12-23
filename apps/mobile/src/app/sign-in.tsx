@@ -15,7 +15,7 @@ const POINTS: [IconName, string][] = [
 
 export default function SignInScreen() {
   const theme = useTheme();
-  const { signIn, signingIn, error } = useAuth();
+  const { signIn, signingIn, error, tryDemo } = useAuth();
   return (
     <Screen>
       <SafeAreaView style={styles.screen}>
@@ -41,6 +41,7 @@ export default function SignInScreen() {
           </Text>
         )}
         <Button icon="mark-github" label="Sign in with GitHub" busy={signingIn} onPress={() => void signIn()} />
+        <Button kind="quiet" icon="eye" label="Look around with made-up data" disabled={signingIn} onPress={() => void tryDemo()} />
       </SafeAreaView>
     </Screen>
   );

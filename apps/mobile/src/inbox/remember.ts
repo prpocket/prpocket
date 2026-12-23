@@ -1,7 +1,7 @@
 // The one place that holds what is known, and keeps the lists on the phone for the next start.
 import * as SecureStore from "expo-secure-store";
 
-import { USE_SAMPLE_DATA } from "../config";
+import { inDemo } from "./demo-mode";
 import { changesNothing, Known } from "./known";
 import { MAX_CHUNKS, pack, piecesIn, type Saved, split, unpack } from "./saved";
 
@@ -24,7 +24,7 @@ export async function recall(user: string): Promise<void> {
   let saved: Saved = {};
   try {
     await queue;
-    const first = USE_SAMPLE_DATA ? null : await read(0);
+    const first = inDemo() ? null : await read(0);
     const rest = await Promise.all(Array.from({ length: Math.max(0, piecesIn(first) - 1) }, (_, i) => read(i + 1)));
     saved = unpack([first, ...rest], user);
   } catch {
@@ -42,7 +42,7 @@ export function forget(): void {
 /** Keeps a list for the next start. Does nothing when `mine` is no longer the signed-in user's. */
 export function keep(mine: Known, change: Partial<Saved>): void {
   mine.saved = { ...mine.saved, ...change };
-  if (mine === known && mine.user && !USE_SAMPLE_DATA) update();
+  if (mine === known && mine.user && !inDemo()) update();
 }
 
 /** One at a time, and always the latest: several lists often arrive together. */
