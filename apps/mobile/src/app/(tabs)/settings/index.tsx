@@ -99,7 +99,7 @@ export default function SettingsScreen() {
   const confirmDelete = () =>
     Alert.alert(
       "Delete your account and data?",
-      "PRPocket removes:\n• the GitHub tokens it stored for you\n• your list of pull requests\n• your projects\n• your Claude run history\n• the lists, saved replies and choice of model on this phone\n\nNothing on GitHub changes: your pull requests, branches, forks and the Claude workflow stay as they are.",
+      "PRPocket removes:\n• the GitHub tokens it stored for you\n• your list of pull requests\n• your projects\n• your Claude run history\n• your notification choices\n• the lists, saved replies and choice of model on this phone\n\nNothing on GitHub changes: your pull requests, branches, forks and the Claude workflow stay as they are.",
       [
         { text: "Cancel", style: "cancel" },
         {

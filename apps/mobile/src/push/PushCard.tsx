@@ -2,9 +2,12 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Alert, Linking, StyleSheet, Switch, Text, View } from "react-native";
 
+import { LoadNote } from "../inbox/LoadNote";
 import { useTheme } from "../theme";
 import { Card, text } from "../ui";
+import { shownChoices } from "./logic";
 import { pushIsOn, pushProblem, turnPushOff, turnPushOn } from "./push";
+import { useChoices } from "./useChoices";
 
 /** The switch for notifications in Settings. */
 export function PushCard() {
@@ -14,6 +17,7 @@ export function PushCard() {
   const [going, setGoing] = useState<boolean | null>(null);
   const busy = going !== null;
   const problem = pushProblem();
+  const { choices, isSaving, problem: unread, load, change: choose } = useChoices(on);
   useFocusEffect(
     useCallback(() => {
       void pushIsOn().then(setOn, () => undefined);
@@ -49,8 +53,20 @@ export function PushCard() {
         <Switch accessibilityLabel="Notify me" value={going ?? on} onValueChange={(next) => void change(next)} disabled={busy || (problem !== null && !on)} trackColor={{ true: theme.accent }} />
       </View>
       <Text style={[text.small, { color: theme.muted }]}>
-        {problem ?? "When Claude finishes, a maintainer writes, a review is requested, a check fails, or your pull request has a conflict or is approved. It can take a few minutes."}
+        {problem ?? (on && choices ? "News can take a few minutes to arrive. These choices count for all your phones." : "When Claude finishes, a maintainer writes, a review is requested, a check fails, or your pull request has a conflict or is approved. It can take a few minutes.")}
       </Text>
+      {on && <LoadNote problem={unread && `Could not load your choices. ${unread}`} now={0} onRetry={() => void load()} />}
+      {on && choices && (
+        <View style={[styles.choices, { borderColor: theme.border }]}>
+          <Text style={[text.small, { color: theme.muted }]}>Tell me when</Text>
+          {shownChoices(choices).map(({ kind, label, on: wanted }) => (
+            <View key={kind} style={styles.row}>
+              <Text style={[text.body, styles.grow, { color: theme.text }]}>{label}</Text>
+              <Switch accessibilityLabel={`Tell me when: ${label}`} value={wanted} onValueChange={(next) => void choose(kind, next)} disabled={isSaving(kind)} trackColor={{ true: theme.accent }} />
+            </View>
+          ))}
+        </View>
+      )}
     </Card>
   );
 }
@@ -58,4 +74,5 @@ export function PushCard() {
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
   grow: { flex: 1 },
+  choices: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 4 },
 });

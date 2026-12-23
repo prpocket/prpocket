@@ -110,6 +110,8 @@ export interface PrSummary {
   author?: string;
   updatedAt: string;
   activeRun?: RunView;
+  /** No notifications about it. Missing from an older backend, and when there would be none anyway. */
+  muted?: boolean;
 }
 
 export interface PrThread {
@@ -207,6 +209,9 @@ export interface CheckupItem {
   /** What to ask Claude, when a change to the code would fix it. */
   ask?: string;
 }
+
+/** What the user wants to be notified about, by kind. */
+export type Choices = Record<string, boolean>;
 
 export interface Me {
   login: string;
@@ -450,4 +455,8 @@ export interface PrSource extends TicketSource {
   /** Sends notifications to this phone. `welcome` says whether the first one went out. */
   addPhone(expoToken: string): Promise<{ welcome: "sent" | "failed" | "not_needed" }>;
   removePhone(expoToken: string): Promise<void>;
+  /** For all of the user's phones. Null from an older backend, which has no choices. */
+  getChoices(): Promise<Choices | null>;
+  setChoice(kind: string, on: boolean): Promise<void>;
+  setMuted(prId: string, muted: boolean): Promise<void>;
 }

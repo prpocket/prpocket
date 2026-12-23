@@ -14,7 +14,7 @@ export function PrCard({ pr, now, openable }: { pr: PrSummary; now: number; open
   const run = pr.activeRun ? RUN_LABEL[pr.activeRun.state] : null;
   const updated = timeAgo(pr.updatedAt, now);
   const author = pr.role === "reviewer" ? pr.author : undefined;
-  const spoken = [pr.title, where, author && `opened by ${author}`, ...knownBadges(pr.badges).map((b) => BADGE_LABEL[b]), run, `updated ${updated}`];
+  const spoken = [pr.title, where, author && `opened by ${author}`, ...knownBadges(pr.badges).map((b) => BADGE_LABEL[b]), run, pr.muted && "notifications muted", `updated ${updated}`];
 
   return (
     <Pressable
@@ -34,6 +34,7 @@ export function PrCard({ pr, now, openable }: { pr: PrSummary; now: number; open
         <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
           {pr.repo} #{pr.number}
         </Text>
+        {pr.muted && <Icon name="bell-slash" size={14} color={theme.muted} />}
         <Text style={[text.small, { color: theme.muted }]}>{updated}</Text>
       </View>
       <Text numberOfLines={3} style={[text.strong, { color: theme.text }]}>
