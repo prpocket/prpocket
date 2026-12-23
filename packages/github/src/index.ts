@@ -13,6 +13,9 @@ import { ISSUE_QUERY, type IssueDetail, toIssueDetail } from "./issues.ts";
 import { errorsIn, logBeforeError } from "./failures.ts";
 import { type BranchCommit, type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
 
+/** Pages of 100. Large projects have a few hundred checks, and GitHub lists at most 1,000. */
+const CHECK_PAGES = 10;
+
 export class GitHubError extends Error {
   readonly status: number;
   /** True for both the hourly limit and GitHub's secondary limits. */
@@ -428,7 +431,7 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     const data = await this.orNull(`${base}/actions/runs/${runId}/jobs`, [403, 404]);
     for (const job of data === null ? [] : list(data, "jobs")) {
       // A job's id is also its check run's id.
-      const notes = await this.orNull(`${base}/check-runs/${num(job, "id")}/annotations`, [403, 404]);
+      const notes = await this.orNull(`${base}/check-runs/${num(job, "id")}/annotations?per_page=100`, [403, 404]);
       for (const note of Array.isArray(notes) ? notes : []) {
         const { title, message } = note as { title?: unknown; message?: unknown };
         if (title === "PRPocket" && typeof message === "string" && message.trim()) return message.trim();
@@ -472,6 +475,9 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   async getFile(owner: string, repo: string, path: string): Promise<string | null> {
     const data = await this.orNull(`${repoPath(owner, repo)}/contents/${refPath(path)}`, [404]);
     if (data === null) return null;
+    const { content, encoding } = data as { content?: unknown; encoding?: unknown };
+    // Over 1 MB GitHub leaves the text out as well, but then the encoding is "none".
+    if (content === "" && encoding !== "none") return "";
     const bytes = Uint8Array.from(atob(str(data, "content").replace(/\s/g, "")), (c) => c.charCodeAt(0));
     return new TextDecoder().decode(bytes);
   }
@@ -690,6 +696,8 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   }
 
   async removeLabel(item: PrRef, label: string): Promise<void> {
+    // In an address these mean a folder: "." would remove every label.
+    if (label === "." || label === "..") throw new GitHubError(`the label "${label}" can't be named in an address`, 422);
     await this.request("DELETE", `${repoPath(item.owner, item.repo)}/issues/${item.number}/labels/${encodeURIComponent(label)}`);
   }
 
@@ -810,7 +818,7 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   async listChecks(owner: string, repo: string, sha: string): Promise<Check[]> {
     const base = repoPath(owner, repo);
     const checks: Check[] = [];
-    for (let page = 1; page <= 3; page++) {
+    for (let page = 1; page <= CHECK_PAGES; page++) {
       const data = await this.request("GET", `${base}/commits/${seg(sha)}/check-runs?per_page=100&page=${page}`);
       const runs = list(data, "check_runs");
       for (const run of runs) {
@@ -818,14 +826,18 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       }
       if (runs.length < 100) break;
     }
-    const combined = await this.orNull(`${base}/commits/${seg(sha)}/status?per_page=100`, [403, 404]);
-    for (const status of combined === null ? [] : list(combined, "statuses")) {
-      const state = str(status, "state");
-      checks.push({
-        name: str(status, "context"),
-        state: state === "success" ? "passed" : state === "pending" ? "running" : "failed",
-        url: link(status, "target_url"),
-      });
+    for (let page = 1; page <= CHECK_PAGES; page++) {
+      const combined = await this.orNull(`${base}/commits/${seg(sha)}/status?per_page=100&page=${page}`, [403, 404]);
+      const statuses = combined === null ? [] : list(combined, "statuses");
+      for (const status of statuses) {
+        const state = str(status, "state");
+        checks.push({
+          name: str(status, "context"),
+          state: state === "success" ? "passed" : state === "pending" ? "running" : "failed",
+          url: link(status, "target_url"),
+        });
+      }
+      if (statuses.length < 100) break;
     }
     const workflows = await this.orNull(`${base}/actions/runs?head_sha=${seg(sha)}&per_page=100`, [403, 404]);
     for (const run of workflows === null ? [] : list(workflows, "workflow_runs")) {

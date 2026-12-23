@@ -44,6 +44,9 @@ export async function changeLabels(deps: TriageDeps, project: ProjectRef, number
   const missing = add.find((name) => !known.has(name));
   if (missing) throw new ApiError("invalid_request", `The project no longer has a label called "${missing}".`);
 
+  const dots = remove.find((name) => name === "." || name === "..");
+  if (dots) throw new ApiError("invalid_request", `The label "${dots}" can only be removed on GitHub.`);
+
   const has = new Set(on);
   const target = { owner: project.owner, repo: project.repo, number };
   const adding = add.filter((name) => !has.has(name));
