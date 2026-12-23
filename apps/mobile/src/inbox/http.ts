@@ -20,6 +20,8 @@ export interface HttpOptions {
   getToken(): Promise<string | null>;
   /** Told before and after every request that is not a read. */
   onWrite?(path: string): void;
+  /** Told after one that worked. */
+  onWritten?(path: string): void;
   fetch?: typeof fetch;
 }
 
@@ -28,7 +30,7 @@ const READ_LIMIT_MS = 60_000;
 /** Longer than the server can work on anything, so by then the answer is lost, not late. */
 const WRITE_LIMIT_MS = 180_000;
 
-export function httpPrSource({ supabaseUrl, getToken, onWrite, fetch: send = fetch }: HttpOptions): PrSource {
+export function httpPrSource({ supabaseUrl, getToken, onWrite, onWritten, fetch: send = fetch }: HttpOptions): PrSource {
   async function call(path: string, method: "GET" | "POST" | "PUT" | "DELETE", payload?: unknown): Promise<unknown> {
     const token = await getToken();
     if (!token) throw new ApiError("unauthenticated", 401, "Please sign in again.");
@@ -62,6 +64,7 @@ export function httpPrSource({ supabaseUrl, getToken, onWrite, fetch: send = fet
           : (body?.error?.message ?? `The server answered ${response.status}.`);
       throw new ApiError(code, response.status, message);
     }
+    if (!reading) onWritten?.(path);
     return body;
   }
 

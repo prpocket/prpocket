@@ -13,8 +13,12 @@ function Float({ children }: { children: ReactNode }) {
   const { bottom } = useSafeAreaInsets();
   useEffect(() => () => setRoom(0), [setRoom]);
   return (
-    <View pointerEvents="box-none" onLayout={(e) => setRoom(Math.ceil(e.nativeEvent.layout.height))} style={[styles.float, { paddingBottom: Math.max(bottom - 8, 14) }]}>
-      {children}
+    <View
+      pointerEvents="box-none"
+      onLayout={(e) => setRoom(Math.ceil(e.nativeEvent.layout.height))}
+      style={[styles.float, { paddingBottom: Math.max(bottom - 8, 14) }]}
+    >
+      <View style={styles.column}>{children}</View>
     </View>
   );
 }
@@ -55,6 +59,7 @@ export function DockBar(props: { icon: IconName; label: string; hint: string; on
 
 const styles = StyleSheet.create({
   float: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 14, paddingTop: 10 },
+  column: { width: "100%", maxWidth: 732, alignSelf: "center" },
   panel: { borderRadius: 34, padding: 10, gap: 10 },
   row: { flexDirection: "row" },
   bar: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 34, paddingLeft: 10, paddingRight: 18, paddingVertical: 10, minHeight: 66 },

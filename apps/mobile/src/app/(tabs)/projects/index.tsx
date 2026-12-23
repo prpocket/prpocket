@@ -4,9 +4,9 @@ import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "re
 
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
-import { countOf, parseProject } from "../../../inbox/board";
+import { countOf, parseItem, parseProject } from "../../../inbox/board";
 import { ApiError } from "../../../inbox/http";
-import { isFresh } from "../../../inbox/known";
+import { boardKey, isFresh, pendingId } from "../../../inbox/known";
 import { LoadNote } from "../../../inbox/LoadNote";
 import { keep, knownNow } from "../../../inbox/remember";
 import { Skeleton } from "../../../inbox/Skeleton";
@@ -70,14 +70,21 @@ export default function ProjectsScreen() {
     setRefreshing(false);
   };
 
-  const add = async (project: ProjectRef | null) => {
+  const item = parseItem(name);
+  /** A link to one pull request or issue also opens it. */
+  const add = async (project: ProjectRef | null, open: ReturnType<typeof parseItem> = null) => {
     if (!project) return setAddError("Write it as owner/name, for example facebook/react, or paste its GitHub address.");
     setAdding(nameOf(project));
     setAddError(null);
     try {
-      await prSource.addProject(project);
+      const isNew = !found?.items.some((p) => boardKey(p) === boardKey(project));
+      if (isNew) await prSource.addProject(project);
       setName("");
-      await load();
+      if (open) {
+        const params = { id: pendingId(project, open.number) };
+        router.push(open.kind === "pull" ? { pathname: "/pr/[id]", params } : { pathname: "/issue/[id]", params });
+      }
+      if (isNew) await load();
     } catch (e) {
       setAddError(messageOf(e));
     }
@@ -165,19 +172,19 @@ export default function ProjectsScreen() {
             <Card>
               <View style={styles.row}>
                 <TextInput
-                  accessibilityLabel="Project, as owner and name"
-                  placeholder="owner/name"
+                  accessibilityLabel="Project, as owner and name, or a GitHub link"
+                  placeholder="owner/name or a GitHub link"
                   placeholderTextColor={theme.muted}
                   value={name}
                   onChangeText={setName}
-                  onSubmitEditing={() => void add(parseProject(name))}
+                  onSubmitEditing={() => void add(parseProject(name), item)}
                   editable={adding === null}
                   autoCapitalize="none"
                   autoCorrect={false}
                   returnKeyType="done"
                   style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.background }]}
                 />
-                <Button label="Add" busy={adding !== null} disabled={!name.trim()} onPress={() => void add(parseProject(name))} />
+                <Button label={item ? "Open" : "Add"} busy={adding !== null} disabled={!name.trim()} onPress={() => void add(parseProject(name), item)} />
               </View>
               {addError && (
                 <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
@@ -200,7 +207,7 @@ export default function ProjectsScreen() {
                   <Icon name="plus-circle" size={20} color={theme.accent} />
                 </Pressable>
               ))}
-              <Text style={[text.small, { color: theme.muted }]}>Any public project works. Adding it changes nothing on GitHub.</Text>
+              <Text style={[text.small, { color: theme.muted }]}>Any public project works. A link to a pull request or issue adds its project and opens it here. Nothing on GitHub changes.</Text>
             </Card>
           </>
         )}

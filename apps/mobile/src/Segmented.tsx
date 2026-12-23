@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { feelChoice } from "./haptics";
 import { useTheme } from "./theme";
 import { Icon, type IconName, text } from "./ui";
 
@@ -37,7 +38,10 @@ export function Segmented<Key extends string>({ options, value, onChange, role =
             accessibilityState={role === "tab" ? { selected: on, disabled } : { checked: on, disabled }}
             accessibilityHint={hint}
             disabled={disabled}
-            onPress={() => onChange(key)}
+            onPress={() => {
+              if (!on) feelChoice();
+              onChange(key);
+            }}
             style={[styles.option, on && { backgroundColor: theme.thumb, boxShadow: "0 1px 5px rgba(10,10,40,0.16)" }]}
           >
             {icon && <Icon name={icon} color={on ? theme.accent : theme.muted} />}
@@ -56,7 +60,16 @@ export function Segmented<Key extends string>({ options, value, onChange, role =
 export function Chip({ label, on, onPress, hint }: { label: string; on: boolean; onPress: () => void; hint?: string }) {
   const theme = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={hint} accessibilityState={{ selected: on }} onPress={onPress} style={styles.target}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={hint}
+      accessibilityState={{ selected: on }}
+      onPress={() => {
+        feelChoice();
+        onPress();
+      }}
+      style={styles.target}
+    >
       <View style={[styles.chip, { backgroundColor: on ? theme.accentStrong : theme.raised }]}>
         <Text style={[styles.chipText, { color: on ? "#ffffff" : theme.text }]}>{label}</Text>
       </View>

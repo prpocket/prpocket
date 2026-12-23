@@ -39,12 +39,16 @@ function useBottom(style: StyleProp<ViewStyle>): number {
 
 export function PageScroll({ contentContainerStyle, ...props }: ScrollViewProps) {
   const paddingBottom = useBottom(contentContainerStyle);
-  return <ScrollView contentInsetAdjustmentBehavior="automatic" {...props} contentContainerStyle={[contentContainerStyle, { paddingBottom }]} />;
+  return <ScrollView contentInsetAdjustmentBehavior="automatic" {...props} contentContainerStyle={[contentContainerStyle, styles.column, { paddingBottom }]} />;
 }
 
 export function PageList<Item, Section>({ contentContainerStyle, ...props }: SectionListProps<Item, Section> & { ref?: Ref<SectionList<Item, Section>> }) {
   const paddingBottom = useBottom(contentContainerStyle);
-  return <SectionList contentInsetAdjustmentBehavior="automatic" {...props} contentContainerStyle={[contentContainerStyle, { paddingBottom }]} />;
+  return <SectionList contentInsetAdjustmentBehavior="automatic" {...props} contentContainerStyle={[contentContainerStyle, styles.column, { paddingBottom }]} />;
 }
 
-const styles = StyleSheet.create({ screen: { flex: 1 } });
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  // Lines stay readable on a tablet.
+  column: { width: "100%", maxWidth: 760, alignSelf: "center" },
+});

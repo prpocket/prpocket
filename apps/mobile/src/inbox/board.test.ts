@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addIssues, addPage, groupIssues, groupPulls, parseProject, searchBoard, sizeOf, usefulFilters, waitingLongest } from "./board.ts";
+import { addIssues, addPage, groupIssues, groupPulls, parseItem, parseProject, searchBoard, sizeOf, usefulFilters, waitingLongest } from "./board.ts";
 import type { Board, BoardPull } from "./types.ts";
 
 const pull = (number: number, more: Partial<BoardPull> = {}): BoardPull => ({
@@ -31,6 +31,9 @@ test("a project is read from a name or an address", () => {
   const react = { owner: "facebook", repo: "react" };
   for (const text of [" facebook/react ", "https://github.com/facebook/react", "github.com/facebook/react/pulls?q=1", "https://github.com/facebook/react.git"]) assert.deepEqual(parseProject(text), react);
   assert.deepEqual(parseProject("a/b.js"), { owner: "a", repo: "b.js" });
+  assert.deepEqual(parseItem(" https://github.com/facebook/react/pull/12/files#diff-1 "), { ...react, kind: "pull", number: 12 });
+  assert.deepEqual(parseItem("github.com/facebook/react/issues/7?x=1"), { ...react, kind: "issue", number: 7 });
+  for (const text of ["facebook/react", "https://github.com/facebook/react/pulls", "https://github.com/facebook/react/pull/x", "https://gitlab.com/a/b/pull/1"]) assert.equal(parseItem(text), null, text);
   for (const text of ["react", "", "a/..", "a b/c", "https://gitlab.com/a/b", "-a/b"]) assert.equal(parseProject(text), null, text);
   assert.equal(sizeOf({ additions: 3, deletions: 1, files: 1 }), "+3 −1 in 1 file");
 });

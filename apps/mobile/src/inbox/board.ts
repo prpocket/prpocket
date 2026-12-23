@@ -93,4 +93,11 @@ export function parseProject(text: string): ProjectRef | null {
   return /^\.*$/.test(repo) ? null : { owner: match[1], repo };
 }
 
+/** A link to one pull request or issue, copied from GitHub. */
+export function parseItem(text: string): (ProjectRef & { kind: "pull" | "issue"; number: number }) | null {
+  const project = parseProject(text);
+  const [, kind, number] = /^\S*github\.com\/[^/\s]+\/[^/\s]+\/(pull|issues)\/(\d{1,9})(?:[/?#]\S*)?$/i.exec(text.trim()) ?? [];
+  return project && number ? { ...project, kind: kind.toLowerCase() === "pull" ? "pull" : "issue", number: Number(number) } : null;
+}
+
 export const countOf = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;

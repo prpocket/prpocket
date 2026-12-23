@@ -2,7 +2,9 @@ import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 
 import { supabase } from "../auth/supabase";
 import { SUPABASE_URL, USE_SAMPLE_DATA } from "../config";
+import { feelDone } from "../haptics";
 import { ApiError, httpPrSource } from "./http";
+import { changesNothing } from "./known";
 import { noteWrite } from "./remember";
 import { samplePrSource } from "./sample";
 import type { PrSource } from "./types";
@@ -29,6 +31,9 @@ export const prSource: PrSource = USE_SAMPLE_DATA
   : httpPrSource({
       supabaseUrl: SUPABASE_URL,
       onWrite: noteWrite,
+      onWritten: (path) => {
+        if (!changesNothing(path)) feelDone();
+      },
       getToken: async () => {
         const { data, error } = await currentSession();
         // The session expired and could not be renewed offline. That is no reason to sign the user out.
