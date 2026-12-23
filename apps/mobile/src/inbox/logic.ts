@@ -203,9 +203,17 @@ const CHECK_ORDER = Object.keys(CHECK_LABEL);
 export const sortChecks = (checks: readonly PrCheck[]): PrCheck[] =>
   [...checks].sort((a, b) => CHECK_ORDER.indexOf(a.state) - CHECK_ORDER.indexOf(b.state));
 
-/** GitHub Markdown as readable plain text: hidden comments, collapsed sections and HTML tags are dropped. */
+/** GitHub Markdown as readable plain text: hidden comments, collapsed sections and HTML tags are dropped. Code is kept as it was written. */
 export function plainText(markdown: string): string {
-  let text = markdown.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?(-->|$)/g, "");
+  // Set aside first, because "<Button>" and "**" mean something else in code.
+  const code: string[] = [];
+  const keep = (written: string) => `\u0000${code.push(written) - 1}\u0000`;
+  let text = markdown
+    .replace(/\u0000/g, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/^[ \t]*(`{3,})[^\n`]*\n([\s\S]*?)\n?[ \t]*\1[ \t]*$/gm, (_, _fence, written: string) => keep(written))
+    .replace(/`([^`\n]+)`/g, (_, written: string) => keep(written))
+    .replace(/<!--[\s\S]*?(-->|$)/g, "");
   // Innermost first, because review bots nest collapsed sections.
   let before;
   do {
@@ -219,10 +227,10 @@ export function plainText(markdown: string): string {
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/\*\*/g, "")
     .replace(/`{3}[a-z]*\n?/gi, "")
-    .replace(/`([^`\n]+)`/g, "$1")
     .replace(/^(\s*)[-*] /gm, "$1• ")
     .replace(/\n{3,}/g, "\n\n")
-    .trim();
+    .trim()
+    .replace(/\u0000(\d+)\u0000/g, (_, n: string) => code[Number(n)]);
 }
 
 export function timeAgo(iso: string, now: number): string {

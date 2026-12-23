@@ -56,8 +56,8 @@ export interface IssuePage {
 /** "free": nobody is assigned. "starter": meant for newcomers. */
 export type IssueFilter = "free" | "starter";
 
-/** Any of these will do. GitHub's own name, and how projects vary it. */
-const STARTER_LABELS = ["good first issue", "good-first-issue", "help wanted", "help-wanted", "beginner friendly", "first-timers-only"];
+/** Any of these will do. GitHub's own name, and how projects vary it. "help wanted" can be hard, so it isn't here. */
+const STARTER_LABELS = ["good first issue", "good-first-issue", "beginner", "beginner friendly", "easy", "first-timers-only"];
 
 /** For GitHub's IssueFilters. */
 export const filterBy = (filter: IssueFilter | null) => (filter === "free" ? { assignee: null } : filter === "starter" ? { labels: STARTER_LABELS } : {});

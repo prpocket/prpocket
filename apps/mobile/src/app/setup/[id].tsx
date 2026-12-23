@@ -25,9 +25,8 @@ export default function SetupScreen() {
     () =>
       (issue ? prSource.getIssue(id) : prSource.get(id).then((pr) => ({ setup: pr.setup, home: pr.home ?? pr.head }))).then(
         ({ setup, home }) => {
-          // Without a fork there is nothing to set up, and nothing links here.
           if (home) setPr({ setup, home });
-          setError(null);
+          setError(home ? null : "You have no fork of this project yet. Create it on GitHub first.");
         },
         (e) => setError(message(e)),
       ),

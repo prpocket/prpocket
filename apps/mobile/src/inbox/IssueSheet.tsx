@@ -75,7 +75,7 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
       <Button icon="sparkle-fill" label={mode === "ask" ? "Ask Claude" : "Solve with Claude"} busy={busy} disabled={missing || over > 0} onPress={() => void send()} />
       <Text style={[text.small, { color: theme.muted }]}>
         {mode === "ask"
-          ? "Claude only reads."
+          ? `Claude only reads, on a new branch in ${issue.home?.owner}/${issue.home?.repo}.`
           : `Claude works on a branch in ${issue.home?.owner}/${issue.home?.repo}. You read the change before anything is pushed, and you open the pull request yourself. Anyone can write an issue, so read it first.`}
         {" In a public fork, anyone can read the run's log."}
       </Text>

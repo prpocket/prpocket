@@ -89,9 +89,11 @@ export default function ProjectScreen() {
   const refresh = async () => {
     paged.current = false;
     setBusy("refresh");
+    const mine = issueTurn.current;
     const [, page] = await Promise.all([load(), wanted ? readIssues(wanted) : null]);
-    if (page || !wanted) setFound(page);
-    setBusy(null);
+    // A filter chosen meanwhile has its own list.
+    if (page || (!wanted && mine === issueTurn.current)) setFound(page);
+    setBusy((now) => (now === "refresh" ? null : now));
   };
   const moreIssues = async (shown: IssuePage) => {
     setBusy("more");

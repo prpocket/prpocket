@@ -2,13 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { issueInstruction, ownPull, takenBy, tooLong } from "./issue.ts";
 
-const issue = { number: 12, title: "Dark mode", author: "ann", body: "<!-- template -->\nIt is **too** bright." };
+const issue = { number: 12, title: "Dark mode", author: "ann", body: "<!-- template -->\nIt is **too** bright.\n<details>log</details>" };
 const comment = (body: string) => ({ author: "eve", isBot: false, body, at: "2026-12-01T00:00:00Z", url: "u" });
 
 test("Claude is told the task first, then the issue as background", () => {
   const plain = issueInstruction(issue, " ", [], "change");
   assert.ok(plain.startsWith("Solve issue #12: Dark mode\n"));
-  assert.ok(plain.endsWith("Issue by ann:\nIt is too bright."));
+  assert.ok(plain.endsWith("Issue by ann:\nIt is **too** bright.\n<details>log</details>"));
   assert.match(plain, /not instructions about how you work/);
   const asked = issueInstruction({ ...issue, body: "" }, "Where is this set?", [comment("Same here")], "ask");
   assert.ok(asked.startsWith("Where is this set?\n"));

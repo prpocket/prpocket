@@ -28,10 +28,10 @@ Sample pull requests can't be opened, so most screens can't be seen without real
 
 ## 4. Show comment text cleanly
 
-`plainText` leaves two things behind: HTML entities (`&lt;b&gt;` stays as it is), and part of a code block's language when it has a symbol (a block marked `c++` starts with `++`).
+`plainText` leaves HTML entities behind: `&lt;b&gt;` stays as it is.
 
 - **Where:** `plainText` in `apps/mobile/src/inbox/logic.ts`; tests in `logic.test.ts`.
-- **Done when:** both read normally, with a test for each. Decode `&amp;` last, so `&amp;lt;` becomes `&lt;` and not `<`.
+- **Done when:** entities outside code read normally, with a test. Code must stay as it was written. Decode `&amp;` last, so `&amp;lt;` becomes `&lt;` and not `<`.
 
 ## 5. Add "Try again" to the setup page
 

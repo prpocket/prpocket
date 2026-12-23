@@ -60,6 +60,13 @@ test("shows comments as readable text", () => {
   assert.equal(plainText("- use `x`\n\n```ts\nconst a = 1;\n```"), "• use x\n\nconst a = 1;");
 });
 
+test("code in a comment is shown as it was written", () => {
+  assert.equal(plainText("Use `<Button>`, not `<div>`, and **not** `a**b**`."), "Use <Button>, not <div>, and not a**b**.");
+  assert.equal(plainText("See:\n```c++\n# include <map>\n- x\n```\n<b>ok</b>"), "See:\n# include <map>\n- x\nok");
+  assert.equal(plainText("<details>\n```\nlog\n```\n</details><!-- `id` -->Fix it"), "Fix it");
+  assert.equal(plainText("```js\nnever closed <b>"), "never closed");
+});
+
 test("lists failed checks first", () => {
   const check = (name: string, state: "passed" | "failed" | "running") => ({ name, state, url: "" });
   const checks = [check("a", "passed"), check("b", "running"), check("c", "failed")];
