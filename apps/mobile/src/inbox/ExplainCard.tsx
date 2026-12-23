@@ -31,7 +31,7 @@ export function ExplainCard({ pr, question, onStarted, onAsk }: Props) {
   return (
     <Card>
       <View style={styles.row}>
-        <Icon name="sparkle-fill" size={18} color={theme.accent} />
+        <Icon name="sparkle-fill" size={18} color={theme.claudeMark} />
         <Text accessibilityRole="header" style={[text.strong, styles.grow, { color: theme.text }]}>
           Before you review
         </Text>
@@ -67,7 +67,7 @@ export function ExplainCard({ pr, question, onStarted, onAsk }: Props) {
           <TextButton link icon="repo-forked" label={`Fork ${pr.owner}/${pr.repo}`} onPress={() => openLink(`https://github.com/${pr.owner}/${pr.repo}/fork`)} />
         </>
       ) : !setup.ready || setup.outdated ? (
-        <Button kind="quiet" icon="tools" label={setup.ready ? "Update the Claude workflow" : "Set up Claude"} onPress={openSetup} />
+        <Button claude kind="quiet" icon="tools" label={setup.ready ? "Update the Claude workflow" : "Set up Claude"} onPress={openSetup} />
       ) : asked && isActive(asked.state) ? null : (
         <View style={styles.row}>
           {(!asked || older || asked.state === "failed") && <Button icon="sparkle-fill" label={asked ? "Again" : "Explain"} fill onPress={() => setStarting(true)} />}

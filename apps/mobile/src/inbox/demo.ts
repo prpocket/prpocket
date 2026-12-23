@@ -416,7 +416,9 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
       if ("checks" in found) found.checks = found.checks.map((c) => ({ ...c, state: "passed" }));
       return { started: 1 };
     },
-    getPrTickets: async () => ({ tickets: [] }),
+    getPrTickets: async (id) => ({
+      tickets: id === "demo-a" ? [{ key: "NOTE-7", url: HOME, title: "Let people share a note without an account", state: "doing", assignee: "Mona Lisa", createdAt: at(90), main: true }] : [],
+    }),
     async listTickets({ repo }, { free }) {
       if (repo !== "notes-app" || !jira) return { jira: null, tickets: [] };
       const found = tickets.filter((t) => !free || !t.assignee);

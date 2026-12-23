@@ -22,7 +22,6 @@ export function TabBar({ tabs }: { tabs: Tab[] }) {
           tabBarStyle: [styles.bar, { bottom }],
           tabBarItemStyle: styles.item,
           tabBarBackground: () => <Glass style={styles.glass} />,
-          tabBarActiveTintColor: theme.accent,
           tabBarInactiveTintColor: theme.muted,
           tabBarBadgeStyle: { backgroundColor: theme.accentStrong, color: "#ffffff" },
           tabBarHideOnKeyboard: true,
@@ -34,6 +33,7 @@ export function TabBar({ tabs }: { tabs: Tab[] }) {
             name={tab.name}
             options={{
               title: tab.title,
+              tabBarActiveTintColor: tab.claude ? theme.claude : theme.accent,
               tabBarIcon: ({ color }) => <Icon name={tab.icon} size={22} color={color as string} />,
               tabBarBadge: tab.count || undefined,
               tabBarAccessibilityLabel: spokenTitle(tab),

@@ -16,7 +16,7 @@ import { prSource } from "../../../inbox/source";
 import { PageScroll, Screen } from "../../../page";
 import { PushCard } from "../../../push/PushCard";
 import { useTheme } from "../../../theme";
-import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton } from "../../../ui";
+import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton, markColor } from "../../../ui";
 import { forgetWelcome } from "../../../welcome";
 
 const REPO_URL = "https://github.com/prpocket/prpocket";
@@ -162,7 +162,7 @@ export default function SettingsScreen() {
         <Card>
           {FACTS.map(([icon, fact]) => (
             <View key={fact} style={styles.row}>
-              <Icon name={icon} size={18} color={theme.accent} />
+              <Icon name={icon} size={18} color={markColor(icon, theme)} />
               <Text style={[text.small, styles.grow, { color: theme.text }]}>{fact}</Text>
             </View>
           ))}

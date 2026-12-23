@@ -13,6 +13,7 @@ import { IssueSheet } from "../../inbox/IssueSheet";
 import { ItemFacts } from "../../inbox/ItemFacts";
 import { isFresh, parsePending } from "../../inbox/known";
 import { LoadNote } from "../../inbox/LoadNote";
+import { isWorking } from "../../inbox/history";
 import { isActive, plainText, runLabel, timeAgo } from "../../inbox/logic";
 import { LongText } from "../../inbox/LongText";
 import { ManageSheet } from "../../inbox/ManageSheet";
@@ -161,7 +162,7 @@ function Issue({ opened }: { opened: string }) {
   const older = issue.totalComments - issue.comments.length;
 
   return (
-    <Screen>
+    <Screen working={[latestRun, latestQuestion].some((run) => run && isWorking(run.state))}>
       <Stack.Screen
         options={{
           title: workName(issue),
@@ -234,7 +235,7 @@ function Issue({ opened }: { opened: string }) {
             run &&
             run !== active && (
               <Pressable key={run.id} accessibilityRole="button" onPress={() => openRun(run)} style={[styles.run, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                <Icon name="sparkle-fill" size={18} color={theme.accent} />
+                <Icon name="sparkle-fill" size={18} color={theme.claudeMark} />
                 <View style={styles.grow}>
                   <Text style={[text.strong, { color: theme.text }]}>{run.state === "confirmed" ? "Pushed to your branch" : runLabel(run)}</Text>
                   <Text numberOfLines={2} style={[text.small, { color: theme.muted }]}>
@@ -282,6 +283,7 @@ function Issue({ opened }: { opened: string }) {
       </PageScroll>
       {active ? (
         <DockBar
+          claude
           icon="check-circle-fill"
           solid={active.state === "staged"}
           working={active.state !== "staged"}
@@ -293,6 +295,7 @@ function Issue({ opened }: { opened: string }) {
         <DockBar icon="sparkle-fill" label={issue.openUrl ? "Ask Claude for more" : "Solve with Claude"} hint="Or just ask about it" onPress={() => setSheet("claude")} />
       ) : home ? (
         <DockBar
+          claude
           icon="tools"
           label={setup.ready ? "Update the Claude workflow" : "Set up Claude"}
           hint={`Once, in ${home.owner}/${home.repo}`}

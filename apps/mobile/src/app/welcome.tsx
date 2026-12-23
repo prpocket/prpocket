@@ -7,7 +7,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { Button } from "../Button";
 import { Screen } from "../page";
 import { useTheme } from "../theme";
-import { Card, Icon, type IconName, text, TextButton } from "../ui";
+import { Card, Icon, type IconName, text, TextButton, markColor, isClaudes } from "../ui";
 import { noteWelcomed } from "../welcome";
 
 const CARDS: { icon: IconName; title: string; points: [IconName, string, string][] }[] = [
@@ -60,8 +60,8 @@ export default function WelcomeScreen() {
           <TextButton label={last ? "Close" : "Skip"} onPress={() => router.back()} />
         </View>
         <ScrollView key={step} contentContainerStyle={styles.card}>
-          <View style={[styles.badge, { backgroundColor: theme.accentSoft }]}>
-            <Icon name={card.icon} size={30} color={theme.accent} />
+          <View style={[styles.badge, { backgroundColor: isClaudes(card.icon) ? theme.claudeSoft : theme.accentSoft }]}>
+            <Icon name={card.icon} size={30} color={markColor(card.icon, theme)} />
           </View>
           <Text accessibilityRole="header" accessibilityLabel={`${card.title}. Card ${step + 1} of ${CARDS.length}`} style={[styles.title, { color: theme.text }]}>
             {card.title}
@@ -69,7 +69,7 @@ export default function WelcomeScreen() {
           <Card>
             {card.points.map(([icon, name, explained]) => (
               <View key={name} accessible style={styles.point}>
-                <Icon name={icon} size={20} color={theme.accent} />
+                <Icon name={icon} size={20} color={markColor(icon, theme)} />
                 <View style={styles.grow}>
                   <Text style={[text.strong, { color: theme.text }]}>{name}</Text>
                   <Text style={[text.body, { color: theme.muted }]}>{explained}</Text>

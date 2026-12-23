@@ -143,7 +143,7 @@ function Run({ id, branch }: { id: string; branch?: string }) {
   const mustRead = diff?.truncated === true && !seenOnGitHub;
 
   return (
-    <Screen>
+    <Screen working={working}>
       <Stack.Screen options={{ title: ask ? "Question" : staged || aside ? "Changes" : "Claude run" }} />
       <PageScroll contentContainerStyle={styles.content}>
         {error && (
@@ -161,7 +161,7 @@ function Run({ id, branch }: { id: string; branch?: string }) {
           <Card>
             <View style={styles.row}>
               {working ? (
-                <ActivityIndicator color={theme.accent} />
+                <ActivityIndicator color={theme.claudeMark} />
               ) : (
                 <Icon
                   name={run.state === "failed" ? "alert" : run.state === "discarded" ? "trash" : run.state === "replaced" ? "history" : aside ? "git-compare" : "check-circle-fill"}

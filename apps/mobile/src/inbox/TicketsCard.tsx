@@ -32,6 +32,12 @@ export function TicketsCard({ pr: { id, headSha, updatedAt } }: { pr: Pick<PrDet
   if (tickets.length === 0) return null;
   return (
     <Card>
+      <View style={[styles.jira, { backgroundColor: theme.badge.needs_reply.background }]}>
+        <Icon name="bookmark" size={13} color={theme.badge.needs_reply.text} />
+        <Text accessibilityRole="header" style={[styles.jiraText, { color: theme.badge.needs_reply.text }]}>
+          {tickets.length === 1 ? "Jira ticket" : `${tickets.length} Jira tickets`}
+        </Text>
+      </View>
       {tickets.map((ticket) => (
         <Pressable
           key={ticket.url}
@@ -49,7 +55,10 @@ export function TicketsCard({ pr: { id, headSha, updatedAt } }: { pr: Pick<PrDet
             </Text>
             <Text style={[text.small, { color: theme.muted }]}>{ticketFacts(ticket)}</Text>
           </View>
-          <Icon name="link-external" color={theme.muted} />
+          <View style={styles.open}>
+            <Text style={[text.small, { color: theme.accent, fontWeight: "600" }]}>Open</Text>
+            <Icon name="link-external" color={theme.accent} />
+          </View>
         </Pressable>
       ))}
     </Card>
@@ -78,4 +87,7 @@ export function TicketStatus({ ticket, url }: { ticket: TicketInfo; url: string 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
   grow: { flex: 1 },
+  jira: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
+  jiraText: { fontSize: 13, fontWeight: "600" },
+  open: { flexDirection: "row", alignItems: "center", gap: 5 },
 });

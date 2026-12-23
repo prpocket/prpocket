@@ -86,9 +86,9 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
           disabled={!canSend}
           hitSlop={8}
           onPress={() => void send()}
-          style={[styles.send, { backgroundColor: canSend || busy ? theme.accent : theme.raised }]}
+          style={[styles.send, { backgroundColor: canSend || busy ? theme.claudeStrong : theme.raised }]}
         >
-          {busy ? <ActivityIndicator color={theme.onAccent} /> : <Icon name="arrow-up" size={20} color={canSend ? theme.onAccent : theme.muted} />}
+          {busy ? <ActivityIndicator color="#ffffff" /> : <Icon name="arrow-up" size={20} color={canSend ? "#ffffff" : theme.muted} />}
         </Pressable>
       }
     >
@@ -98,7 +98,7 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
         </Text>
       )}
       {!readOnly && <ModeChoice mode={mode} onMode={setMode} />}
-      <View style={[styles.box, { backgroundColor: theme.card, borderColor: theme.accent }]}>
+      <View style={[styles.box, { backgroundColor: theme.card, borderColor: theme.claudeMark }]}>
         <TextInput
           accessibilityLabel={mode === "ask" ? "What do you want to know?" : "What should Claude do?"}
           autoFocus
@@ -118,12 +118,12 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
                 accessibilityRole="button"
                 accessibilityLabel={`Remove ${a.title}`}
                 onPress={() => toggle(a)}
-                style={[styles.chip, { backgroundColor: theme.accentSoft }]}
+                style={[styles.chip, { backgroundColor: theme.claudeSoft }]}
               >
-                <Text numberOfLines={1} style={[text.small, styles.shrink, { color: theme.accent, fontWeight: "600" }]}>
+                <Text numberOfLines={1} style={[text.small, styles.shrink, { color: theme.claude, fontWeight: "600" }]}>
                   {a.title}
                 </Text>
-                <Icon name="x" size={14} color={theme.accent} />
+                <Icon name="x" size={14} color={theme.claude} />
               </Pressable>
             ))}
           </View>

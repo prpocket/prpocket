@@ -33,7 +33,7 @@ export function SecondOpinion({ run, prId, onOpen, onFix }: Props) {
   return (
     <Card>
       <View style={styles.row}>
-        {working ? <ActivityIndicator color={theme.accent} /> : <Icon name="sparkle-fill" size={18} color={theme.accent} />}
+        {working ? <ActivityIndicator color={theme.claudeMark} /> : <Icon name="sparkle-fill" size={18} color={theme.claudeMark} />}
         <Text accessibilityRole="header" style={[text.strong, styles.grow, { color: theme.text }]}>
           {question && !opinion ? "Your last question" : "Second opinion"}
         </Text>

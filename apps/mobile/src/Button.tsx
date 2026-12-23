@@ -1,7 +1,7 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
 
 import { useTheme } from "./theme";
-import { Icon, type IconName } from "./ui";
+import { Icon, type IconName, isClaudes } from "./ui";
 
 interface Props {
   label: string;
@@ -12,9 +12,11 @@ interface Props {
   /** Shares a row equally with other buttons. */
   fill?: boolean;
   kind?: "primary" | "quiet";
+  /** In Claude's colour. By itself for everything with the sparkle. */
+  claude?: boolean;
 }
 
-export function Button({ label, onPress, icon, busy = false, disabled = false, fill = false, kind = "primary" }: Props) {
+export function Button({ label, onPress, icon, busy = false, disabled = false, fill = false, kind = "primary", claude = isClaudes(icon) }: Props) {
   const theme = useTheme();
   const color = kind === "primary" ? "#ffffff" : theme.text;
   return (
@@ -28,7 +30,7 @@ export function Button({ label, onPress, icon, busy = false, disabled = false, f
         styles.button,
         fill && styles.fill,
         {
-          backgroundColor: kind === "primary" ? theme.accentStrong : theme.raised,
+          backgroundColor: kind === "quiet" ? theme.raised : claude ? theme.claudeStrong : theme.accentStrong,
           transform: pressed ? [{ scale: 0.97 }] : [],
           opacity: disabled ? 0.4 : pressed || busy ? 0.75 : 1,
         },
@@ -38,7 +40,7 @@ export function Button({ label, onPress, icon, busy = false, disabled = false, f
         <ActivityIndicator color={color} />
       ) : (
         <>
-          {icon && <Icon name={icon} size={18} color={color} />}
+          {icon && <Icon name={icon} size={18} color={claude && kind === "quiet" ? theme.claudeMark : color} />}
           <Text style={[styles.label, { color }]}>{label}</Text>
         </>
       )}

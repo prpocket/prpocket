@@ -10,8 +10,8 @@ export function TabBar({ tabs }: { tabs: Tab[] }) {
     <NativeTabs tintColor={theme.accent} badgeBackgroundColor={theme.accentStrong} minimizeBehavior="onScrollDown">
       {tabs.map((tab) => (
         <NativeTabs.Trigger key={tab.name} name={tab.name} accessibilityLabel={spokenTitle(tab)}>
-          <NativeTabs.Trigger.Icon sf={tab.sf} />
-          <NativeTabs.Trigger.Label>{tab.title}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon sf={tab.sf} selectedColor={tab.claude ? theme.claudeMark : theme.accent} />
+          <NativeTabs.Trigger.Label selectedStyle={{ color: tab.claude ? theme.claude : theme.accent }}>{tab.title}</NativeTabs.Trigger.Label>
           {/* With any text at all the badge shows, also when it is hidden. */}
           <NativeTabs.Trigger.Badge hidden={!tab.count}>{tab.count ? String(tab.count) : ""}</NativeTabs.Trigger.Badge>
         </NativeTabs.Trigger>

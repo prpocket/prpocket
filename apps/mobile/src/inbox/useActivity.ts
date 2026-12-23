@@ -7,6 +7,8 @@ import type { HistoryFilter, PrSource, RunHistory, RunLine, RunView } from "./ty
 
 /** Each look costs a few GitHub requests per run, so the list is slower than a run's own page. */
 const POLL_MS = 10_000;
+/** In the other tabs, which only show that Claude is working. */
+const SLOW_POLL_MS = 20_000;
 
 interface Loaded extends RunHistory {
   filter: HistoryFilter | null;
@@ -22,6 +24,7 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [open, setOpen] = useState(false);
+  const [near, setNear] = useState(false);
   /** For "3 h ago" labels. */
   const [now, setNow] = useState(() => Date.now());
 
@@ -85,7 +88,7 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
     };
   }, [load]);
 
-  // Runs may have ended while nobody looked. Elsewhere in the app one look per load is enough, to count what waits.
+  // Runs may have ended while nobody looked. Outside the tabs one look per load is enough, to count what waits.
   const working = history?.working;
   useEffect(() => {
     if (!working?.length) return;
@@ -104,18 +107,25 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
       if (seen.some((r) => !isWorking(r.state))) void load();
     };
     void look();
-    const timer = open ? setInterval(() => void look(), POLL_MS) : undefined;
+    const timer = open || near ? setInterval(() => void look(), open ? POLL_MS : SLOW_POLL_MS) : undefined;
     return () => {
       stopped = true;
       clearInterval(timer);
     };
-  }, [working, open, source, load]);
+  }, [working, open, near, source, load]);
 
   /** While the tab is on screen. Answers how to say that it no longer is. */
   const show = useCallback(() => {
     setOpen(true);
     visit();
     return () => setOpen(false);
+  }, [visit]);
+
+  /** The same for all tabs together. */
+  const watch = useCallback(() => {
+    setNear(true);
+    visit();
+    return () => setNear(false);
   }, [visit]);
 
   const refresh = async () => {
@@ -151,7 +161,7 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
     items: history?.filter === filter ? history.items : null,
     more: history?.filter === filter && history.next !== undefined,
     loaded: history !== null,
-    filter, error, refreshing, loadingMore, now, visit, show, load, refresh, choose, loadMore,
+    filter, error, refreshing, loadingMore, now, watch, show, load, refresh, choose, loadMore,
   };
 }
 

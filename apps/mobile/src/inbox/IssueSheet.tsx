@@ -76,7 +76,7 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
         placeholderTextColor={theme.muted}
         value={words}
         onChangeText={setWords}
-        style={[styles.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.accent }]}
+        style={[styles.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.claudeMark }]}
       />
       {words === "" && <IdeaRow ideas={issueIdeas(issue, mode)} onPick={(idea) => setWords(idea.words)} />}
       <ModelChoice model={model} onModel={setModel} disabled={busy} />

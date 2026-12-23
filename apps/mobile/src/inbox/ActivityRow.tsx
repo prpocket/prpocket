@@ -7,7 +7,7 @@ import { isWorking, linesOf, stateLabel, whereOf } from "./history";
 import type { RunLine, RunView } from "./types";
 
 const look = ({ state, mode }: RunLine, theme: Theme): [IconName, string] =>
-  state === "staged" ? ["check-circle-fill", theme.accent]
+  state === "staged" ? ["check-circle-fill", theme.claude]
   : state === "failed" ? ["alert", theme.warning]
   : state === "discarded" ? ["trash", theme.muted]
   : state === "replaced" ? ["history", theme.muted]
@@ -29,7 +29,7 @@ export function ActivityRow({ run, when }: { run: RunLine & Pick<RunView, "stage
       accessibilityRole="button"
       accessibilityLabel={[state, title, whereOf(run), when, detail].filter(Boolean).join(", ")}
       onPress={() => go({ pathname: "/run/[id]", params: { id: run.id } })}
-      style={({ pressed }) => [styles.card, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: run.state === "staged" ? theme.accent : theme.border }]}
+      style={({ pressed }) => [styles.card, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: run.state === "staged" ? theme.claude : theme.border }]}
     >
       <View style={styles.row}>
         <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
@@ -46,8 +46,8 @@ export function ActivityRow({ run, when }: { run: RunLine & Pick<RunView, "stage
         </Text>
       )}
       <View style={styles.row}>
-        {working ? <ActivityIndicator size="small" color={theme.accent} /> : <Icon name={icon} size={14} color={color} />}
-        <Text style={[text.small, styles.grow, { color: working ? theme.accent : color, fontWeight: "600" }]}>{state}</Text>
+        {working ? <ActivityIndicator size="small" color={theme.claude} /> : <Icon name={icon} size={14} color={color} />}
+        <Text style={[text.small, styles.grow, { color: working ? theme.claude : color, fontWeight: "600" }]}>{state}</Text>
       </View>
     </Pressable>
   );

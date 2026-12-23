@@ -50,8 +50,8 @@ export function PrCard({ pr, now }: { pr: PrSummary; now: number }) {
       <Badges badges={pr.badges} />
       {run && (
         <View style={styles.row}>
-          <Icon name="sparkle-fill" size={14} color={theme.accent} />
-          <Text style={[text.small, { color: theme.accent, fontWeight: "600" }]}>{run}</Text>
+          <Icon name="sparkle-fill" size={14} color={theme.claudeMark} />
+          <Text style={[text.small, { color: theme.claude, fontWeight: "600" }]}>{run}</Text>
         </View>
       )}
     </Pressable>

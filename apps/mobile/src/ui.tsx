@@ -3,13 +3,19 @@ import Octicons from "@expo/vector-icons/Octicons";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { Image, Linking, Pressable, StyleSheet, Switch, Text, type TextStyle, View, type ViewStyle } from "react-native";
 
-import { useTheme } from "./theme";
+import { type Theme, useTheme } from "./theme";
 
 export type IconName = ComponentProps<typeof Octicons>["name"];
 
 export const Icon = ({ name, size = 16, color }: { name: IconName; size?: number; color: string }) => (
   <Octicons name={name} size={size} color={color} accessible={false} importantForAccessibility="no" />
 );
+
+/** The sparkle stands for Claude, so what carries it has Claude's colour. */
+export const isClaudes = (icon?: IconName) => icon === "sparkle-fill";
+
+/** An icon in front of a line of text, on the pages that explain the app. */
+export const markColor = (icon: IconName, theme: Theme) => (isClaudes(icon) ? theme.claudeMark : theme.accent);
 
 /** Links can come from other people, so only web addresses open. */
 export const openLink = (url: string) => {
@@ -51,7 +57,7 @@ export function SectionTitle({ children, count }: { children: string; count?: nu
 
 export function TextButton(props: { label: string; icon?: IconName; onPress: () => void; color?: string; link?: boolean; disabled?: boolean }) {
   const theme = useTheme();
-  const color = props.color ?? theme.accent;
+  const color = props.color ?? (isClaudes(props.icon) ? theme.claude : theme.accent);
   return (
     <Pressable
       accessibilityRole={props.link ? "link" : "button"}

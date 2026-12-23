@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LIQUID } from "./glass";
 import { useTheme } from "./theme";
+import { WarmLight } from "./WarmLight";
 
 const IOS = Platform.OS === "ios";
 
@@ -22,15 +23,27 @@ export const TabRoom = createContext(0);
  * iOS has large titles of its own, but in the tabs they stay put and the page scrolls through them.
  */
 export const BigTitle = createContext("");
+/** Whether Claude works on anything for the user, for the pages in the tabs. */
+export const ClaudeWorks = createContext(false);
 
-/** `plain` leaves out the colour behind the page, for screens with rows that must hide what scrolls behind them. */
-export function Screen({ children, plain = false }: { children: ReactNode; plain?: boolean }) {
+/**
+ * `plain` leaves out the colour behind the page, for screens with rows that must hide what scrolls behind them.
+ * `working`: Claude works on what this page is about, so the page turns to its colour.
+ */
+export function Screen({ children, plain = false, working }: { children: ReactNode; plain?: boolean; working?: boolean }) {
   const theme = useTheme();
+  const anywhere = useContext(ClaudeWorks);
+  const warm = working ?? anywhere;
+  const glow = warm ? theme.claudeGlow : theme.glow;
   const [room, setRoom] = useState(0);
   const value = useMemo(() => ({ room, setRoom }), [room]);
   return (
     <DockRoom value={value}>
-      <View style={[styles.screen, { backgroundColor: theme.background }, !plain && { backgroundImage: IOS ? theme.glow : `linear-gradient(to bottom, ${theme.background} 0%, transparent 22%), ${theme.glow}` }]}>{children}</View>
+      <View style={[styles.screen, { backgroundColor: theme.background }, !plain && { backgroundImage: IOS ? glow : `linear-gradient(to bottom, ${theme.background} 0%, transparent 22%), ${glow}` }]}>
+        {children}
+        {/* Last: iOS looks for the part that scrolls in the first place. */}
+        <WarmLight on={warm} />
+      </View>
     </DockRoom>
   );
 }
@@ -58,8 +71,8 @@ function useBigTitle() {
     return () => navigation.setOptions({ headerTitle: big });
   }, [navigation, big, gone]);
   if (!big) return null;
-  // Under the see-through bar of older iOS a page starts above zero.
-  const start = LIQUID ? 0 : -(top + BAR);
+  // The page starts under the see-through bar, so above zero.
+  const start = -(top + BAR);
   return {
     title: (
       <Text accessibilityRole="header" style={[styles.big, { color: theme.text }]}>
@@ -104,7 +117,7 @@ export function PageList<Item, Section>({ contentContainerStyle, ListHeaderCompo
 }
 
 /** The height of the bar of iOS, below the clock. */
-const BAR = 44;
+const BAR = LIQUID ? 54 : 44;
 /** How far a page scrolls until its large title is out of sight. */
 const BIG = 46;
 

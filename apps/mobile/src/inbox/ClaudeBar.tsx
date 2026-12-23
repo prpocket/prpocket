@@ -15,6 +15,7 @@ export function ClaudeBar({ pr, run, onAsk }: { pr: PrDetail; run: RunView | nul
     const stage = run.stages?.find((s) => s.state === "running")?.label;
     return (
       <DockBar
+        claude
         icon="check-circle-fill"
         solid={staged}
         working={!staged}
@@ -27,6 +28,7 @@ export function ClaudeBar({ pr, run, onAsk }: { pr: PrDetail; run: RunView | nul
   if (pr.setup.ready) return <DockBar icon="sparkle-fill" label="Ask Claude" hint="Change something, or just ask" onPress={onAsk} />;
   return (
     <DockBar
+      claude
       icon="tools"
       label="Set up Claude"
       hint={`Not ready in ${pr.head.owner}/${pr.head.repo} yet`}

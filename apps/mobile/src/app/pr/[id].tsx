@@ -15,6 +15,7 @@ import { Dock, DockBar } from "../../inbox/DockBar";
 import { ApiError } from "../../inbox/http";
 import { isFresh, parsePending } from "../../inbox/known";
 import { LoadNote } from "../../inbox/LoadNote";
+import { isWorking } from "../../inbox/history";
 import { type Attachment, canUpdateBranch, CHECK_LABEL, isActive, plainText, REVIEW_LABEL, RUN_LABEL, runLabel, sortChecks, timeAgo } from "../../inbox/logic";
 import { ItemFacts } from "../../inbox/ItemFacts";
 import { ManageSheet } from "../../inbox/ManageSheet";
@@ -192,7 +193,7 @@ function PullRequest({ opened }: { opened: string }) {
   };
 
   return (
-    <Screen>
+    <Screen working={[run, question].some((r) => r !== null && isWorking(r.state))}>
       <Stack.Screen
         options={{
           title: `#${detail.number}`,
