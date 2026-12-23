@@ -13,7 +13,7 @@ import { type Conversation, markConversations } from "../../../packages/github/s
 import type { Glance } from "../../../packages/github/src/glance.ts";
 import {
   badgesFor, botReview, isApproved, needsReply, newCommits, reviewersFor, reviewRequested,
-  type Badge, type PrFacts, type Reviewer, type Role,
+  type Badge, type FailureNote, type PrFacts, type Reviewer, type Role,
 } from "./badges.ts";
 import { ApiError } from "./errors.ts";
 import { offerForPull, type OneCommit, type OneCommitReads } from "./one-commit.ts";
@@ -84,6 +84,7 @@ export type InboxGitHub = ForkInspector & OneCommitReads &
     | "listReviews"
     | "listCommits"
     | "listChecks"
+    | "lookIntoFailures"
     | "behindBy"
     | "listFiles"
     | "createReview"
@@ -154,6 +155,8 @@ export interface PrDetail extends PrSummary {
   /** Where Claude runs. Missing when the user has no fork of someone else's project yet. */
   home?: Home;
   oneCommit?: OneCommit;
+  /** Only while checks of the user's own PR fail, and something is known. */
+  failure?: FailureNote;
 }
 
 export const PAGE_SIZE = 30;
@@ -203,6 +206,7 @@ const pullFacts = (pull: PullDetail, before: PrFacts | null) => ({
   conflict: pull.mergeable === null ? (before?.conflict ?? false) : !pull.mergeable,
   mergeablePending: pull.mergeable === null,
   ...(pull.head && pull.baseBranch ? { between: { base: pull.baseBranch, head: pull.head } } : {}),
+  ...(before?.failure ? { failure: before.failure } : {}),
 });
 
 /** One look at many. Without it every one of them is read, as if it had changed. */
@@ -484,6 +488,26 @@ async function behindFor(github: InboxGitHub, row: PrRow, base: string, head: No
   }
 }
 
+/** Looks into failed checks once. An extra, so the page is there without it. */
+async function failureFor(github: InboxGitHub, row: PrRow, headSha: string, checks: Check[]): Promise<PrFacts["failure"]> {
+  const failed = checks.filter((c) => c.state === "failed");
+  if (failed.length === 0 || checks.some((c) => c.state === "running")) return undefined;
+  // The address changes when a check runs again.
+  const of = [headSha, ...failed.map((c) => c.url)].join(" ");
+  if (row.facts?.failure?.of === of) return row.facts.failure;
+  try {
+    const found = await github.lookIntoFailures(row.owner, row.repo, headSha);
+    // One that nothing is known about may well be the code.
+    const all = found !== null && found.length === failed.length;
+    if (all && found.every((f) => f.outside)) return { of, says: { outside: found[0].outside } };
+    if (all && found.every((f) => f.outside || f.hidden)) return { of, says: { hidden: true, ...(found.length === 1 && found[0].step ? { step: found[0].step } : {}) } };
+    return { of, says: null };
+  } catch (error) {
+    console.error("could not look into failed checks:", error instanceof Error ? error.message : "unknown error");
+    return undefined;
+  }
+}
+
 const gone = () => new ApiError("not_found", "no such pull request");
 
 export async function storedPr(deps: { store: Pick<InboxStore, "getRow"> }, user: User, id: string): Promise<PrRow> {
@@ -538,6 +562,8 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     return {
       tip,
       checks,
+      // Only the author is told what to do about them.
+      failure: theirs ? undefined : early(checks.then((list) => failureFor(github, row, tip.headSha, list))),
       setup: early(reading ?? (head ? rememberedSetup(deps.setups, user.id, placeOf(true, head), deps.now(), look) : look())),
       behind: early(head && baseBranch ? behindFor(github, row, baseBranch, head) : Promise.resolve(null)),
       // Someone else's branch is not the user's to rewrite.
@@ -550,13 +576,15 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
   const pull = await livePull(deps, user, github, row);
   const tip: Tip = { headSha: pull.headSha, baseBranch: pull.baseBranch ?? "", head: pull.head };
   const rest = guess && sameTip(guess.tip, tip) ? guess : follow(tip);
-  const [{ facts, comments, checks, reviews }, [{ conversations, canTriage }, run, question], { setup, home }, behindBy, oneCommit] = await Promise.all([
+  const [{ facts, comments, checks, reviews }, [{ conversations, canTriage }, run, question], { setup, home }, behindBy, oneCommit, failure] = await Promise.all([
     readAll(github, row, pull, user.login, talk, rest.checks),
     extras,
     rest.setup,
     rest.behind,
     rest.offer,
+    rest.failure,
   ]);
+  facts.failure = failure;
   const update = {
     title: pull.title,
     url: pull.url,
@@ -589,6 +617,7 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     setup,
     ...(home ? { home } : {}),
     ...(oneCommit ? { oneCommit } : {}),
+    ...(failure?.says ? { failure: failure.says } : {}),
   };
 }
 
@@ -600,6 +629,7 @@ export type Route = { name: "list"; cursor: string | null; role: Role } | { name
   | { name: "mute"; id: string }
   | { name: "tickets"; id: string }
   | { name: "squash"; id: string }
+  | { name: "rerun"; id: string }
   | { name: "startRun"; id: string }
   | { name: "setup"; id: string }
   | { name: "updateBranch"; id: string };
@@ -621,6 +651,7 @@ export function route(method: string, url: string): Route {
     if (method === "GET" && rest.length === 2 && rest[1] === "files") return { name: "files", id: rest[0] };
     if (method === "POST" && rest.length === 2 && rest[1] === "review") return { name: "review", id: rest[0] };
     if (method === "POST" && rest.length === 2 && rest[1] === "squash") return { name: "squash", id: rest[0] };
+    if (method === "POST" && rest.length === 2 && rest[1] === "rerun") return { name: "rerun", id: rest[0] };
     if (method === "GET" && rest.length === 2 && rest[1] === "checkup") return { name: "checkup", id: rest[0] };
     if (method === "POST" && rest.length === 4 && rest[1] === "conversations" && (rest[3] === "reply" || rest[3] === "resolve")) {
       return { name: rest[3], id: rest[0], thread: rest[2] };

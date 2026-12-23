@@ -87,7 +87,8 @@ Details that matter:
 - **The commit is made by the user, not by Claude.** The user reviewed it. It also means the original project's checks run as they do for any push by the user; pushes by a bot wait for approval.
 - **A confirm names the commit that was read.** If the staging branch or the pull request moved, it is refused.
 - **After a merge, only the files that needed a decision are shown** (`packages/github/src/staged.ts`). If that can't be told for certain, every file is.
-- **Commits are combined only when the user chooses it.** That is the one case where history is replaced, and it names the commit it expects to replace.
+- **History is replaced only when the user chooses it:** to combine commits (`_shared/one-commit.ts`), or to run checks again where GitHub doesn't let the user restart them (`_shared/rerun.ts`). Both name the commit they expect to replace.
+- **A failed check isn't always the code.** `packages/github/src/failures.ts` reads the log for a refused download, a lost connection or a machine that stopped, and says so only when nothing in the log points at the code. Many projects don't show their logs to PRPocket. Then the app says that instead of guessing.
 - **A run remembers what it was about.** The stored pull request is deleted when it closes, but its runs stay in the user's history (`_shared/history.ts`) until the user deletes them.
 - **The user's choice of model is a fixed word, not a model name.** The workflow turns it into one, and the backend only sends it to a copy that knows it (`version` in `setup.ts`).
 - **A second opinion is a question about the staged change.** It starts from the staging branch and can't edit. The run page shows it under the change.

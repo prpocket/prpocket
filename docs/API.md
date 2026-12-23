@@ -65,6 +65,7 @@ interface PrDetail extends PrSummary {
   checks: { name: string; state: "passed" | "failed" | "running" | "waiting_approval"; url: string }[];
   setup: SetupReport;         // from packages/agents/src/setup.ts
   oneCommit?: OneCommit;      // set when the PR has several commits that can be combined
+  failure?: { outside?: string; hidden?: boolean; step?: string }; // your own PRs, when checks failed: what stopped them if it was not the code ("a download was refused"), or that the project doesn't show their logs, and where the only one stopped
   body: string;               // description, Markdown
   baseBranch: string;
   behindBy: number;           // commits on the base branch that the PR lacks
@@ -298,6 +299,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `GET /runs/:id/earlier` | | `{ items: RunLine[] }`: what was said before in the same chat, oldest first, at most 20. A deleted run ends it |
 | `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions, note? }[], merge?: { from, otherFiles }, truncated, message?, compareUrl, oneCommit? }`. `message` is what the pushed commit will say |
 | `POST /prs/:id/squash` | `{ headSha }` | `{ headSha }`: combines the PR's commits into one, as the user. Replaces the branch's history |
+| `POST /prs/:id/rerun` | `{ headSha, push?: true }` | `{ started, headSha }`: asks GitHub to restart the failed checks. `started: false` means that it doesn't let the user, and nothing happened. With `push`, the last commit is saved again as the user, with the same files, message and parents, in its place on the branch: that starts every check. Refused when that commit is someone else's |
 | `POST /runs/:id/confirm` | `{ stagedSha, oneCommit? }` | `RunView` |
 | `POST /runs/:id/discard` | | `RunView` (gives up on a run; the PR is untouched) |
 | `POST /runs/:id/keep` | | `RunView`: makes a try that was set aside the current one, and sets the other aside. `run_active` while Claude is still working on the other |
@@ -316,7 +318,7 @@ Rules:
 - `requestKey` is a UUID made by the phone. Repeating a request returns the same run, so a retry never starts Claude twice.
 - One active run per PR or issue.
 - When GitHub's answer to a push is lost, the backend looks at the branch. If that doesn't settle it, the message says to look on GitHub first, and nothing is sent again by itself.
-- `confirm` moves the branch only if the staging branch is still at the `stagedSha` the user reviewed, and the PR branch hasn't moved. It never forces, with one exception: `oneCommit: true`, chosen by the user on the confirm step, replaces the branch's history with a single commit holding exactly the reviewed files. That and `squash` are the only places history is rewritten. They name the commit they expect to replace, so newer work is never overwritten, and are refused when someone else's commits would lose their author. Otherwise the branch gets one new commit made by the user, with exactly the reviewed files, so Claude is not its author.
+- `confirm` moves the branch only if the staging branch is still at the `stagedSha` the user reviewed, and the PR branch hasn't moved. It never forces, with one exception: `oneCommit: true`, chosen by the user on the confirm step, replaces the branch's history with a single commit holding exactly the reviewed files. That, `squash` and `rerun` with `push` are the only places history is rewritten. They name the commit they expect to replace, so newer work is never overwritten, and are refused when someone else's commits would lose their author. Otherwise the branch gets one new commit made by the user, with exactly the reviewed files, so Claude is not its author.
 - When Claude merged the project's base branch, `merge` is set and `files` has only the files where the result differs from putting both sides together. `otherFiles` counts the rest. If that can't be told for certain, every file is listed.
 - A diff with `truncated: true` or a file without `patch` must link to GitHub before Confirm is offered.
 

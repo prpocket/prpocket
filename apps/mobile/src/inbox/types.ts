@@ -246,6 +246,17 @@ export interface PrDetail extends PrSummary {
   home?: { owner: string; repo: string };
   /** Set when the PR has more than one commit and they can be combined. */
   oneCommit?: OneCommit;
+  /** What is known about the failed checks. Only on the user's own pull requests. */
+  failure?: FailureNote;
+}
+
+export interface FailureNote {
+  /** What stopped them, when it was not the code. Follows "failed because". */
+  outside?: string;
+  /** GitHub doesn't show their logs to PRPocket. */
+  hidden?: boolean;
+  /** Where the only one stopped, when its log is hidden. */
+  step?: string;
 }
 
 export interface ProjectRef {
@@ -419,6 +430,11 @@ export interface PrSource extends TicketSource {
   openSetup(prId: string, onIssue?: boolean): Promise<{ url: string; check: string | null }>;
   /** Merges the original project's latest code into the PR's branch. False when it was already there. */
   updateBranch(prId: string): Promise<{ updated: boolean }>;
+  /**
+   * Runs the failed checks again. Without `push` GitHub is only asked, and `started: false` means that it
+   * doesn't let the user. With it, the last commit is saved again on the branch, which starts every check.
+   */
+  rerunChecks(prId: string, headSha: string, push?: boolean): Promise<{ started: boolean; headSha: string }>;
   getRun(id: string): Promise<RunView>;
   getDiff(id: string): Promise<RunDiff>;
   /** Pushes the commit the user reviewed to the PR. `oneCommit` combines it with the PR's earlier commits, replacing the branch's history. */

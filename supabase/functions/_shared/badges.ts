@@ -27,6 +27,18 @@ export interface PrFacts {
   seen?: { look: string; at: number };
   /** Where it goes and where it comes from, so that a page can start on what depends on that at once. */
   between?: { base: string; head: HeadRef };
+  /** Why its checks failed, for the failures named in `of`. They stay as they are, so they are read once. */
+  failure?: { of: string; says: FailureNote | null };
+}
+
+/** What is known about failed checks beyond their names. */
+export interface FailureNote {
+  /** What stopped them, when it was not the code. Follows "failed because". */
+  outside?: string;
+  /** GitHub doesn't show their logs to PRPocket. */
+  hidden?: boolean;
+  /** Where the only one stopped, when its log is hidden. */
+  step?: string;
 }
 
 export const STALE_DAYS = 14;

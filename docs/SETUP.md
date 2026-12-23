@@ -31,7 +31,7 @@ Repository permissions. Leave everything else as "No access":
 
 | Permission | Access | Why |
 |---|---|---|
-| Actions | Read and write | Start Claude's workflow and follow it, start checks that wait for approval |
+| Actions | Read and write | Start Claude's workflow and follow it, start checks that wait for approval, restart failed ones |
 | Checks | Read | Show check results |
 | Contents | Read and write | Move your branch when you confirm |
 | Issues | Read and write | Answer, close and reopen issues, set labels, assign people |

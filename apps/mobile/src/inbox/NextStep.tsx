@@ -19,13 +19,14 @@ const ICON: Record<NextAction["kind"], IconName> = {
   squash: "git-commit",
   setup: "tools",
   review: "code-review",
+  rerun: "sync",
 };
 
 /** The one thing worth doing now, and why. */
 export function NextStep({ step, onAction, busy = false }: { step: Step; onAction: (action: NextAction) => void; busy?: boolean }) {
   const theme = useTheme();
   const [icon, color, label] = look(step.tone, theme);
-  const { action } = step;
+  const { action, also } = step;
   return (
     <Card>
       <View accessible accessibilityLabel={`${label}. ${step.title}. ${step.why}`} style={styles.row}>
@@ -39,6 +40,7 @@ export function NextStep({ step, onAction, busy = false }: { step: Step; onActio
         </View>
       </View>
       {action && <Button claude={action.kind === "ask" || action.kind === "setup"} icon={ICON[action.kind]} label={action.label} kind={step.tone === "act" ? "primary" : "quiet"} busy={busy} onPress={() => onAction(action)} />}
+      {also && <Button claude={also.kind === "ask" || also.kind === "setup"} icon={ICON[also.kind]} label={also.label} kind="quiet" disabled={busy} onPress={() => onAction(also)} />}
     </Card>
   );
 }

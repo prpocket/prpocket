@@ -14,7 +14,7 @@ import { canTriage, type Label, type LabelChoice, LABELS_QUERY, toLabelChoice } 
 import { MANAGE_QUERY, type ManagedItem, PEOPLE_QUERY, type Person, toManagedItem, toPeople, toWaitingRuns, type WaitingRun } from "./manage.ts";
 import { ISSUE_QUERY, type IssueDetail, toIssueDetail } from "./issues.ts";
 import { MENTIONS_QUERY, type Mention, toMentions } from "./mentions.ts";
-import { errorsIn, logBeforeError } from "./failures.ts";
+import { errorsIn, isPreparing, logBeforeError, outsideCause } from "./failures.ts";
 import { type BranchCommit, type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
 
 /** Pages of 100. Large projects have a few hundred checks, and GitHub lists at most 1,000. */
@@ -141,6 +141,19 @@ export interface Check {
   state: "passed" | "failed" | "running" | "waiting_approval";
   url: string;
 }
+
+/** What is known about a check that failed, from the outside. */
+export interface FailedCheck {
+  /** What stopped it, when that was not the code: "a download was refused". */
+  outside?: string;
+  /** GitHub doesn't show its log to the signed-in user. */
+  hidden?: boolean;
+  /** Where it stopped. Only looked up when the log is hidden. */
+  step?: string;
+}
+
+/** More failures than this are not looked into. */
+const MAX_FAILED = 3;
 
 export interface GitHubRestOptions {
   /** A token for the signed-in user. It is only ever sent to `baseUrl`. */
@@ -298,11 +311,11 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   }
 
   /** Makes one commit by the signed-in user with exactly the files of `tree`. Moves no branch. */
-  async commitTree(head: HeadRef, commit: { tree: string; parent: string; message: string }): Promise<string> {
-    const { tree, parent, message } = commit;
-    const data = await this.request("POST", `${repoPath(head.owner, head.repo)}/git/commits`, { message, tree, parents: [parent] });
-    const parents = list(data, "parents").map((p) => str(p, "sha"));
-    if (str(obj(data, "tree"), "sha") !== tree || parents.length !== 1 || parents[0] !== parent) {
+  async commitTree(head: HeadRef, commit: { tree: string; parents: string[]; message: string }): Promise<string> {
+    const { tree, parents, message } = commit;
+    const data = await this.request("POST", `${repoPath(head.owner, head.repo)}/git/commits`, { message, tree, parents });
+    const made = list(data, "parents").map((p) => str(p, "sha"));
+    if (str(obj(data, "tree"), "sha") !== tree || made.join() !== parents.join()) {
       throw new GitHubError("the new commit is not the one that was asked for", 0);
     }
     return str(data, "sha");
@@ -470,29 +483,91 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   /** What the failed checks of a commit reported, by check name. Null when GitHub shares nothing. */
   async getFailures(owner: string, repo: string, sha: string): Promise<{ name: string; error: string | null }[]> {
     const base = repoPath(owner, repo);
-    const data = await this.request("GET", `${base}/commits/${seg(sha)}/check-runs?per_page=100`);
-    const failed = list(data, "check_runs").filter((run) => checkState(run) === "failed").slice(0, 3);
+    const failed = await this.failedRuns(base, sha);
     return Promise.all(
-      failed.map(async (run) => {
+      failed.slice(0, MAX_FAILED).map(async (run) => {
         const id = num(run, "id");
-        const notes = await this.orNull(`${base}/check-runs/${id}/annotations?per_page=100`, [403, 404]);
-        const errors = errorsIn(
-          (Array.isArray(notes) ? notes : []).map((n) => ({
-            level: String(n.annotation_level ?? ""),
-            path: String(n.path ?? ""),
-            line: typeof n.start_line === "number" ? n.start_line : null,
-            message: String(n.message ?? ""),
-          })),
-        );
-        return { name: str(run, "name"), error: errors ?? (await this.jobLog(base, id)) };
+        const errors = await this.notedErrors(base, id);
+        if (errors) return { name: str(run, "name"), error: errors };
+        const log = await this.jobLog(base, id);
+        return { name: str(run, "name"), error: log && logBeforeError(log) };
       }),
     );
+  }
+
+  private async failedRuns(base: string, sha: string): Promise<unknown[]> {
+    const [data, workflows] = await Promise.all([
+      this.request("GET", `${base}/commits/${seg(sha)}/check-runs?per_page=100`),
+      this.orNull(`${base}/actions/runs?head_sha=${seg(sha)}&per_page=100`, [403, 404]),
+    ]);
+    const old = replacedSuites(workflows);
+    return list(data, "check_runs").filter((run) => checkState(run) === "failed" && !old.has(suiteOf(run)));
+  }
+
+  private async notedErrors(base: string, id: number): Promise<string | null> {
+    const notes = await this.orNull(`${base}/check-runs/${id}/annotations?per_page=100`, [403, 404]);
+    return errorsIn(
+      (Array.isArray(notes) ? notes : []).map((n) => ({
+        level: String(n.annotation_level ?? ""),
+        path: String(n.path ?? ""),
+        line: typeof n.start_line === "number" ? n.start_line : null,
+        message: String(n.message ?? ""),
+      })),
+    );
+  }
+
+  /** Whether a commit's failed checks are about its code. Null when there are too many to look into. */
+  async lookIntoFailures(owner: string, repo: string, sha: string): Promise<FailedCheck[] | null> {
+    const base = repoPath(owner, repo);
+    const failed = await this.failedRuns(base, sha);
+    if (failed.length > MAX_FAILED) return null;
+    return Promise.all(
+      failed.map(async (run): Promise<FailedCheck> => {
+        // Others have no log and no steps.
+        if ((run as { app?: { slug?: unknown } | null }).app?.slug !== "github-actions") return {};
+        const id = num(run, "id");
+        const errors = await this.notedErrors(base, id);
+        // What it noted down is about the code, or about the machine it ran on.
+        if (errors) return known(outsideCause(errors));
+        const log = await this.jobLog(base, id);
+        if (log) return known(outsideCause(log));
+        const job = await this.orNull(`${base}/actions/jobs/${id}`, [403, 404]);
+        const { steps } = (job ?? {}) as { steps?: unknown };
+        const at = (Array.isArray(steps) ? steps : []).find((x) => (x as { conclusion?: unknown }).conclusion === "failure");
+        const step = at ? str(at, "name") : undefined;
+        if (step && isPreparing(step)) return { outside: `it stopped at "${step}", before it got to the code` };
+        return { hidden: true, ...(step ? { step } : {}) };
+      }),
+    );
+  }
+
+  /** Starts the failed parts of a commit's workflows again. False when GitHub doesn't let the user, or there is nothing it could start. */
+  async rerunFailed(owner: string, repo: string, sha: string): Promise<boolean> {
+    const base = repoPath(owner, repo);
+    const data = await this.orNull(`${base}/actions/runs?head_sha=${seg(sha)}&per_page=100`, [403, 404]);
+    const old = replacedSuites(data);
+    const failed = (data === null ? [] : list(data, "workflow_runs")).filter((run) => {
+      const { status, conclusion, check_suite_id: suite } = run as { status?: unknown; conclusion?: unknown; check_suite_id?: unknown };
+      return !old.has(suite) && status === "completed" && ["failure", "timed_out", "startup_failure"].includes(String(conclusion));
+    });
+    let started = false;
+    for (const run of failed) {
+      try {
+        await this.request("POST", `${base}/actions/runs/${num(run, "id")}/rerun-failed-jobs`);
+        started = true;
+      } catch (error) {
+        // The first refusal says that there is no permission. After a start, the others are left as they are.
+        if (!(error instanceof GitHubError) || error.rateLimited || ![403, 404, 422].includes(error.status)) throw error;
+        break;
+      }
+    }
+    return started;
   }
 
   /** Only GitHub Actions checks have a log, and GitHub may refuse to share it. */
   private async jobLog(base: string, id: number): Promise<string | null> {
     try {
-      return logBeforeError((await this.send("GET", `${base}/actions/jobs/${id}/logs`)).text);
+      return (await this.send("GET", `${base}/actions/jobs/${id}/logs`)).text || null;
     } catch (error) {
       if (error instanceof GitHubError && !error.rateLimited) return null;
       throw error;
@@ -944,7 +1019,8 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       this.everyPage(`${base}/commits/${seg(sha)}/status`, "statuses", [403, 404]),
       this.orNull(`${base}/actions/runs?head_sha=${seg(sha)}&per_page=100`, [403, 404]),
     ]);
-    for (const run of checkRuns) {
+    const old = replacedSuites(workflows);
+    for (const run of checkRuns.filter((r) => !old.has(suiteOf(r)))) {
       checks.push({ name: str(run, "name"), state: checkState(run), url: link(run, "html_url") });
     }
     for (const status of statuses) {
@@ -956,7 +1032,8 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       });
     }
     for (const run of workflows === null ? [] : list(workflows, "workflow_runs")) {
-      const { status, conclusion } = run as { status?: unknown; conclusion?: unknown };
+      const { status, conclusion, check_suite_id: suite } = run as { status?: unknown; conclusion?: unknown; check_suite_id?: unknown };
+      if (old.has(suite)) continue;
       if (conclusion === "action_required" || status === "waiting") {
         checks.push({ name: str(run, "name"), state: "waiting_approval", url: link(run, "html_url") });
       }
@@ -1125,6 +1202,29 @@ function secondsToWait(headers: Headers): number {
   const seconds = !Number.isNaN(wait) ? wait : exhausted && !Number.isNaN(reset) ? Math.ceil(reset - Date.now() / 1000) : 60;
   return Math.max(1, seconds);
 }
+
+const suiteOf = (checkRun: unknown): unknown => (checkRun as { check_suite?: { id?: unknown } | null }).check_suite?.id;
+
+/**
+ * The suites of workflows that ran again for the same commit, for instance because the pull request was
+ * reopened. GitHub still lists what the earlier run found, but only the newest one counts.
+ */
+function replacedSuites(workflows: unknown): Set<unknown> {
+  const newest = new Map<string, { id: number; suite: unknown }>();
+  const old = new Set<unknown>();
+  for (const run of workflows === null ? [] : list(workflows, "workflow_runs")) {
+    const { id, workflow_id: workflow, event, head_branch: branch, check_suite_id: suite } = run as Record<string, unknown>;
+    if (typeof id !== "number" || !workflow || !suite) continue;
+    // One started by a push and one by a pull request both count.
+    const key = JSON.stringify([workflow, event, branch]);
+    const other = newest.get(key);
+    if (!other || other.id < id) newest.set(key, { id, suite });
+    if (other) old.add(other.id < id ? other.suite : suite);
+  }
+  return old;
+}
+
+const known = (outside: string | null): FailedCheck => (outside ? { outside } : {});
 
 function checkState(run: unknown): Check["state"] {
   const { status, conclusion, app } = run as { status?: unknown; conclusion?: unknown; app?: { slug?: unknown } | null };

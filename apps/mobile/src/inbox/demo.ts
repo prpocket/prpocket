@@ -97,7 +97,10 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
     }),
     pull("demo-b", "api-server", 88, "Limit sign-in attempts per address", 5, { badges: ["conflict"], behindBy: 12 }),
     pull("demo-c", "ui-kit", 431, "Keep focus inside the dialog while it is open", 20, { badges: ["approved"], reviewers: [{ login: "hubot", isBot: false, state: "approved" }] }),
-    pull("demo-d", "ui-kit", 469, "Add a dark theme to the date picker", 30),
+    pull("demo-d", "ui-kit", 469, "Add a dark theme to the date picker", 30, {
+      badges: ["ci_failing"], checks: [{ name: "lint", state: "passed", url: HOME }, { name: "build", state: "failed", url: HOME }],
+      failure: { outside: "a download was refused, because its server had too many requests" },
+    }),
     pull("demo-e", "docs-site", 12, "Explain how to run the tests", 24 * 40, { badges: ["stale"] }),
     pull("demo-r1", "notes-app", 222, "Add filters to the notes list", 2, {
       role: "reviewer", author: "hubot", badges: ["review_requested"], reviewers: [{ login: ME, isBot: false, state: "requested" }], head: { owner: "hubot", repo: "notes-app", branch: "filters" },
@@ -263,6 +266,11 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
       const updated = (found.behindBy ?? 0) > 0;
       found.behindBy = 0;
       return { updated };
+    },
+    async rerunChecks(prId, headSha, push) {
+      const found = find(pulls, prId, "pull request");
+      if (push) Object.assign(found, { badges: [], updatedAt: at(0), failure: undefined, checks: found.checks.map((c) => ({ ...c, state: "passed" })) });
+      return { started: push === true, headSha };
     },
     getRun: async (id) => view(checkedRun(id)),
     async getDiff(id) {

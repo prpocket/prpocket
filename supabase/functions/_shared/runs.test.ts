@@ -72,7 +72,7 @@ function setup() {
         { sha: "b2", tree: "tb", parents: ["a1"], message: "Claude's", login: "claude[bot]", email: "" },
       ],
     }),
-    commitTree: async (_head: unknown, c: { tree: string; parent: string }) => `one:${c.parent}:${c.tree}`,
+    commitTree: async (_head: unknown, c: { tree: string; parents: string[] }) => `one:${c.parents.join()}:${c.tree}`,
     replaceBranch: async ({ branch }: { branch: string }, from: string, to: string) => {
       world.replaced.push([branch, from, to]);
       branches[branch] = to;

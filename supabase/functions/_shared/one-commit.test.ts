@@ -60,7 +60,7 @@ test("combines the PR's commits on the newest base commit it has, with exactly t
   assert.deepEqual(await offer(), { wanted: true, commits: 2, message: "Fix total" });
   assert.deepEqual(await squash(deps, "u", PR, body), { headSha: "new1" });
   const [[head, made]] = state.made as [unknown, Record<string, unknown>][];
-  assert.deepEqual([made.tree, made.parent, made.message], ["tree-c3", "base5", "Fix total"]);
+  assert.deepEqual(made, { tree: "tree-c3", parents: ["base5"], message: "Fix total" });
   assert.deepEqual(state.moves, [[head, "c3", "new1"]]);
   assert.deepEqual(head, { owner: "me", repo: "r", branch: "fix" });
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { failureReason, type JobStep } from "../../../../packages/agents/src/stages.ts";
-import { buildInstruction, MAX_INSTRUCTION } from "./logic.ts";
+import { buildInstruction, canRerun, MAX_INSTRUCTION, rerunning } from "./logic.ts";
 import { isQuestion, nextStep } from "./next.ts";
 import type { CheckupItem, PrCheck, PrDetail, PrThread, Reviewer, RunView } from "./types.ts";
 
@@ -38,6 +38,10 @@ const rows: Row[] = [
   ["conflict without setup", pr({ badges: ["conflict"], setup: { ready: false, checks: [] } }), null, "Resolve the merge conflict", "setup"],
   ["failing and behind", pr({ checks: checks("failed"), behindBy: 4 }), null, "Update the branch first", "update"],
   ["failing, up to date", pr({ checks: checks("failed", "passed") }), null, "Fix the failing check", "ask"],
+  ["not the code", pr({ checks: checks("failed"), failure: { outside: "a download was refused" } }), null, "Run the checks again", "rerun"],
+  ["not the code, and behind", pr({ checks: checks("failed"), behindBy: 4, failure: { outside: "a download was refused" } }), null, "Run the checks again", "rerun"],
+  ["request beats another run", pr({ badges: ["needs_reply"], checks: checks("failed"), failure: { outside: "x" }, threads: [say("bo", "Rename this")] }), null, "Do what bo asked", "ask"],
+  ["log not shown", pr({ checks: checks("failed"), failure: { hidden: true } }), null, "Look at the failing check", "tab"],
   ["failing, behind unknown", pr({ checks: checks("failed"), behindBy: undefined }), null, "Fix the failing check", "ask"],
   ["failing and running", pr({ checks: checks("failed", "running"), behindBy: 4 }), null, "Wait for the checks"],
   ["request beats update", pr({ badges: ["needs_reply"], checks: checks("failed"), behindBy: 4, threads: [say("bo", "Rename this")] }), null, "Do what bo asked", "ask"],
@@ -79,6 +83,27 @@ for (const [name, detail, latestRun, title, action, checkup] of rows) {
   });
 }
 
+test("explains a failure that was not the code, and one it can't see", () => {
+  const why = (more: Partial<PrDetail>) => nextStep(pr(more), null, null, NOW)!.why;
+  assert.equal(why({ checks: checks("failed"), failure: { outside: "a download was refused" } }), '"job0" failed because a download was refused. That is probably not your code, so there is nothing to fix.');
+  assert.match(why({ checks: checks("failed", "failed"), failure: { outside: "x" } }), /^2 checks failed because x\./);
+  const hidden = nextStep(pr({ checks: checks("failed"), failure: { hidden: true, step: "Build" } }), null, null, NOW)!;
+  assert.match(hidden.why, /^"job0" fails at "Build"\. This project doesn't show/);
+  assert.equal(hidden.also?.kind, "ask");
+});
+
+test("checks can run again once they are over, and then show as running", () => {
+  const failing = pr({ checks: checks("failed", "passed"), badges: ["ci_failing", "approved"], failure: { hidden: true } });
+  assert.ok(canRerun(failing, null));
+  assert.ok(!canRerun(failing, run("running")));
+  assert.ok(!canRerun(pr({ checks: checks("failed", "running") }), null));
+  assert.ok(!canRerun(pr(), null));
+  assert.ok(!canRerun(theirs({ checks: checks("failed") }), null));
+  const after = rerunning(failing, "b");
+  assert.deepEqual([after.headSha, after.checks.map((c) => c.state), after.badges, after.failure], ["b", ["running", "passed"], ["approved"], undefined]);
+  assert.ok(!canRerun(after, null));
+});
+
 test("says who waits, for how long and how much is open", () => {
   const open = (c: string) => say("bo", `Rename ${c}`, { conversation: c, resolved: false });
   const step = nextStep(pr({ badges: ["needs_reply"], checks: checks("failed"), threads: [open("1"), open("2")] }), null, null, NOW)!;
@@ -102,6 +127,19 @@ test("a retry sends the checks again instead of their old output", () => {
   assert.ok(action?.kind === "ask");
   assert.equal(action.words, "Fix it.");
   assert.deepEqual(action.attachments.map((a) => a.id), ["checks"]);
+});
+
+test("Claude's answer about failing checks matters until they pass, and offers another run", () => {
+  const said = run("failed", "Claude said: it only needs a re-run.", { instruction: "Fix it.\n\nFailing checks: job0" });
+  const step = (more: Partial<PrDetail>, latest = said) => nextStep(pr(more), latest, null, NOW)!;
+  const red = step({ checks: checks("failed") });
+  assert.deepEqual([red.title, red.action?.kind, red.also?.kind], ["Read why Claude changed nothing", "run", "rerun"]);
+  assert.equal(step({ checks: checks("passed") }).title, "Wait for a maintainer");
+  assert.equal(step({ checks: checks("running") }).title, "Wait for the checks");
+  assert.equal(step({ checks: checks("failed"), failure: { outside: "a download was refused" } }).title, "Run the checks again");
+  // Something else that was asked is not settled by green checks.
+  const other = step({ checks: checks("passed") }, { ...said, instruction: "Rename it." });
+  assert.deepEqual([other.title, other.also], ["Read why Claude changed nothing", undefined]);
 });
 
 test("tells a question from a request", () => {

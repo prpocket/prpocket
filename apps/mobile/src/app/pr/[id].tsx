@@ -16,7 +16,7 @@ import { ApiError } from "../../inbox/http";
 import { isFresh, parsePending } from "../../inbox/known";
 import { LoadNote } from "../../inbox/LoadNote";
 import { isWorking } from "../../inbox/history";
-import { type Attachment, canUpdateBranch, CHECK_LABEL, isActive, onlyAnswered, plainText, REVIEW_LABEL, runLabel, sortChecks, timeAgo } from "../../inbox/logic";
+import { type Attachment, canRerun, canUpdateBranch, CHECK_LABEL, isActive, onlyAnswered, plainText, rerunning, REVIEW_LABEL, runLabel, sortChecks, timeAgo } from "../../inbox/logic";
 import { ItemFacts } from "../../inbox/ItemFacts";
 import { ManageSheet } from "../../inbox/ManageSheet";
 import { ExplainCard } from "../../inbox/ExplainCard";
@@ -36,6 +36,7 @@ import { useLogin } from "../../inbox/useLogin";
 import { settled } from "../../inbox/soon";
 import { useSoon } from "../../inbox/useSoon";
 import { useGone } from "../../inbox/gone";
+import { useRerun } from "../../inbox/useRerun";
 import { useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
 import { Chip, Segmented } from "../../Segmented";
@@ -46,6 +47,8 @@ import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextBu
 
 type Tab = "Overview" | "Comments" | "Checks";
 const NONE: PrDetail["threads"] = [];
+/** How long GitHub can take to show that checks run again. */
+const SHOWN_BY_MS = 6_000;
 
 /** Starts over for another id: going back to a pull request can land on a page that showed a different one. */
 export default function PrScreen() {
@@ -142,6 +145,15 @@ function PullRequest({ opened }: { opened: string }) {
     // What is being read now may be from before this.
     if (inFlight.current) void load();
   };
+  const again = useRerun({
+    onStarted: (headSha) => {
+      patch((all) => rerunning(all, headSha));
+      // GitHub needs a moment to show them as running.
+      setTimeout(() => void load(), SHOWN_BY_MS);
+    },
+    onMoved: () => void load(),
+    onProblem: setError,
+  });
   const { threads, pending, resolve, reply } = useSoon({
     id: pr?.detail.id ?? id,
     threads: pr?.detail.threads ?? NONE,
@@ -207,6 +219,7 @@ function PullRequest({ opened }: { opened: string }) {
     else if (action.kind === "url") openLink(action.url);
     else if (action.kind === "setup") go({ pathname: "/setup/[id]", params: { id: detail.id } });
     else if (action.kind === "review") openFiles(detail.id);
+    else if (action.kind === "rerun") void again.rerun(detail);
     else if (action.kind === "update") {
       Alert.alert("Update this branch?", `This merges the latest ${detail.baseBranch} into ${detail.head.branch} as you. Maintainers will see the new commit.`, [
         { text: "Cancel", style: "cancel" },
@@ -295,7 +308,7 @@ function PullRequest({ opened }: { opened: string }) {
 
         {tab === "Overview" && step && (
           // Combining commits has its own card just below, with the message and the warning.
-          <NextStep step={step.action?.kind === "squash" ? { ...step, action: undefined } : step} busy={updating} onAction={follow} />
+          <NextStep step={step.action?.kind === "squash" ? { ...step, action: undefined } : step} busy={updating || again.busy} onAction={follow} />
         )}
         {mine && tab !== "Comments" && !(tab === "Overview" && step?.action?.kind === "update") && canUpdateBranch(detail, run) && <UpdateBranch pr={detail} onUpdated={load} />}
         {mine && tab !== "Comments" && !(run && isActive(run.state)) && <SquashBranch pr={detail} onDone={load} />}
@@ -332,6 +345,7 @@ function PullRequest({ opened }: { opened: string }) {
           />
         )}
         {tab === "Checks" && waiting && detail.canTriage && !mine && !closed && <Button icon="hourglass" label="See what would run" onPress={() => setStarting(true)} />}
+        {tab === "Checks" && canRerun(detail, run) && <Button kind="quiet" icon="sync" label="Run the failed checks again" busy={again.busy} onPress={() => void again.rerun(detail)} />}
         {tab === "Checks" &&
           (detail.checks.length === 0 ? <Empty icon="checklist" label="No checks reported" /> : <Checks checks={detail.checks} />)}
       </PageScroll>

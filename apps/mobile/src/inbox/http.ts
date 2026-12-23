@@ -201,6 +201,11 @@ export function httpPrSource({ supabaseUrl, region, getToken, onWrite, onWritten
       if (typeof answer?.updated !== "boolean") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return answer;
     },
+    async rerunChecks(prId, headSha, push = false) {
+      const answer = (await call(`/prs/${encodeURIComponent(prId)}/rerun`, "POST", { headSha, ...(push ? { push } : {}) })) as { started: boolean; headSha: string } | null;
+      if (typeof answer?.started !== "boolean" || typeof answer.headSha !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return answer;
+    },
     getRun: (id) => run(runPath(id), "GET"),
     confirmRun: (id, stagedSha, oneCommit = false) => run(runPath(id, "/confirm"), "POST", { stagedSha, ...(oneCommit ? { oneCommit } : {}) }),
     async squash(prId, headSha) {

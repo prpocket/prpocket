@@ -25,6 +25,14 @@ test("lists with the session and an encoded cursor", async () => {
   assert.deepEqual(calls[0].init?.headers, { Authorization: "Bearer t" });
 });
 
+test("asks for the push that runs checks again only when told to", async () => {
+  const { prs, calls } = source(() => Response.json({ started: false, headSha: "a" }));
+  assert.deepEqual(await prs.rerunChecks("p", "a"), { started: false, headSha: "a" });
+  await prs.rerunChecks("p", "a", true);
+  assert.deepEqual(calls.map((c) => [c.url, c.init?.body]), [["https://x.test/functions/v1/prs/p/rerun", '{"headSha":"a"}'], ["https://x.test/functions/v1/prs/p/rerun", '{"headSha":"a","push":true}']]);
+  await assert.rejects(source(() => Response.json({})).prs.rerunChecks("p", "a"), /unexpected/);
+});
+
 test("asks for the server next to the database, and says how long it took", async () => {
   const lines: string[] = [];
   let sent: unknown;

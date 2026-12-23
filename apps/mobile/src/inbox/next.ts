@@ -1,5 +1,5 @@
 // The one thing worth doing now on a pull request, decided by rules over what the app already knows.
-import { type Attachment, attachChecks, attachComment, CONFLICT, fitting, onlyAnswered, plainText } from "./logic.ts";
+import { type Attachment, attachChecks, attachComment, canRerun, CONFLICT, fitting, onlyAnswered, plainText } from "./logic.ts";
 import type { CheckupItem, PrDetail, PrThread, RunView } from "./types.ts";
 
 /** What the page can carry out. `ask` only fills in the Ask Claude sheet: the user reads it and sends it. */
@@ -8,7 +8,7 @@ export type NextAction = { label: string } & (
   | { kind: "run"; runId: string }
   | { kind: "tab"; tab: "Comments" | "Checks" }
   | { kind: "url"; url: string }
-  | { kind: "update" | "squash" | "setup" | "review" }
+  | { kind: "update" | "squash" | "setup" | "review" | "rerun" }
 );
 
 export interface NextStep {
@@ -16,8 +16,11 @@ export interface NextStep {
   why: string;
   tone: "act" | "wait" | "good";
   action?: NextAction;
+  /** Something else that may be right. */
+  also?: NextAction;
 }
 
+const RERUN: NextAction = { kind: "rerun", label: "Run the checks again" };
 const DAY = 86_400_000;
 /** Asking again sooner than this reads as pushy. */
 const NUDGE_DAYS = 7;
@@ -95,7 +98,7 @@ function forAuthor(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | n
   }
 
   // A newer comment changes the task, so it goes before an old failure.
-  if (run?.state === "failed" && now - Date.parse(run.createdAt) < RUN_MATTERS_MS && !(asker && Date.parse(asker.at) > Date.parse(run.createdAt))) {
+  if (run?.state === "failed" && now - Date.parse(run.createdAt) < RUN_MATTERS_MS && !isSettled(pr, run) && !(asker && Date.parse(asker.at) > Date.parse(run.createdAt))) {
     return afterFailure(pr, run);
   }
 
@@ -122,8 +125,22 @@ function forAuthor(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | n
 
   if (failed.length > 0) {
     const what = failed.length === 1 ? `"${failed[0].name}" fails` : `${failed.length} checks fail`;
+    if (pr.failure?.outside) {
+      const which = failed.length === 1 ? `"${failed[0].name}"` : `${failed.length} checks`;
+      return { title: "Run the checks again", why: `${which} failed because ${pr.failure.outside}. That is probably not your code, so there is nothing to fix.`, tone: "act", action: RERUN };
+    }
     if (behind > 0) {
       return { title: "Update the branch first", why: `${what}, and ${pr.baseBranch} has ${plural(behind, "newer commit")}. The fix may already be there, and updating runs the checks again.`, tone: "act", action: { kind: "update", label: "Update branch" } };
+    }
+    if (pr.failure?.hidden) {
+      const where = pr.failure.step ? ` at "${pr.failure.step}"` : "";
+      return {
+        title: failed.length === 1 ? "Look at the failing check" : "Look at the failing checks",
+        why: `${what}${where}. This project doesn't show PRPocket the log. Open it first: if a download or a connection failed, it isn't your code and only needs another run.`,
+        tone: "act",
+        action: { kind: "tab", label: "See the checks", tab: "Checks" },
+        also: ask(pr, "Ask Claude to fix", FIX_CHECKS, [attachChecks(pr.checks)]),
+      };
     }
     const upToDate = pr.behindBy === 0 ? " No newer commits to take in were found, so it needs a look." : "";
     return { title: failed.length === 1 ? "Fix the failing check" : "Fix the failing checks", why: `${what}.${upToDate}`, tone: "act", action: ask(pr, "Ask Claude to fix", FIX_CHECKS, [attachChecks(pr.checks)]) };
@@ -189,6 +206,12 @@ function forAuthor(pr: PrDetail, run: RunView | null, checkup: CheckupItem[] | n
   return waitForReview(pr, requested, behind, now);
 }
 
+/** The run was about checks that pass now, or that are known to need only another run. */
+function isSettled(pr: PrDetail, run: RunView): boolean {
+  if (pr.checks.length === 0 || !/\n\nFailing checks: /.test(run.instruction)) return false;
+  return !pr.checks.some((c) => c.state === "failed") || pr.failure?.outside !== undefined;
+}
+
 /** What Claude's own report says isn't finished. */
 function doubts({ report }: RunView): string | null {
   if (!report) return null;
@@ -216,7 +239,7 @@ function afterFailure(pr: PrDetail, run: RunView): NextStep {
   if (onlyAnswered(run)) return { title: "Read Claude's answer", why: "You asked a question, so nothing was changed.", tone: "act", action: { ...open, label: "Read it" } };
   if (reason.startsWith("Claude said:")) {
     const said = reason.slice(12).trim().replace(/\s+/g, " ");
-    return { title: "Read why Claude changed nothing", why: `Claude said: "${said.length > 160 ? `${said.slice(0, 157).trimEnd()}...` : said}"`, tone: "act", action: open };
+    return { title: "Read why Claude changed nothing", why: `Claude said: "${said.length > 160 ? `${said.slice(0, 157).trimEnd()}...` : said}"`, tone: "act", action: open, ...(canRerun(pr, run) && { also: RERUN }) };
   }
   if (/CLAUDE_CODE_OAUTH_TOKEN/.test(reason)) {
     return { title: "Replace the Claude token", why: "The last run failed because Claude didn't accept the token saved on GitHub. Another try fails the same way until it is replaced.", tone: "act", action: open };

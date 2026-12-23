@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GitHubError, GitHubRest, type FoundPull, type PullComment } from "../../../packages/github/src/index.ts";
+import { type FailedCheck, GitHubError, GitHubRest, type FoundPull, type PullComment } from "../../../packages/github/src/index.ts";
 import { fixWorkflow } from "../../../packages/agents/src/workflow.ts";
 import { ApiError } from "./errors.ts";
 import type { KeptSetup } from "./setups.ts";
@@ -75,6 +75,7 @@ function world(pulls: FoundPull[] = [found(1)]) {
     open: true,
     mergeable: true as boolean | null,
     checks: ["passed"] as ("passed" | "failed" | "running")[],
+    failures: [] as FailedCheck[] | null,
     comments: [] as PullComment[],
     fail: null as null | ((n: number) => Error | null),
     calls: [] as string[],
@@ -133,6 +134,7 @@ function world(pulls: FoundPull[] = [found(1)]) {
           ]),
         listCommits: async () => [],
         listChecks: async () => (note("checks"), state.checks.map((s) => ({ name: "ci", state: s, url: "u" }))),
+        lookIntoFailures: async () => (note("failures"), state.failures),
         getFile: async () => null,
         getWorkflowState: async () => null,
         listSecretNames: async () => null,
@@ -201,6 +203,28 @@ test("only changed or unsettled PRs are read again", async () => {
   await again();
   assert.ok((await listPrs(deps, me, null)).items[0].badges.includes("conflict"));
   assert.ok((await again()).includes("pull:1"));
+});
+
+test("says why checks failed when it was not the code, and looks only once", async () => {
+  const { deps, state, rows } = world();
+  await refresh(deps, me);
+  const [id] = [...rows.keys()];
+  const says = async (checks: typeof state.checks, failures: FailedCheck[] | null, sha: string) => {
+    Object.assign(state, { checks, failures, headSha: sha });
+    return (await getPr(deps, me, id)).failure;
+  };
+  assert.equal(await says(["passed"], [{ outside: "x" }], "s1"), undefined);
+  assert.equal(await says(["failed", "running"], [{ outside: "x" }], "s1"), undefined);
+  assert.ok(!state.calls.includes("failures"));
+  assert.deepEqual(await says(["failed"], [{ outside: "a download was refused" }], "s1"), { outside: "a download was refused" });
+  assert.deepEqual(await says(["failed"], [], "s1"), { outside: "a download was refused" });
+  assert.equal(state.calls.filter((c) => c === "failures").length, 1);
+  // One that could be the code decides.
+  assert.equal(await says(["failed", "failed"], [{ outside: "x" }, {}], "s2"), undefined);
+  assert.equal(await says(["failed", "failed"], [{ outside: "x" }], "s3"), undefined);
+  assert.equal(await says(["failed"], null, "s4"), undefined);
+  assert.deepEqual(await says(["failed"], [{ hidden: true, step: "Build" }], "s5"), { hidden: true, step: "Build" });
+  assert.deepEqual(await says(["failed", "failed"], [{ hidden: true, step: "Build" }, { outside: "x" }], "s6"), { hidden: true });
 });
 
 test("closed PRs are removed, but not when the search was cut off", async () => {
@@ -521,6 +545,7 @@ test("routes and GitHub errors follow the API", () => {
   assert.deepEqual(route("POST", `${base}/prs/abc/review`), { name: "review", id: "abc" });
   assert.deepEqual(route("GET", `${base}/prs/abc/checkup`), { name: "checkup", id: "abc" });
   assert.deepEqual(route("PUT", `${base}/prs/abc/mute`), { name: "mute", id: "abc" });
+  assert.deepEqual(route("POST", `${base}/prs/abc/rerun`), { name: "rerun", id: "abc" });
   assert.deepEqual(route("POST", `${base}/prs/refresh`), { name: "refresh" });
   assert.deepEqual(route("GET", `${base}/prs/abc`), { name: "detail", id: "abc" });
   assert.deepEqual(route("POST", `${base}/prs/abc/runs`), { name: "startRun", id: "abc" });

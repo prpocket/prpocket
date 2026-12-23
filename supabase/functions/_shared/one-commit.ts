@@ -1,5 +1,6 @@
 // Combining a pull request's commits into one, for projects that ask for that.
-// This and nothing else replaces a branch's history, so anything uncertain is refused.
+// Only `replaceTip` replaces a branch's history, for this and for rerun.ts, so anything uncertain is refused.
+import type { HeadRef } from "../../../packages/agents/src/index.ts";
 import { GitHubError, type Check, type GitHubRest, type PullDetail } from "../../../packages/github/src/index.ts";
 import { type BranchCommit, messageFor } from "../../../packages/github/src/staged.ts";
 import { ApiError } from "./errors.ts";
@@ -17,8 +18,8 @@ interface Repo {
 }
 
 export type OneCommitReads = Pick<GitHubRest, "branchCommits" | "contains" | "getFile">;
-export type OneCommitGitHub = OneCommitReads &
-  Pick<GitHubRest, "getPull" | "getBranchSha" | "getLogin" | "listChecks" | "commitTree" | "replaceBranch">;
+type Replacing = Pick<GitHubRest, "commitTree" | "replaceBranch">;
+export type OneCommitGitHub = OneCommitReads & Replacing & Pick<GitHubRest, "getPull" | "getBranchSha" | "getLogin" | "listChecks">;
 
 /** The one commit that would replace a branch's own commits. */
 interface Plan {
@@ -41,7 +42,7 @@ const MAX_MERGED = 20;
 const isWork = (commit: BranchCommit): boolean => commit.parents.length < 2;
 
 /** Whether combining would take someone's name off their work. Merges don't count. */
-function hasOthersWork(commits: readonly BranchCommit[], login: string): boolean {
+export function hasOthersWork(commits: readonly BranchCommit[], login: string): boolean {
   const me = login.toLowerCase();
   const byMe = (c: BranchCommit) => c.login?.toLowerCase() === me;
   const byClaude = (c: BranchCommit) => c.login === "claude[bot]" || CLAUDE_EMAILS.includes(c.email.toLowerCase());
@@ -131,7 +132,7 @@ export const offerForPush = (github: OneCommitGitHub, project: Repo & { number: 
     return { wanted: await isWanted(github, project, checks), commits, message: plan.message };
   });
 
-const moved = () => new ApiError("branch_moved", "The PR branch changed. Refresh and try again.");
+export const moved = () => new ApiError("branch_moved", "The PR branch changed. Refresh and try again.");
 
 /**
  * Replaces the PR's own commits with one that holds exactly the files of `tip`.
@@ -148,25 +149,30 @@ export async function combine(github: OneCommitGitHub, project: Repo, pull: Pull
     throw new ApiError("invalid_request", "PRPocket can't safely combine these commits. Some may be by other people, or GitHub did not list them all.");
   }
   if (plan.commits.filter(isWork).length < 2) throw new ApiError("invalid_request", "This pull request already has one commit.");
+  return replaceTip(github, head, from, { tree: plan.tree, parents: [plan.parent], message: plan.message });
+}
+
+/** Puts a new commit in place of what the PR's branch has now. `from` is the commit it must still be at. */
+export async function replaceTip(github: Replacing, head: HeadRef, from: string, commit: { tree: string; parents: string[]; message: string }): Promise<string> {
   try {
-    const sha = await github.commitTree(head, plan);
+    const sha = await github.commitTree(head, commit);
     await github.replaceBranch(head, from, sha);
     return sha;
   } catch (error) {
     if (!(error instanceof GitHubError)) {
-      throw new ApiError("invalid_request", error instanceof Error ? error.message : "could not combine the commits");
+      throw new ApiError("invalid_request", error instanceof Error ? error.message : "could not replace the branch's history");
     }
     if (error.rateLimited || error.status === 401) throw error;
     if (error.status === 409) throw moved();
-    console.error("combining commits failed:", error.message);
+    console.error("replacing a branch's history failed:", error.message);
     if (/without .{0,20}workflows?.{0,3} permission/i.test(error.message)) {
-      throw new ApiError("github_error", "This pull request edits workflow files, which PRPocket may not push. Combine its commits on your computer.");
+      throw new ApiError("github_error", "This pull request edits workflow files, which PRPocket may not push. Do this on your computer.");
     }
     if (error.status === 403 || error.status === 404) {
       throw new ApiError("setup_incomplete", `PRPocket can't push to ${head.owner}/${head.repo}. Give its GitHub App access to that repository, then try again.`);
     }
     if (error.status === 0 || error.status >= 500) {
-      throw new ApiError("github_error", "GitHub did not say whether the commits were combined. Refresh to see.");
+      throw new ApiError("github_error", "GitHub did not say whether the branch was changed. Refresh to see.");
     }
     throw new ApiError("github_error", "GitHub did not replace the branch's history. The branch may be protected against that.");
   }

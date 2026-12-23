@@ -92,7 +92,7 @@ Claude and GitHub Actions usage counts against your own accounts and their limit
 
 - **It never merges a pull request.** There is no merge button and no merge endpoint.
 - **Nothing reaches your pull request until you confirm it.** If the change or the branch moved after you read it, the push is refused.
-- **History is only replaced when you choose one commit.** Every other push adds to the branch.
+- **History is only replaced when you choose it:** to combine commits into one, or to run the checks again where only a push can. Every other push adds to the branch.
 - **Your GitHub token stays on the server, encrypted.** Your Claude token stays in your fork.
 
 [SECURITY.md](SECURITY.md) explains the limits of these protections. [docs/PRIVACY.md](docs/PRIVACY.md) lists everything that is stored.

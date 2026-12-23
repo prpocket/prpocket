@@ -122,7 +122,7 @@ export function PlanCard({ items, onEdit, onStarted }: { items: PrSummary[]; onE
               </View>
             </>
           ) : (
-            <Button claude={action?.kind === "setup" || action?.kind === "ask"} label={action && action.kind !== "tab" ? action.label : "Open it"} onPress={() => (action ? void act() : open(first.pr.id))} />
+            <Button claude={action?.kind === "setup" || action?.kind === "ask"} label={action && action.kind !== "tab" && action.kind !== "rerun" ? action.label : "Open it"} onPress={() => (action ? void act() : open(first.pr.id))} />
           )}
         </>
       ) : (

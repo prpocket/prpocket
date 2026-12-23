@@ -158,6 +158,19 @@ export function attachChecks(checks: readonly PrCheck[]): Attachment | null {
 export const canUpdateBranch = (pr: PrDetail, run: RunView | null): boolean =>
   (pr.behindBy ?? 0) > 0 && pr.checks.some((c) => c.state === "failed") && !pr.badges.includes("conflict") && !(run && isActive(run.state));
 
+/** Checks that failed and are over. Restarting some while others run would only confuse. */
+export const canRerun = (pr: PrDetail, run: RunView | null): boolean =>
+  pr.role !== "reviewer" && pr.checks.some((c) => c.state === "failed") && !pr.checks.some((c) => c.state === "running") && !(run && isActive(run.state));
+
+/** The page right after the checks were started, before GitHub shows it. */
+export const rerunning = (pr: PrDetail, headSha: string): PrDetail => ({
+  ...pr,
+  headSha,
+  checks: pr.checks.map((c) => (c.state === "failed" ? { ...c, state: "running" } : c)),
+  badges: pr.badges.filter((b) => b !== "ci_failing"),
+  failure: undefined,
+});
+
 /** Said before anything that replaces a branch's history. */
 export const historyWarning = (branch: string): string =>
   `This replaces the history of ${showHidden(branch)}. Anyone with a local copy, you included, must reset theirs to match before working on it again.`;

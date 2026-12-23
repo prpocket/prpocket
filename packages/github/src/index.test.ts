@@ -100,7 +100,7 @@ test("a failed replacement is never repeated, and the branch tells what happened
 
 test("a new commit with other files or parents than asked for is not used", async () => {
   const make = (tree: string, parents: string[]) =>
-    fake(() => ({ json: { sha: "n", tree: { sha: tree }, parents: parents.map((sha) => ({ sha })) } })).client.commitTree(pr, { tree: "t", parent: "p", message: "m" });
+    fake(() => ({ json: { sha: "n", tree: { sha: tree }, parents: parents.map((sha) => ({ sha })) } })).client.commitTree(pr, { tree: "t", parents: ["p"], message: "m" });
   assert.equal(await make("t", ["p"]), "n");
   await assert.rejects(() => make("other", ["p"]), /not the one/);
   await assert.rejects(() => make("t", ["q"]), /not the one/);
@@ -339,6 +339,7 @@ test("the agent's closing message is read from the run's annotations", async () 
 
 test("failures come from annotations, then from the log, and a refusal is not an error", async () => {
   const { client } = fake((c) => {
+    if (c.url.includes("/actions/runs")) return { json: { workflow_runs: [] } };
     if (c.url.includes("/commits/")) {
       const run = (id: number, conclusion: string) => ({ id, name: `c${id}`, status: "completed", conclusion });
       return { json: { check_runs: [run(1, "failure"), run(2, "success"), run(3, "failure"), run(4, "failure")] } };
@@ -350,6 +351,54 @@ test("failures come from annotations, then from the log, and a refusal is not an
   assert.deepEqual(await client.getFailures("up", "app", "abc"), [
     { name: "c1", error: "a.ts:2\nbad type" }, { name: "c3", error: '"expected 2"' }, { name: "c4", error: null },
   ]);
+});
+
+test("looks into failed checks: the log, else the step it stopped at", async () => {
+  const run = (id: number, slug = "github-actions") => ({ id, name: `c${id}`, status: "completed", conclusion: "failure", app: { slug } });
+  const at = (name: string) => ({ json: { steps: [{ name: "Set up job", conclusion: "success" }, { name, conclusion: "failure" }] } });
+  const look = (runs: unknown[], log: object) => {
+    const { client } = fake((c) => {
+      if (c.url.includes("/actions/runs")) return { json: { workflow_runs: [] } };
+      if (c.url.includes("/commits/")) return { json: { check_runs: runs } };
+      if (c.url.includes("/annotations")) return { json: [{ annotation_level: "failure", path: ".github", message: "Process completed with exit code 1." }] };
+      return c.url.endsWith("/logs") ? log : at(c.url.endsWith("/1") ? "Build project" : "Setup Java 17");
+    });
+    return client.lookIntoFailures("up", "app", "abc");
+  };
+  const refused = { status: 403, json: { message: "no" } };
+  assert.deepEqual(await look([run(1), run(2), run(3, "dco")], refused), [{ hidden: true, step: "Build project" }, { outside: 'it stopped at "Setup Java 17", before it got to the code' }, {}]);
+  assert.match((await look([run(1)], { json: "Download failed with status code 429" }))![0].outside!, /too many requests/);
+  assert.deepEqual(await look([run(1)], { json: "expected 2" }), [{}]);
+  assert.equal(await look([run(1), run(2), run(3), run(4)], refused), null);
+});
+
+test("what a workflow found before it ran again for the same commit doesn't count", async () => {
+  const job = (suite: number, name: string, conclusion: string, slug = "github-actions") => ({ id: suite, name, status: "completed", conclusion, html_url: "https://github.com/x", check_suite: { id: suite }, app: { slug } });
+  const flow = (id: number, workflow_id: number, suite: number, event = "pull_request", conclusion = "failure") => ({ id, workflow_id, check_suite_id: suite, event, head_branch: "b", status: "completed", conclusion, name: "w", html_url: "https://github.com/x" });
+  const { client, calls } = fake((c) => {
+    if (c.method === "POST") return { status: 201, json: {} };
+    if (c.url.includes("/actions/runs")) return { json: { workflow_runs: [flow(20, 1, 200, "pull_request", "success"), flow(10, 1, 100), flow(9, 1, 90, "push"), flow(8, 2, 80), flow(7, 1, 70, "pull_request", "action_required")] } };
+    if (c.url.includes("/check-runs?")) return { json: { check_runs: [job(200, "build", "success"), job(100, "build", "failure"), job(90, "build", "failure"), job(80, "lint", "failure"), job(300, "dco", "failure", "dco")] } };
+    return { json: { statuses: [] } };
+  });
+  const checks = await client.listChecks("up", "app", "abc");
+  assert.deepEqual(checks.map((c) => `${c.name} ${c.state}`), ["build passed", "build failed", "lint failed", "dco failed"]);
+  assert.equal((await client.lookIntoFailures("up", "app", "abc"))?.length, 3);
+  await client.rerunFailed("up", "app", "abc");
+  assert.deepEqual(calls.filter((c) => c.method === "POST").map((c) => /runs\/(\d+)/.exec(c.url)![1]), ["9", "8"]);
+});
+
+test("starts failed workflows again, and says so when it may not", async () => {
+  const runs = [{ id: 1, status: "completed", conclusion: "success" }, { id: 2, status: "completed", conclusion: "failure" }, { id: 3, status: "in_progress", conclusion: null }];
+  const start = (answer: object, found: unknown[] = runs) => fake((c) => (c.method === "GET" ? { json: { workflow_runs: found } } : answer));
+  const ok = start({ status: 201, json: {} });
+  assert.equal(await ok.client.rerunFailed("up", "app", "abc"), true);
+  assert.deepEqual(ok.calls.filter((c) => c.method === "POST").map((c) => new URL(c.url).pathname), ["/repos/up/app/actions/runs/2/rerun-failed-jobs"]);
+  assert.equal(await start({ status: 403, json: { message: "Must have admin rights" } }).client.rerunFailed("up", "app", "abc"), false);
+  assert.equal(await start({ status: 201, json: {} }, []).client.rerunFailed("up", "app", "abc"), false);
+  const lost = start({ status: 502, json: {} });
+  await assert.rejects(() => lost.client.rerunFailed("up", "app", "abc"));
+  assert.equal(lost.calls.filter((c) => c.method === "POST").length, 1, "never sent twice");
 });
 
 test("behindBy counts missing commits, and mergeInto reports whether anything was merged", async () => {
