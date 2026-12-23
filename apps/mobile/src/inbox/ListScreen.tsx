@@ -1,28 +1,34 @@
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
+import { RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../Button";
 import { USE_SAMPLE_DATA } from "../config";
 import { useTheme } from "../theme";
 import { SectionTitle, text, TextButton } from "../ui";
 import { FilterBar } from "./FilterBar";
+import { LoadNote } from "./LoadNote";
 import { filterPrs, groupInbox, presentBadges, timeAgo } from "./logic";
 import { PrCard } from "./PrCard";
+import { Skeleton } from "./Skeleton";
 import type { Badge, Role } from "./types";
 import { useSharedInbox } from "./useInbox";
 
-const WORDS: Record<Role, { loading: string; empty: string; explain: string }> = {
+const WORDS: Record<Role, { loading: string; empty: string; explain: string; next: string; action: string }> = {
   author: {
     loading: "Loading your pull requests.",
     empty: "No open pull requests",
-    explain: "Pull requests you open on public GitHub projects appear here, with what each one needs from you. Pull down to check again.",
+    explain: "Pull requests you open on public GitHub projects appear here, with what each one needs from you.",
+    next: "Want to start one? Add a project, look at its issues, and pick one that is free to take.",
+    action: "Find something to work on",
   },
   reviewer: {
     loading: "Loading pull requests to review.",
     empty: "Nothing to review",
     explain:
-      "Other people's open pull requests appear here when they ask for your review, when you have already reviewed them, or when they are in your own repositories. Pull down to check again.",
+      "Other people's open pull requests appear here when they ask for your review, when you have already reviewed them, or when they are in your own repositories.",
+    next: "Looking after a project? Add it to see everything open there, sorted by whose turn it is.",
+    action: "Add a project",
   },
 };
 
@@ -53,28 +59,24 @@ export function ListScreen({ role }: { role: Role }) {
     setChosen(null);
   };
 
-  const state = syncing && !refreshing ? " · Checking GitHub…" : syncFailed && !error ? " · Could not check GitHub" : "";
+  const state = syncing && !refreshing ? " · Updating…" : syncFailed && !error ? " · Could not check GitHub" : "";
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
       {USE_SAMPLE_DATA && (
         <Text style={[styles.banner, { backgroundColor: theme.notice, color: theme.onNotice }]}>Sample data. These are not your pull requests.</Text>
       )}
-      {items === null ? (
+      {items === null && error ? (
         <View style={styles.center}>
-          {error ? (
-            <>
-              <Text accessibilityRole="alert" style={[styles.body, { color: theme.danger }]}>
-                {error}
-              </Text>
-              <Button label="Try again" onPress={() => retry(role)} />
-            </>
-          ) : (
-            <>
-              <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading pull requests" />
-              <Text style={[styles.body, { color: theme.muted }]}>{words.loading} The first sync with GitHub can take a moment.</Text>
-            </>
-          )}
+          <Text accessibilityRole="alert" style={[styles.body, { color: theme.muted }]}>
+            {error}
+          </Text>
+          <Button label="Try again" onPress={() => retry(role)} />
+        </View>
+      ) : items === null ? (
+        <View style={styles.list}>
+          <Text style={[styles.synced, { color: theme.muted }]}>{words.loading} The first sync with GitHub can take a moment.</Text>
+          <Skeleton label={words.loading} />
         </View>
       ) : (
         <SectionList
@@ -91,11 +93,7 @@ export function ListScreen({ role }: { role: Role }) {
           ListHeaderComponent={
             <View style={styles.header}>
               {items.length > 0 && <FilterBar query={query} onQuery={setQuery} badges={badges} badge={badge} onBadge={setChosen} />}
-              {error && (
-                <Text accessibilityRole="alert" style={[styles.body, { color: theme.danger }]}>
-                  {error}
-                </Text>
-              )}
+              <LoadNote problem={error} loading={syncing} now={now} onRetry={() => retry(role)} />
               {syncedAt && (
                 <Text style={[styles.synced, { color: theme.muted }]}>
                   Synced {timeAgo(syncedAt, now)}
@@ -117,6 +115,8 @@ export function ListScreen({ role }: { role: Role }) {
                     {words.empty}
                   </Text>
                   <Text style={[styles.body, { color: theme.muted }]}>{words.explain}</Text>
+                  <Text style={[styles.body, { color: theme.muted }]}>{words.next}</Text>
+                  <Button kind="quiet" icon="repo" label={words.action} onPress={() => router.navigate("/projects")} />
                 </>
               )}
             </View>

@@ -25,6 +25,25 @@ test("lists with the session and an encoded cursor", async () => {
   assert.deepEqual(calls[0].init?.headers, { Authorization: "Bearer t" });
 });
 
+test("says when something is written, before and after, and not when something is read", async () => {
+  const seen: string[] = [];
+  let answer = () => Response.json({ items: [], syncedAt: "" });
+  const prs = httpPrSource({
+    supabaseUrl: "https://x.test",
+    getToken: async () => "t",
+    onWrite: (path) => seen.push(path),
+    fetch: (async () => (seen.push("sent"), answer())) as unknown as typeof fetch,
+  });
+  await prs.list();
+  assert.deepEqual(seen.splice(0), ["sent"]);
+  answer = () => {
+    throw new TypeError("offline");
+  };
+  // It may have arrived all the same.
+  await assert.rejects(prs.closeIssue("i", "completed"), { code: "network" });
+  assert.deepEqual(seen, ["/issues/i/close", "sent", "/issues/i/close"]);
+});
+
 test("turns API errors into ApiError", async () => {
   await assert.rejects(source(fail(401, "unauthenticated")).prs.list(), { code: "unauthenticated", status: 401, message: "why" });
   await assert.rejects(source(fail(429, "rate_limited", { "Retry-After": "30" })).prs.list(), /30 seconds/);

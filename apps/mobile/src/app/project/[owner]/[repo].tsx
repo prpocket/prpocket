@@ -1,13 +1,17 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
 import { addIssues, addPage, countOf, FILTERS, groupIssues, groupPulls, ISSUE_FILTERS, type PullFilter, sizeOf, usefulFilters } from "../../../inbox/board";
 import { BoardRow } from "../../../inbox/BoardRow";
 import { ApiError } from "../../../inbox/http";
+import { boardKey, isFresh, pendingId } from "../../../inbox/known";
+import { LoadNote } from "../../../inbox/LoadNote";
 import { timeAgo } from "../../../inbox/logic";
+import { knownNow } from "../../../inbox/remember";
+import { Skeleton } from "../../../inbox/Skeleton";
 import { prSource } from "../../../inbox/source";
 import type { Board, BoardIssue, BoardPull, IssueFilter, IssuePage } from "../../../inbox/types";
 import { useTheme } from "../../../theme";
@@ -20,11 +24,15 @@ export default function ProjectScreen() {
   const theme = useTheme();
   const { signOut } = useAuth();
   const { owner, repo } = useLocalSearchParams<{ owner: string; repo: string }>();
-  const [board, setBoard] = useState<Board | null>(null);
+  const [known] = useState(knownNow);
+  const key = boardKey({ owner, repo });
+  const [board, setBoard] = useState<Board | null>(() => known.boards.get(key)?.value ?? null);
+  /** When it was read. */
+  const [at, setAt] = useState(() => known.boards.get(key)?.at);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState<"refresh" | "more" | "filter" | "remove" | null>(null);
-  const [opening, setOpening] = useState<number | null>(null);
   const [tab, setTab] = useState<"pulls" | "issues">("pulls");
   const [chosen, setChosen] = useState<PullFilter | null>(null);
   const [wanted, setWanted] = useState<IssueFilter | null>(null);
@@ -44,21 +52,27 @@ export default function ProjectScreen() {
   );
   const load = useCallback(async () => {
     const mine = ++turn.current;
+    const asked = Date.now();
+    setLoading(true);
     try {
       const next = await prSource.getBoard({ owner, repo });
       if (mine !== turn.current) return;
+      known.boards.set(key, next, asked);
       setBoard(next);
-      setNow(Date.now());
+      setAt(asked);
       setError(null);
     } catch (e) {
-      if (mine === turn.current) setError(messageOf(e));
+      if (mine !== turn.current) return;
+      setError(messageOf(e));
     }
-  }, [owner, repo, messageOf]);
+    setNow(Date.now());
+    setLoading(false);
+  }, [known, key, owner, repo, messageOf]);
   // Also on the way back from a pull request, which may have changed there. Not once more pages are open: that would lose the user's place.
   useFocusEffect(
     useCallback(() => {
-      if (!paged.current) void load();
-    }, [load]),
+      if (!paged.current && !isFresh(known.boards.get(key)?.at, known.wroteAt, Date.now())) void load();
+    }, [known, key, load]),
   );
 
   /** Null when a newer choice overtook it. */
@@ -121,15 +135,12 @@ export default function ProjectScreen() {
     }
     setBusy(null);
   };
-  const openRow = async (kind: Row["kind"], number: number) => {
-    setOpening(number);
-    try {
-      const { id } = await (kind === "pull" ? prSource.openPull : prSource.openIssue)({ owner, repo }, number);
-      router.push(kind === "pull" ? { pathname: "/pr/[id]", params: { id } } : { pathname: "/issue/[id]", params: { id } });
-    } catch (e) {
-      Alert.alert("Could not open it", messageOf(e));
-    }
-    setOpening(null);
+  /** The page itself asks the server for its id, and shows what is known here meanwhile. */
+  const openRow = (kind: Row["kind"], { number, title, author }: BoardPull | BoardIssue) => {
+    const pending = pendingId({ owner, repo }, number);
+    const id = known.ids.get(pending) ?? pending;
+    known.glimpses.set(id, { owner, repo, number, title, author }, 0);
+    router.push(kind === "pull" ? { pathname: "/pr/[id]", params: { id } } : { pathname: "/issue/[id]", params: { id } });
   };
   const remove = async () => {
     setBusy("remove");
@@ -179,19 +190,18 @@ export default function ProjectScreen() {
           ),
         }}
       />
-      {!board ? (
+      {!board && error ? (
         <View style={styles.center}>
-          {error ? (
-            <>
-              <Text accessibilityRole="alert" style={[text.body, styles.middle, { color: theme.danger }]}>
-                {error}
-              </Text>
-              <Button label="Try again" onPress={() => void load()} />
-              <TextButton icon="trash" color={theme.danger} label="Remove from my projects" onPress={confirmRemove} />
-            </>
-          ) : (
-            <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading the project" />
-          )}
+          <Text accessibilityRole="alert" style={[text.body, styles.middle, { color: theme.muted }]}>
+            {error}
+          </Text>
+          <Button label="Try again" onPress={() => void load()} />
+          <TextButton icon="trash" color={theme.danger} label="Remove from my projects" onPress={confirmRemove} />
+        </View>
+      ) : !board ? (
+        <View style={styles.list}>
+          <View style={[styles.tabs, styles.waiting, { backgroundColor: theme.raised }]} />
+          <Skeleton label="Loading the project" cards={5} />
         </View>
       ) : (
         <SectionList
@@ -207,20 +217,18 @@ export default function ProjectScreen() {
                 {...item.pull}
                 when={timeAgo(item.pull.since, now)}
                 hint="Opens the pull request"
-                busy={opening === item.pull.number}
                 facts={[
                   { icon: "info", text: item.pull.why },
                   { icon: "file-diff", text: sizeOf(item.pull) },
                   ...(item.pull.firstTime ? [{ icon: "star" as const, text: "First contribution", strong: true }] : []),
                 ]}
-                onPress={() => opening === null && void openRow("pull", item.pull.number)}
+                onPress={() => openRow("pull", item.pull)}
               />
             ) : (
               <BoardRow
                 {...item.issue}
                 when={timeAgo(item.issue.createdAt, now)}
                 hint="Opens the issue"
-                busy={opening === item.issue.number}
                 facts={[
                   { icon: "comment", text: countOf(item.issue.comments, "comment") },
                   item.issue.hasPull
@@ -229,7 +237,7 @@ export default function ProjectScreen() {
                       ? { icon: "person", text: "Assigned" }
                       : { icon: "person", text: "Free to take", strong: true },
                 ]}
-                onPress={() => opening === null && void openRow("issue", item.issue.number)}
+                onPress={() => openRow("issue", item.issue)}
               />
             )
           }
@@ -253,16 +261,12 @@ export default function ProjectScreen() {
                   ))}
                 </View>
               )}
-              {error && (
-                <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
-                  {error}
-                </Text>
-              )}
+              <LoadNote problem={error} loading={loading && busy !== "refresh"} at={at} now={now} onRetry={() => void refresh()} />
             </View>
           }
           ListEmptyComponent={
             tab === "issues" && busy === "filter" ? (
-              <ActivityIndicator color={theme.accent} style={styles.none} accessibilityLabel="Loading the issues" />
+              <Skeleton label="Loading the issues" />
             ) : (
               <Text style={[text.body, styles.middle, styles.none, { color: theme.muted }]}>
                 {tab === "pulls" ? "No open pull requests." : !wanted ? "No open issues." : error ? "" : shown.next ? "None in the newest ones." : "None right now."}
@@ -318,6 +322,7 @@ const styles = StyleSheet.create({
   list: { flexGrow: 1, padding: 14, gap: 10, paddingBottom: 28 },
   header: { gap: 8 },
   tabs: { flexDirection: "row", borderRadius: 14, padding: 4 },
+  waiting: { height: 52 },
   tab: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   chips: { gap: 6 },
   wrap: { flexDirection: "row", flexWrap: "wrap" },

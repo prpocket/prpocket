@@ -1,5 +1,4 @@
-import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useTheme } from "../theme";
 import { Avatar, Icon, type IconName, text } from "../ui";
@@ -16,22 +15,17 @@ interface Props {
   /** At the top right. */
   when: string;
   hint: string;
-  busy?: boolean;
   onPress: () => void;
 }
 
 /** One open pull request or issue of a project. */
-export function BoardRow({ number, title, author, facts, labels, when, hint, busy = false, onPress }: Props) {
+export function BoardRow({ number, title, author, facts, labels, when, hint, onPress }: Props) {
   const theme = useTheme();
-  let corner: ReactNode = <Text style={[text.small, { color: theme.muted }]}>{when}</Text>;
-  if (busy) corner = <ActivityIndicator color={theme.accent} />;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[title, `number ${number}`, `by ${author}`, ...facts.map((f) => f.text), ...labels.map((l) => l.name), when].join(", ")}
       accessibilityHint={hint}
-      accessibilityState={{ busy }}
-      disabled={busy}
       onPress={onPress}
       style={({ pressed }) => [styles.card, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: theme.border }]}
     >
@@ -40,7 +34,7 @@ export function BoardRow({ number, title, author, facts, labels, when, hint, bus
         <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
           {author} · #{number}
         </Text>
-        {corner}
+        <Text style={[text.small, { color: theme.muted }]}>{when}</Text>
       </View>
       <Text numberOfLines={3} style={[text.strong, { color: theme.text }]}>
         {title}

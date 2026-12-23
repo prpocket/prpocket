@@ -1,4 +1,6 @@
 // The pure parts of sign-in (docs/API.md section 2). No React Native imports, so Node can test it.
+import type { Session } from "@supabase/supabase-js";
+
 export const APP_REDIRECT = "prpocket://auth";
 
 export const toBase64Url = (base64: string): string =>
@@ -18,6 +20,16 @@ export function codeFromRedirect(address: string): string | null {
 
 /** True for the sign-in redirect, as a full address or as the path Expo Go passes on. */
 export const isAuthRedirect = (path: string): boolean => /^(prpocket:\/\/|\/)?auth\/?(\?|#|$)/.test(path);
+
+/** The saved session, also when it has expired: it can be renewed while the app shows what it knows. */
+export function sessionIn(saved: string | null): Session | null {
+  try {
+    const session = JSON.parse(saved ?? "") as Session | null;
+    return session?.refresh_token && typeof session.user?.id === "string" ? session : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Whether the saved session needs renewing before use. supabase-js renews 90 seconds early. */
 export function sessionExpired(saved: string | null, now: number): boolean {

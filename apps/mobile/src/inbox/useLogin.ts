@@ -1,28 +1,26 @@
 import { useEffect, useState } from "react";
 
-import { useAuth } from "../auth/AuthProvider";
+import { keep, knownNow } from "./remember";
 import { prSource } from "./source";
 
-// Kept while the app is open, because the backend asks GitHub each time.
-let known: { user: string; login: string } | null = null;
-
-/** The user's GitHub name, or null until (or unless) the backend says. */
+/** The user's GitHub name, or null until (or unless) the backend says. Asked once, because the backend asks GitHub. */
 export function useLogin(): string | null {
-  const user = useAuth().session?.user.id;
-  const [found, setFound] = useState(known);
+  const [known] = useState(knownNow);
+  const [login, setLogin] = useState(known.saved.login ?? null);
   useEffect(() => {
-    if (!user || known?.user === user) return;
+    if (login) return;
     let stopped = false;
     prSource.me().then(
-      ({ login }) => {
-        known = { user, login };
-        if (!stopped) setFound(known);
+      (me) => {
+        known.sawMe(me);
+        keep(known, { login: me.login });
+        if (!stopped) setLogin(me.login);
       },
       () => undefined,
     );
     return () => {
       stopped = true;
     };
-  }, [user]);
-  return found && found.user === user ? found.login : null;
+  }, [known, login]);
+  return login;
 }

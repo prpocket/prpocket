@@ -1,15 +1,22 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
 import { countOf, parseProject } from "../../inbox/board";
 import { ApiError } from "../../inbox/http";
+import { isFresh } from "../../inbox/known";
+import { LoadNote } from "../../inbox/LoadNote";
+import { keep, knownNow } from "../../inbox/remember";
+import { Skeleton } from "../../inbox/Skeleton";
 import { prSource } from "../../inbox/source";
 import type { ProjectRef } from "../../inbox/types";
 import { useTheme } from "../../theme";
 import { Avatar, Card, Icon, SectionTitle, text } from "../../ui";
+
+/** `at`: when it was read. */
+type Found = Awaited<ReturnType<typeof prSource.listProjects>> & { at: number };
 
 const nameOf = (p: ProjectRef) => `${p.owner}/${p.repo}`;
 
@@ -17,8 +24,12 @@ const nameOf = (p: ProjectRef) => `${p.owner}/${p.repo}`;
 export default function ProjectsScreen() {
   const theme = useTheme();
   const { signOut } = useAuth();
-  const [found, setFound] = useState<Awaited<ReturnType<typeof prSource.listProjects>> | null>(null);
+  const [known] = useState(knownNow);
+  // Starts with the copy on the phone, which has no suggestions.
+  const [found, setFound] = useState<Found | null>(() => (known.saved.projects ? { suggestions: [], ...known.saved.projects } : null));
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
   const [name, setName] = useState("");
   const [adding, setAdding] = useState<string | null>(null);
@@ -32,14 +43,25 @@ export default function ProjectsScreen() {
     [signOut],
   );
   const load = useCallback(async () => {
+    setLoading(true);
+    const at = Date.now();
     try {
-      setFound(await prSource.listProjects());
+      const { items, suggestions, issues = [] } = await prSource.listProjects();
+      setFound({ items, suggestions, issues, at });
+      for (const issue of issues) known.glimpses.set(issue.id, issue, at);
+      keep(known, { projects: { items, issues, at } });
       setError(null);
     } catch (e) {
       setError(messageOf(e));
     }
-  }, [messageOf]);
-  useFocusEffect(useCallback(() => void load(), [load]));
+    setNow(Date.now());
+    setLoading(false);
+  }, [known, messageOf]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!isFresh(known.saved.projects?.at, known.wroteAt, Date.now())) void load();
+    }, [known, load]),
+  );
 
   const pull = async () => {
     setRefreshing(true);
@@ -69,22 +91,17 @@ export default function ProjectsScreen() {
       automaticallyAdjustKeyboardInsets
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void pull()} tintColor={theme.accent} />}
     >
-      {error && (
-        <Card>
-          <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
-            {error}
-          </Text>
-          <Button kind="quiet" icon="sync" label="Try again" onPress={() => void load()} />
-        </Card>
-      )}
-      {!found && !error && <ActivityIndicator style={styles.loading} size="large" color={theme.accent} accessibilityLabel="Loading your projects" />}
+      <LoadNote problem={error} loading={loading && !refreshing} at={found?.at} now={now} onRetry={() => void load()} />
+      {!found && !error && <Skeleton label="Loading your projects" />}
 
       {found?.items.length === 0 && (
         <View style={styles.empty}>
           <Text accessibilityRole="header" style={[text.strong, { color: theme.text }]}>
-            Add the projects you look after
+            Add your first project
           </Text>
-          <Text style={[text.body, styles.middle, { color: theme.muted }]}>See every open pull request and issue in one place, sorted by whose turn it is.</Text>
+          <Text style={[text.body, styles.middle, { color: theme.muted }]}>
+            Contributing? See which issues are free to take. Looking after a project? See every open pull request, sorted by whose turn it is.
+          </Text>
         </View>
       )}
       {found?.items.map((project) => (
@@ -192,7 +209,6 @@ export default function ProjectsScreen() {
 
 const styles = StyleSheet.create({
   content: { flexGrow: 1, padding: 14, gap: 10, paddingBottom: 28 },
-  loading: { marginTop: 60 },
   empty: { alignItems: "center", gap: 8, paddingHorizontal: 20, paddingVertical: 24 },
   middle: { textAlign: "center" },
   project: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 14 },

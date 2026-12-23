@@ -16,13 +16,15 @@ export interface HttpOptions {
   supabaseUrl: string;
   /** The current Supabase access token, or null when signed out. */
   getToken(): Promise<string | null>;
+  /** Told before and after every request that is not a read. */
+  onWrite?(path: string): void;
   fetch?: typeof fetch;
 }
 
 /** Reading gives up after this, so a lost connection never looks like loading forever. A first sync is the slowest. */
 const READ_LIMIT_MS = 60_000;
 
-export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: HttpOptions): PrSource {
+export function httpPrSource({ supabaseUrl, getToken, onWrite, fetch: send = fetch }: HttpOptions): PrSource {
   async function call(path: string, method: "GET" | "POST" | "PUT" | "DELETE", payload?: unknown): Promise<unknown> {
     const token = await getToken();
     if (!token) throw new ApiError("unauthenticated", 401, "Please sign in again.");
@@ -30,6 +32,7 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
     // Anything that changes GitHub is left to finish: it may have worked, and must not be sent twice.
     const limit = method === "GET" ? new AbortController() : null;
     const timer = limit && setTimeout(() => limit.abort(), READ_LIMIT_MS);
+    if (method !== "GET") onWrite?.(path);
     try {
       response = await send(`${supabaseUrl}/functions/v1${path}`, {
         method,
@@ -41,6 +44,7 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
       throw new ApiError("network", 0, limit?.signal.aborted ? "PRPocket took too long to answer. Try again." : "Could not reach PRPocket. Check your connection.");
     } finally {
       if (timer) clearTimeout(timer);
+      if (method !== "GET") onWrite?.(path);
     }
     const body = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
     if (!response.ok) {
