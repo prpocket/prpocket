@@ -6,13 +6,13 @@ import { LoadNote } from "../inbox/LoadNote";
 import { useTheme } from "../theme";
 import { Card, text, Toggle } from "../ui";
 import { shownChoices } from "./logic";
-import { pushIsOn, pushProblem, turnPushOff, turnPushOn } from "./push";
+import { pushIsOn, pushIsOnNow, pushProblem, turnPushOff, turnPushOn } from "./push";
 import { useChoices } from "./useChoices";
 
 /** The switch for notifications in Settings. */
 export function PushCard() {
   const theme = useTheme();
-  const [on, setOn] = useState(false);
+  const [on, setOn] = useState(pushIsOnNow);
   /** Where the switch is going while the server is told, which can take some seconds. */
   const [going, setGoing] = useState<boolean | null>(null);
   const busy = going !== null;

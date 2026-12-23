@@ -14,8 +14,8 @@ export async function readPull(known: Known, id: string, updatedAt?: string): Pr
   const seen = known.prs.get(id);
   const asked = Date.now();
   if (seen && seen.at > known.wroteAt && asked - seen.at < RECENT_MS && (!updatedAt || Date.parse(seen.value.updatedAt) >= Date.parse(updatedAt))) return seen.value;
-  const detail = await prSource.get(id);
-  known.sawPull(detail, asked);
+  const { value: detail, at } = await known.pulls.ask(id, known.wroteAt, () => prSource.get(id));
+  known.sawPull(detail, at);
   return detail;
 }
 

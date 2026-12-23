@@ -6,12 +6,12 @@ import { prSource } from "../inbox/source";
 import type { PrSummary } from "../inbox/types";
 import { useTheme } from "../theme";
 import { Icon, text, TextButton } from "../ui";
-import { pushIsOn } from "./push";
+import { pushIsOn, pushIsOnNow } from "./push";
 
 /** Mutes one pull request. Shown on phones that get notifications, and wherever it is muted already. */
 export function MuteRow({ pr, onChanged }: { pr: PrSummary; onChanged: (muted: boolean) => void }) {
   const theme = useTheme();
-  const [here, setHere] = useState(false);
+  const [here, setHere] = useState(pushIsOnNow);
   /** The user's choice on this page. A page that was still loading can't undo it. */
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);

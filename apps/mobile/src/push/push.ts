@@ -25,6 +25,15 @@ export const pushProblem = (): string | null =>
 
 export const pushIsOn = async (): Promise<boolean> => supported && (await SecureStore.getItemAsync(KEY)) !== null;
 
+/** The same at once, for the first picture of a screen. */
+export function pushIsOnNow(): boolean {
+  try {
+    return supported && SecureStore.getItem(KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 async function register(): Promise<"sent" | "failed" | "not_needed"> {
   const { data } = await (await load()).getExpoPushTokenAsync({ projectId: projectId() });
   const { welcome } = await prSource.addPhone(data);

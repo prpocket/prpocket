@@ -2,6 +2,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { Alert } from "react-native";
 
+import { knownNow } from "../inbox/remember";
 import { prSource } from "../inbox/source";
 import type { Choices } from "../inbox/types";
 
@@ -10,7 +11,8 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something w
 /** What the user wants to be notified about, while notifications are on. */
 export function useChoices(on: boolean) {
   /** As the server has them. Null while they are unknown, and when the backend is too old to have any. */
-  const [saved, setSaved] = useState<Choices | null>(null);
+  const [known] = useState(knownNow);
+  const [saved, setSaved] = useState<Choices | null>(known.choices ?? null);
   /** Where a switch is going while the server is told. */
   const [going, setGoing] = useState<Choices>({});
   const [problem, setProblem] = useState<string | null>(null);
@@ -21,12 +23,15 @@ export function useChoices(on: boolean) {
     try {
       const next = await prSource.getChoices();
       // A choice made meanwhile is newer than this answer.
-      if (writes.current === before) setSaved(next);
+      if (writes.current === before) {
+        known.sawChoices(next ?? undefined);
+        setSaved(next);
+      }
       setProblem(null);
     } catch (e) {
       setProblem(messageOf(e));
     }
-  }, []);
+  }, [known]);
   useFocusEffect(
     useCallback(() => {
       if (on) void load();
@@ -39,6 +44,7 @@ export function useChoices(on: boolean) {
     let failure: string | null = null;
     try {
       await prSource.setChoice(kind, next);
+      known.sawChoices({ ...known.choices, [kind]: next });
       setSaved((all) => ({ ...all, [kind]: next }));
     } catch (e) {
       failure = messageOf(e);

@@ -14,17 +14,24 @@ function StateIcon({ state }: { state?: TicketState }) {
   return <Icon name={name} size={18} color={color} />;
 }
 
+/** Jira is slow to answer, and a ticket seldom moves while its pull request doesn't. */
+const RECENT_MS = 5 * 60_000;
+
 /** The Jira tickets a pull request is about: at once when they were read before. Absent when there are none or it fails. */
 export function TicketsCard({ pr: { id, headSha, updatedAt } }: { pr: Pick<PrDetail, "id" | "headSha" | "updatedAt"> }) {
   const theme = useTheme();
   const [known] = useState(knownNow);
-  const [tickets, setTickets] = useState<LinkedTicket[]>(() => known.tickets.get(id)?.value ?? []);
+  const [tickets, setTickets] = useState<LinkedTicket[]>(() => known.tickets.get(id)?.value.list ?? []);
+  const version = `${headSha} ${updatedAt}`;
   useEffect(() => {
     let stopped = false;
     const asked = Date.now();
+    const seen = known.tickets.get(id);
+    // One without a title could not be read.
+    if (seen?.value.version === version && asked - seen.at < RECENT_MS && seen.value.list.every((t) => t.title)) return;
     prSource.getPrTickets(id).then(
       (found) => {
-        known.tickets.set(id, found.tickets, asked);
+        known.tickets.set(id, { list: found.tickets, version }, asked);
         if (!stopped) setTickets(found.tickets);
       },
       () => {},
@@ -32,7 +39,7 @@ export function TicketsCard({ pr: { id, headSha, updatedAt } }: { pr: Pick<PrDet
     return () => {
       stopped = true;
     };
-  }, [known, id, headSha, updatedAt]);
+  }, [known, id, version]);
   if (tickets.length === 0) return null;
   return (
     <Card>

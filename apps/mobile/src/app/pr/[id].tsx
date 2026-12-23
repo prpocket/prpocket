@@ -101,7 +101,6 @@ function PullRequest({ opened }: { opened: string }) {
     const mine = ++turn.current;
     inFlight.current = true;
     setLoading(true);
-    const at = Date.now();
     try {
       const pending = parsePending(id);
       if (pending) {
@@ -110,7 +109,8 @@ function PullRequest({ opened }: { opened: string }) {
         // Loads again, by that id.
         return setId(real.id);
       }
-      const detail = await prSource.get(id);
+      // The list may be reading it at this moment. Any later load is there to find what is new.
+      const { value: detail, at } = await known.pulls.ask(id, mine === 1 ? known.wroteAt : Infinity, () => prSource.get(id));
       if (mine !== turn.current) return;
       known.sawPull(detail, at);
       setPr({ detail, now: Date.now(), at });

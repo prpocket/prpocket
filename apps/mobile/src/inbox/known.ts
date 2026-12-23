@@ -2,7 +2,7 @@
 // date behind it. In memory only. A new one is made for each user, so nothing passes between them.
 import type { Saved } from "./saved.ts";
 import type { LinkedTicket } from "./tickets.ts";
-import type { Badge, Board, CheckupItem, IssueView, Me, PrDetail, ProjectRef } from "./types.ts";
+import type { Badge, Board, CheckupItem, Choices, IssueView, Me, PrDetail, ProjectRef } from "./types.ts";
 
 /** Something read from the server. `at` is when it was asked for, in milliseconds. */
 export interface Seen<T> {
@@ -31,6 +31,27 @@ export class Recent<T> {
   }
 }
 
+/** Requests under way, so that parts of the app that want the same thing at the same time ask once. */
+export class Asking<T> {
+  private readonly waiting = new Map<string, { at: number; answer: Promise<Seen<T>> }>();
+
+  /** Joins a request that was sent after `changedAt`, or sends one. */
+  ask(id: string, changedAt: number, read: () => Promise<T>, now = Date.now()): Promise<Seen<T>> {
+    const under = this.waiting.get(id);
+    if (under && under.at > changedAt) return under.answer;
+    const mine = {
+      at: now,
+      answer: read()
+        .then((value) => ({ value, at: now }))
+        .finally(() => {
+          if (this.waiting.get(id) === mine) this.waiting.delete(id);
+        }),
+    };
+    this.waiting.set(id, mine);
+    return mine.answer;
+  }
+}
+
 /** What a list says about a page, to show while the page loads. */
 export interface Glimpse extends ProjectRef {
   number: number;
@@ -44,10 +65,11 @@ export class Known {
   readonly user?: string;
   saved: Saved;
   readonly prs = new Recent<PrDetail>();
+  readonly pulls = new Asking<PrDetail>();
   readonly issues = new Recent<IssueView>();
   readonly checkups = new Recent<CheckupItem[]>();
-  /** The tickets a pull request is about, by its id. */
-  readonly tickets = new Recent<LinkedTicket[]>();
+  /** The tickets a pull request is about, by its id, and the version of it that was read. */
+  readonly tickets = new Recent<{ list: LinkedTicket[]; version: string }>();
   /** By `boardKey`. */
   readonly boards = new Recent<Board>();
   readonly glimpses = new Recent<Glimpse>(300);
@@ -55,6 +77,8 @@ export class Known {
   readonly ids = new Map<string, string>();
   /** The user's account, once it was read. */
   me?: Me;
+  /** What the user wants to hear about, once it was read. */
+  choices?: Choices;
   /** When this app last changed something. */
   wroteAt = 0;
   /** When a page was last read. That also brings the server's lists up to date. */
@@ -70,6 +94,10 @@ export class Known {
   sawPull(pr: PrDetail, at: number): void {
     this.prs.set(pr.id, pr, at);
     this.readAt = Date.now();
+  }
+
+  sawChoices(choices: Choices | undefined): void {
+    this.choices = choices;
   }
 
   sawMe(me: Me): void {

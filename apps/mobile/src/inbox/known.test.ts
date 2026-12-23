@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changesNothing, isFresh, Known, parsePending, pendingId, Recent } from "./known.ts";
+import { Asking, changesNothing, isFresh, Known, parsePending, pendingId, Recent } from "./known.ts";
 
 test("a page read seconds ago is not read again, unless something changed since it was asked for", () => {
   assert.equal(isFresh(undefined, 0, 1000), false);
@@ -29,6 +29,30 @@ test("the last few are kept, and reading one again counts as new", () => {
   recent.set("a", 3, 1);
   recent.set("c", 4, 2);
   assert.deepEqual([recent.get("a")?.value, recent.get("b"), recent.get("c")?.at], [3, undefined, 2]);
+});
+
+test("who asks for the same thing meanwhile gets the same answer, unless something changed", async () => {
+  const asking = new Asking<number>();
+  let sent = 0;
+  const answers: ((n: number) => void)[] = [];
+  const read = () => new Promise<number>((resolve) => (sent++, answers.push(resolve)));
+  const first = asking.ask("a", 0, read, 10);
+  assert.equal(asking.ask("a", 9, read, 11), first);
+  void asking.ask("b", 0, read, 11);
+  // Written since it was sent.
+  const second = asking.ask("a", 10, read, 12);
+  assert.equal(sent, 3);
+  answers[0](1);
+  assert.deepEqual(await first, { value: 1, at: 10 });
+  // The end of the older one leaves the newer one to join.
+  assert.equal(asking.ask("a", 11, read, 13), second);
+  answers[2](2);
+  assert.deepEqual(await second, { value: 2, at: 12 });
+  void asking.ask("a", 0, read, 14);
+  assert.equal(sent, 4);
+  // One that failed is not kept.
+  await assert.rejects(asking.ask("c", 0, () => Promise.reject(new Error("no")), 15));
+  assert.equal((await asking.ask("c", 0, async () => 3, 16)).value, 3);
 });
 
 test("a page opened from a project keeps its title under the real id, until it is gone", () => {
