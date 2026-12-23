@@ -1,4 +1,5 @@
 // The real data source, following docs/API.md sections 4 and 5.
+import { ticketCalls } from "./ticketsHttp.ts";
 import type { Board, CheckupItem, IssuePage, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, ProjectRef, ProjectView, PrSource, RunDiff, RunView, StartedIssue } from "./types.ts";
 
 export class ApiError extends Error {
@@ -67,6 +68,7 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
   const projectPath = ({ owner, repo }: ProjectRef, rest = "") => `/projects/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${rest}`;
 
   return {
+    ...ticketCalls(call, projectPath, () => new ApiError("unknown", 200, "The server sent an unexpected answer.")),
     async listProjects() {
       const found = (await call("/projects", "GET")) as { items: ProjectView[]; suggestions: ProjectRef[]; issues?: StartedIssue[] } | null;
       if (!Array.isArray(found?.items) || !Array.isArray(found.suggestions)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");

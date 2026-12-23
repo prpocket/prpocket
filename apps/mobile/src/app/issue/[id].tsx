@@ -13,6 +13,8 @@ import { isActive, plainText, runLabel, timeAgo } from "../../inbox/logic";
 import { LabelsSheet } from "../../inbox/LabelsSheet";
 import { LongText } from "../../inbox/LongText";
 import { prSource } from "../../inbox/source";
+import { TicketStatus } from "../../inbox/TicketsCard";
+import { workName } from "../../inbox/tickets";
 import type { IssueView, RunView } from "../../inbox/types";
 import { useLogin } from "../../inbox/useLogin";
 import { useTheme } from "../../theme";
@@ -79,7 +81,7 @@ export default function IssueScreen() {
     setOpening(false);
   };
   const confirmForget = () =>
-    Alert.alert("Stop working on this issue?", issue?.openUrl ? "It leaves your list. The branch with your work stays on GitHub." : "It leaves your list, and its empty branch in your fork is deleted.", [
+    Alert.alert(`Stop working on this ${issue?.ticket ? "ticket" : "issue"}?`, issue?.openUrl ? "It leaves your list. The branch with your work stays on GitHub." : "It leaves your list, and its empty branch in your fork is deleted.", [
       { text: "Keep", style: "cancel" },
       { text: "Stop", style: "destructive", onPress: () => void forget() },
     ]);
@@ -101,7 +103,7 @@ export default function IssueScreen() {
     );
   }
 
-  const { home, setup, latestRun, latestQuestion } = issue;
+  const { home, setup, latestRun, latestQuestion, ticket } = issue;
   const active = latestRun && isActive(latestRun.state) ? latestRun : null;
   const taken = takenBy(issue, login);
   const mine = ownPull(issue, login);
@@ -112,10 +114,10 @@ export default function IssueScreen() {
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <Stack.Screen
         options={{
-          title: `Issue #${issue.number}`,
+          title: workName(issue),
           headerRight: () => (
-            <Pressable accessibilityRole="link" accessibilityLabel="Open on GitHub" hitSlop={12} onPress={() => openLink(issue.url)} style={styles.headerIcon}>
-              <Icon name="mark-github" size={22} color={theme.accent} />
+            <Pressable accessibilityRole="link" accessibilityLabel={ticket ? "Open in Jira" : "Open on GitHub"} hitSlop={12} onPress={() => openLink(issue.url)} style={styles.headerIcon}>
+              <Icon name={ticket ? "link-external" : "mark-github"} size={22} color={theme.accent} />
             </Pressable>
           ),
         }}
@@ -142,17 +144,20 @@ export default function IssueScreen() {
         <View style={styles.row}>
           <Avatar login={issue.owner} />
           <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
-            {issue.owner}/{issue.repo} · {timeAgo(issue.createdAt, now)}
+            {issue.owner}/{issue.repo}{issue.createdAt ? ` · ${timeAgo(issue.createdAt, now)}` : ""}
           </Text>
         </View>
         <Text accessibilityRole="header" style={[text.title, { color: theme.text }]}>
           {issue.title}
         </Text>
         {issue.labels.length > 0 && <Text style={[text.small, { color: theme.muted }]}>{issue.labels.map((l) => l.name).join(" · ")}</Text>}
-        <View style={styles.row}>
-          <Button kind="quiet" fill icon="comment" label="Answer" onPress={() => setSheet("answer")} />
-          {issue.canTriage && <Button kind="quiet" fill icon="tag" label="Labels" onPress={() => setSheet("labels")} />}
-        </View>
+        {ticket && <TicketStatus ticket={ticket} url={issue.url} />}
+        {!ticket && (
+          <View style={styles.row}>
+            <Button kind="quiet" fill icon="comment" label="Answer" onPress={() => setSheet("answer")} />
+            {issue.canTriage && <Button kind="quiet" fill icon="tag" label="Labels" onPress={() => setSheet("labels")} />}
+          </View>
+        )}
 
         {taken && (
           <View style={[styles.notice, { backgroundColor: theme.notice }]}>
@@ -173,7 +178,7 @@ export default function IssueScreen() {
           <Card>
             <Text style={[text.strong, { color: theme.text }]}>Your change is pushed</Text>
             <Text style={[text.small, { color: theme.muted }]}>
-              It is on {issue.branch} in your fork. Open the pull request on GitHub, fill in what the project asks for, and mention “Fixes #{issue.number}”. It then appears under My PRs.
+              It is on {issue.branch} in your fork. Open the pull request on GitHub, fill in what the project asks for, and {ticket ? `keep “${ticket.key}” at the start of the title` : `mention “Fixes #${issue.number}”`}. It then appears under My PRs.
             </Text>
             <Button icon="git-pull-request" label="Open the pull request" onPress={() => openLink(issue.openUrl!)} />
           </Card>
@@ -203,17 +208,17 @@ export default function IssueScreen() {
 
         <Card>
           <View style={styles.row}>
-            <Avatar login={issue.author} size={30} />
+            <Avatar login={issue.author} size={30} letter={ticket !== undefined} />
             <Text style={[text.strong, styles.grow, { color: theme.text }]}>{issue.author}</Text>
           </View>
           <LongText value={plainText(issue.body) || "No description."} />
         </Card>
         {issue.comments.length > 0 && <SectionTitle count={issue.totalComments}>Comments</SectionTitle>}
-        {older > 0 && <TextButton link label={`See ${older} older on GitHub`} icon="link-external" onPress={() => openLink(issue.url)} />}
+        {older > 0 && <TextButton link label={`See ${older} older ${ticket ? "in Jira" : "on GitHub"}`} icon="link-external" onPress={() => openLink(issue.url)} />}
         {issue.comments.map((c) => (
           <Card key={c.url}>
             <View style={styles.row}>
-              <Avatar login={c.author} size={30} />
+              <Avatar login={c.author} size={30} letter={ticket !== undefined} />
               <Text numberOfLines={1} style={[text.strong, styles.grow, { color: theme.text }]}>
                 {c.author}
                 {c.isBot && <Text style={{ color: theme.muted, fontWeight: "400" }}> bot</Text>}
@@ -238,7 +243,7 @@ export default function IssueScreen() {
           hint={active.state === "staged" ? "Read it, then push it to your branch" : "You can leave this page"}
           onPress={() => openRun(active)}
         />
-      ) : ready ? (
+      ) : ticket?.problem ? null : ready ? (
         <DockBar icon="sparkle-fill" label={issue.openUrl ? "Ask Claude for more" : "Solve with Claude"} hint="Or just ask about it" onPress={() => setSheet("claude")} />
       ) : home ? (
         <DockBar

@@ -20,6 +20,7 @@ import { NextStep } from "../../inbox/NextStep";
 import { attachConversation, type Conversation, groupComments, openConversations, overLimit } from "../../inbox/review";
 import { prSource } from "../../inbox/source";
 import type { PrCheck, PrDetail, Reviewer, RunView } from "../../inbox/types";
+import { TicketsCard } from "../../inbox/TicketsCard";
 import { SquashBranch } from "../../inbox/SquashBranch";
 import { UpdateBranch } from "../../inbox/UpdateBranch";
 import { type Checkup, useCheckup } from "../../inbox/useCheckup";
@@ -343,6 +344,7 @@ function Overview({ pr, run, question, checkup, onAsk }: { pr: PrDetail; run: Ru
         </Pressable>
       )}
 
+      <TicketsCard pr={pr} />
       <CheckupCard checkup={checkup} onAsk={onAsk} />
       <Pressable accessibilityRole="button" onPress={() => openFiles(pr.id)}>
         <Card>

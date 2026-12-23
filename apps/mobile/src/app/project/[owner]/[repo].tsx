@@ -6,10 +6,14 @@ import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
 import { addIssues, addPage, countOf, FILTERS, groupIssues, groupPulls, ISSUE_FILTERS, type PullFilter, sizeOf, usefulFilters } from "../../../inbox/board";
 import { BoardRow } from "../../../inbox/BoardRow";
+import { Chip } from "../../../inbox/Chip";
 import { ApiError } from "../../../inbox/http";
+import { JiraSheet } from "../../../inbox/JiraSheet";
 import { timeAgo } from "../../../inbox/logic";
 import { prSource } from "../../../inbox/source";
+import { TicketList } from "../../../inbox/TicketList";
 import type { Board, BoardIssue, BoardPull, IssueFilter, IssuePage } from "../../../inbox/types";
+import { useTickets } from "../../../inbox/useTickets";
 import { useTheme } from "../../../theme";
 import { Icon, openLink, SectionTitle, text, TextButton } from "../../../ui";
 
@@ -25,7 +29,9 @@ export default function ProjectScreen() {
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState<"refresh" | "more" | "filter" | "remove" | null>(null);
   const [opening, setOpening] = useState<number | null>(null);
-  const [tab, setTab] = useState<"pulls" | "issues">("pulls");
+  const [chosenTab, setTab] = useState<"pulls" | "issues" | "tickets">("pulls");
+  const tickets = useTickets({ owner, repo });
+  const [connecting, setConnecting] = useState(false);
   const [chosen, setChosen] = useState<PullFilter | null>(null);
   const [wanted, setWanted] = useState<IssueFilter | null>(null);
   // Issues beyond the board's own, or those that fit the filter.
@@ -90,6 +96,8 @@ export default function ProjectScreen() {
     paged.current = false;
     setBusy("refresh");
     const mine = issueTurn.current;
+    // Jira may be slow, and has its own place on the screen.
+    void tickets.reload();
     const [, page] = await Promise.all([load(), wanted ? readIssues(wanted) : null]);
     // A filter chosen meanwhile has its own list.
     if (page || (!wanted && mine === issueTurn.current)) setFound(page);
@@ -147,6 +155,9 @@ export default function ProjectScreen() {
       { text: "Remove", style: "destructive", onPress: () => void remove() },
     ]);
 
+  // With nothing in GitHub's issues, the Jira takes their place.
+  const onlyJira = tickets.hasJira && board?.totalIssues === 0;
+  const tab = chosenTab === "issues" && onlyJira ? "tickets" : chosenTab === "tickets" && !tickets.hasJira ? "issues" : chosenTab;
   const filters = usefulFilters(board?.pulls ?? []);
   const filter = chosen && filters.includes(chosen) ? chosen : null;
   // Until a filter's own list is here, nothing of the full one is shown under it.
@@ -154,7 +165,9 @@ export default function ProjectScreen() {
   const sections: { title: string; data: Row[] }[] =
     tab === "pulls"
       ? groupPulls(board?.pulls ?? [], filter).map(({ title, data }) => ({ title, data: data.map((pull) => ({ kind: "pull", pull })) }))
-      : groupIssues(shown.issues, wanted).map(({ title, data }) => ({ title, data: data.map((issue) => ({ kind: "issue", issue })) }));
+      : tab === "tickets"
+        ? []
+        : groupIssues(shown.issues, wanted).map(({ title, data }) => ({ title, data: data.map((issue) => ({ kind: "issue", issue })) }));
 
   const tabButton = (key: typeof tab, label: string) => (
     <Pressable
@@ -163,7 +176,7 @@ export default function ProjectScreen() {
       onPress={() => setTab(key)}
       style={[styles.tab, tab === key && { backgroundColor: theme.card }]}
     >
-      <Text style={[text.small, { fontWeight: "600", color: tab === key ? theme.text : theme.muted }]}>{label}</Text>
+      <Text numberOfLines={1} style={[text.small, { fontWeight: "600", color: tab === key ? theme.text : theme.muted }]}>{label}</Text>
     </Pressable>
   );
 
@@ -237,7 +250,8 @@ export default function ProjectScreen() {
             <View style={styles.header}>
               <View accessibilityRole="tablist" style={[styles.tabs, { backgroundColor: theme.raised }]}>
                 {tabButton("pulls", `Pull requests ${board.totalPulls}`)}
-                {tabButton("issues", `Issues ${board.totalIssues}`)}
+                {!onlyJira && tabButton("issues", `Issues ${board.totalIssues}`)}
+                {tickets.hasJira && tabButton("tickets", onlyJira ? "Jira tickets" : "Jira")}
               </View>
               {tab === "pulls" && filters.length > 0 && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
@@ -261,7 +275,9 @@ export default function ProjectScreen() {
             </View>
           }
           ListEmptyComponent={
-            tab === "issues" && busy === "filter" ? (
+            tab === "tickets" ? (
+              <TicketList project={{ owner, repo }} tickets={tickets} pulls={board.pulls} now={now} onChangeJira={() => setConnecting(true)} />
+            ) : tab === "issues" && busy === "filter" ? (
               <ActivityIndicator color={theme.accent} style={styles.none} accessibilityLabel="Loading the issues" />
             ) : (
               <Text style={[text.body, styles.middle, styles.none, { color: theme.muted }]}>
@@ -287,6 +303,11 @@ export default function ProjectScreen() {
                   <Button kind="quiet" label="Load more" busy={busy === "more"} disabled={busy !== null} onPress={() => void moreIssues(shown)} />
                 </>
               )}
+              {tab === "issues" && tickets.page?.jira === null && (
+                <View style={styles.remove}>
+                  <TextButton icon="plug" label="Tickets in a Jira? Show them here" onPress={() => setConnecting(true)} />
+                </View>
+              )}
               <View style={styles.remove}>
                 <TextButton icon="trash" color={theme.danger} label={busy === "remove" ? "Removing…" : "Remove from my projects"} disabled={busy !== null} onPress={confirmRemove} />
               </View>
@@ -294,18 +315,19 @@ export default function ProjectScreen() {
           }
         />
       )}
+      {connecting && (
+        <JiraSheet
+          project={{ owner, repo }}
+          connected={tickets.hasJira}
+          onClose={() => setConnecting(false)}
+          onChanged={() => {
+            setConnecting(false);
+            setTab("tickets");
+            void tickets.reload();
+          }}
+        />
+      )}
     </View>
-  );
-}
-
-function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
-  const theme = useTheme();
-  return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} onPress={onPress} style={styles.target}>
-      <View style={[styles.chip, { borderColor: on ? theme.accent : theme.border, backgroundColor: on ? theme.accentSoft : theme.card }]}>
-        <Text style={[styles.chipText, { color: on ? theme.accent : theme.muted }]}>{label}</Text>
-      </View>
-    </Pressable>
   );
 }
 
@@ -321,9 +343,6 @@ const styles = StyleSheet.create({
   tab: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   chips: { gap: 6 },
   wrap: { flexDirection: "row", flexWrap: "wrap" },
-  target: { minHeight: 44, justifyContent: "center" },
-  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 5 },
-  chipText: { fontSize: 13, fontWeight: "600" },
   footer: { gap: 10, paddingTop: 10 },
   remove: { alignItems: "center", paddingTop: 14 },
 });

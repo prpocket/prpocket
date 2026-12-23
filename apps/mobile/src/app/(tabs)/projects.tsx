@@ -132,7 +132,7 @@ export default function ProjectsScreen() {
                   {issue.title}
                 </Text>
                 <Text numberOfLines={1} style={[text.small, { color: theme.muted }]}>
-                  {issue.repo} #{issue.number}
+                  {issue.repo} {issue.ticket ?? `#${issue.number}`}
                 </Text>
               </View>
               <Icon name="chevron-right" color={theme.muted} />
