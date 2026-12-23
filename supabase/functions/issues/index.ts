@@ -1,6 +1,6 @@
 import { GitHubError } from "../../../packages/github/src/index.ts";
 import { AuthError } from "../_shared/auth.ts";
-import { requireUser, runDeps, userGitHub } from "../_shared/context.ts";
+import { requireUser, runDeps, startGitHub, userGitHub } from "../_shared/context.ts";
 import { toApiError } from "../_shared/inbox.ts";
 import { forgetIssue, getIssue, type IssueDeps, issueRoute, storedWork } from "../_shared/issues.ts";
 import { issueStore } from "../_shared/issues-store.ts";
@@ -18,6 +18,7 @@ serve(async (request) => {
   const runs = runDeps(db, github);
   const deps: IssueDeps = { store, runs: runs.store, github, jira: publicJira() };
   const to = issueRoute(request.method, request.url);
+  if (to.name === "detail") startGitHub(github);
   try {
     if (to.name === "detail") return json(await getIssue(deps, user, to.id));
     if (to.name === "startRun") return json(await startIssueRun(runs, store, user.id, to.id, (await request.json().catch(() => null)) ?? {}));

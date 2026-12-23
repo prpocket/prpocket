@@ -196,21 +196,26 @@ const reviewFacts = (row: PrRow, pull: PullDetail, login: string, reviews: PullC
   checks: checks.map((c) => c.state),
 });
 
-/** A PR to review needs none of its comments for the list. */
-async function readForReview(github: InboxGitHub, row: PrRow, pull: PullDetail, login: string, asked: boolean) {
-  const [reviews, checks] = await Promise.all([github.listReviews(row), github.listChecks(row.owner, row.repo, pull.headSha)]);
-  return { facts: reviewFacts(row, pull, login, reviews, checks, asked) };
+/** For a read that starts before it is certain to be used, so that its failure is only seen where it is awaited. */
+function early<T>(read: Promise<T>): Promise<T> {
+  read.catch(() => undefined);
+  return read;
 }
 
-async function readAll(github: InboxGitHub, row: PrRow, pull: PullDetail, login: string) {
-  const [issue, inline, reviews, commits, checks] = await Promise.all([
+/** What was said and done on a PR. Needs only its number, so it can be read at the same time as the PR itself. */
+async function readTalk(github: InboxGitHub, row: PrRow) {
+  const [issue, inline, reviews, commits] = await Promise.all([
     github.listIssueComments(row),
     github.listReviewComments(row),
     github.listReviews(row),
-    github.listCommits(row),
-    github.listChecks(row.owner, row.repo, pull.headSha),
+    // Only tells whether the user answered on their own PR.
+    row.role === "reviewer" ? [] : github.listCommits(row),
   ]);
-  const comments = [...issue, ...inline, ...reviews.map(({ commitId: _, ...review }) => review)];
+  return { comments: [...issue, ...inline, ...reviews.map(({ commitId: _, ...review }) => review)], reviews, commits };
+}
+
+async function readAll(github: InboxGitHub, row: PrRow, pull: PullDetail, login: string, talk: ReturnType<typeof readTalk>) {
+  const [{ comments, reviews, commits }, checks] = await Promise.all([talk, github.listChecks(row.owner, row.repo, pull.headSha)]);
   const facts: PrFacts = row.role === "reviewer" ? reviewFacts(row, pull, login, reviews, checks, !!row.facts?.reviewRequested) : {
     headSha: pull.headSha,
     needsReply: needsReply(login, comments, commits),
@@ -220,6 +225,20 @@ async function readAll(github: InboxGitHub, row: PrRow, pull: PullDetail, login:
     checks: checks.map((c) => c.state),
   };
   return { facts, comments, checks, reviews };
+}
+
+/** Starts reading what the list says about a PR. The rest follows once the PR itself is known. */
+function startFacts(github: InboxGitHub, row: PrRow, login: string, asked: boolean): (pull: PullDetail) => Promise<PrFacts> {
+  if (row.role === "reviewer") {
+    // A PR to review needs none of its comments for the list.
+    const reading = early(github.listReviews(row));
+    return async (pull) => {
+      const [reviews, checks] = await Promise.all([reading, github.listChecks(row.owner, row.repo, pull.headSha)]);
+      return reviewFacts(row, pull, login, reviews, checks, asked);
+    };
+  }
+  const talk = early(readTalk(github, row));
+  return async (pull) => (await readAll(github, row, pull, login, talk)).facts;
 }
 
 /** Runs `work` a few at a time, and starts nothing new after a failure. */
@@ -270,8 +289,7 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
   ]);
   const own = new Set(found.pulls.map(keyOf));
   const toReview = (reviews?.pulls ?? []).filter((p) => !own.has(keyOf(p)));
-  await deps.store.savePulls(user.id, "author", found.pulls);
-  await deps.store.savePulls(user.id, "reviewer", toReview);
+  await Promise.all([deps.store.savePulls(user.id, "author", found.pulls), deps.store.savePulls(user.id, "reviewer", toReview)]);
 
   const open = new Set([...own, ...toReview.map(keyOf)]);
   const rows = await deps.store.listRows(user.id);
@@ -295,14 +313,12 @@ export async function refresh(deps: InboxDeps, user: User): Promise<{ syncedAt: 
 
   await pool([...share(full, MAX_FULL), ...share(light, MAX_LIGHT)], 4, async (row) => {
     try {
+      const factsAt = outdated(row) ? startFacts(github, row, user.login, asked.has(keyOf(row))) : null;
       const pull = await github.getPull(row);
       if (!pull.open) return await deps.store.deleteRows(user.id, [row.id]);
       const checkedAt = new Date(deps.now()).toISOString();
-      if (outdated(row)) {
-        const { facts } = row.role === "reviewer"
-          ? await readForReview(github, row, pull, user.login, asked.has(keyOf(row)))
-          : await readAll(github, row, pull, user.login);
-        await deps.store.saveFacts(user.id, row.id, { facts, factsUpdatedAt: row.updatedAt, checkedAt });
+      if (factsAt) {
+        await deps.store.saveFacts(user.id, row.id, { facts: await factsAt(pull), factsUpdatedAt: row.updatedAt, checkedAt });
       } else {
         const checks = await github.listChecks(row.owner, row.repo, pull.headSha);
         const facts = {
@@ -348,14 +364,15 @@ export async function listPrs(
   role: Role = "author",
 ): Promise<{ items: PrSummary[]; nextCursor?: string; syncedAt: string }> {
   const after = cursor ? decodeCursor(cursor) : null;
-  let syncedAt = await deps.store.getSyncedAt(user.id, role);
+  const read = () => deps.store.pageRows(user.id, role, after, PAGE_SIZE + 1);
+  let [syncedAt, rows] = await Promise.all([deps.store.getSyncedAt(user.id, role), read()]);
   if (!syncedAt) {
     // This list was never read, so an empty one would be wrong.
     await refresh(deps, user);
     syncedAt = await deps.store.getSyncedAt(user.id, role);
     if (!syncedAt) throw new ApiError("github_error", "GitHub could not list the pull requests; try again");
+    rows = await read();
   }
-  const rows = await deps.store.pageRows(user.id, role, after, PAGE_SIZE + 1);
   const page = rows.slice(0, PAGE_SIZE);
   const active = (await deps.runs?.activeFor(user.id, page.map((r) => r.id))) ?? [];
   const runOf = new Map(active.map((run) => [run.prId, viewOf(run)]));
@@ -367,8 +384,7 @@ export async function listPrs(
 }
 
 /** On someone else's PR Claude only reads, from the user's own copy of the project. */
-async function setupAt(github: InboxGitHub, row: PrRow, pull: PullDetail, login: string): Promise<{ setup: SetupReport; home: Home | null }> {
-  if (row.role !== "reviewer") return { setup: await setupFor(github, pull.head), home: pull.head && { owner: pull.head.owner, repo: pull.head.repo } };
+async function readingSetup(github: InboxGitHub, row: PrRow, login: string): Promise<{ setup: SetupReport; home: Home | null }> {
   let home: Home | null;
   try {
     home = await readingHome(github, row, login);
@@ -429,17 +445,26 @@ export async function livePull(deps: InboxDeps, user: User, github: InboxGitHub,
 export async function getPr(deps: InboxDeps, user: User, id: string): Promise<PrDetail> {
   const row = await storedPr(deps, user, id);
   const github = await deps.github();
+  const theirs = row.role === "reviewer";
+  const talk = early(readTalk(github, row));
+  const extras = early(
+    Promise.all([
+      conversationsFor(github, row),
+      deps.runs?.latestFor(user.id, row.id, "change"),
+      deps.runs?.latestFor(user.id, row.id, "ask"),
+    ]),
+  );
+  const reading = theirs ? early(readingSetup(github, row, user.login)) : null;
   const pull = await livePull(deps, user, github, row);
-  const read = readAll(github, row, pull, user.login);
-  const [{ facts, comments, checks, reviews }, { setup, home }, run, behindBy, { conversations, canTriage }, oneCommit, question] = await Promise.all([
+  const { head } = pull;
+  const read = readAll(github, row, pull, user.login, talk);
+  const [{ facts, comments, checks, reviews }, [{ conversations, canTriage }, run, question], { setup, home }, behindBy, oneCommit] = await Promise.all([
     read,
-    setupAt(github, row, pull, user.login),
-    deps.runs?.latestFor(user.id, row.id, "change"),
-    pull.head && pull.baseBranch ? github.behindBy(row, pull.baseBranch, pull.head) : null,
-    conversationsFor(github, row),
+    extras,
+    reading ?? setupFor(github, head).then((setup) => ({ setup, home: head && { owner: head.owner, repo: head.repo } })),
+    head && pull.baseBranch ? github.behindBy(row, pull.baseBranch, head) : null,
     // Someone else's branch is not the user's to rewrite.
-    row.role === "reviewer" ? undefined : offerForPull(github, row, pull, user.login, async () => (await read).checks),
-    deps.runs?.latestFor(user.id, row.id, "ask"),
+    theirs ? undefined : offerForPull(github, row, pull, user.login, async () => (await read).checks),
   ]);
   const update = {
     title: pull.title,

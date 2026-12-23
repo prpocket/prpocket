@@ -1,0 +1,108 @@
+// What the app has seen since it was opened, so a page can show at once and be brought up to
+// date behind it. In memory only. A new one is made for each user, so nothing passes between them.
+import type { Saved } from "./saved.ts";
+import type { Badge, Board, CheckupItem, IssueView, Me, PrDetail, ProjectRef } from "./types.ts";
+
+/** Something read from the server. `at` is when it was asked for, in milliseconds. */
+export interface Seen<T> {
+  value: T;
+  at: number;
+}
+
+/** The last few of a kind. */
+export class Recent<T> {
+  private readonly entries = new Map<string, Seen<T>>();
+  private readonly most: number;
+  constructor(most = 20) {
+    this.most = most;
+  }
+  get(id: string): Seen<T> | undefined {
+    return this.entries.get(id);
+  }
+  set(id: string, value: T, at: number): void {
+    // Last in the list again, so the one that goes is the one read longest ago.
+    this.entries.delete(id);
+    this.entries.set(id, { value, at });
+    if (this.entries.size > this.most) this.entries.delete(this.entries.keys().next().value!);
+  }
+  delete(id: string): void {
+    this.entries.delete(id);
+  }
+}
+
+/** What a list says about a page, to show while the page loads. */
+export interface Glimpse extends ProjectRef {
+  number: number;
+  title: string;
+  author?: string;
+  badges?: Badge[];
+}
+
+export class Known {
+  /** Missing while nobody is signed in: then nothing is kept on the phone. */
+  readonly user?: string;
+  saved: Saved;
+  readonly prs = new Recent<PrDetail>();
+  readonly issues = new Recent<IssueView>();
+  readonly checkups = new Recent<CheckupItem[]>();
+  /** By `boardKey`. */
+  readonly boards = new Recent<Board>();
+  readonly glimpses = new Recent<Glimpse>(300);
+  /** The real id of a page that was opened by `pendingId`. */
+  readonly ids = new Map<string, string>();
+  /** The user's account, once it was read. */
+  me?: Me;
+  /** When this app last changed something. */
+  wroteAt = 0;
+  /** When a page was last read. That also brings the server's lists up to date. */
+  readAt = 0;
+
+  constructor(user?: string, saved: Saved = {}) {
+    this.user = user;
+    this.saved = saved;
+    for (const pr of [...(saved.author?.items ?? []), ...(saved.reviewer?.items ?? [])]) this.glimpses.set(pr.id, pr, 0);
+    for (const issue of saved.projects?.issues ?? []) this.glimpses.set(issue.id, issue, 0);
+  }
+
+  sawPull(pr: PrDetail, at: number): void {
+    this.prs.set(pr.id, pr, at);
+    this.readAt = Date.now();
+  }
+
+  sawMe(me: Me): void {
+    this.me = me;
+  }
+
+  /** The server's id for a page that was opened by a pending one. */
+  found(pending: string, id: string): void {
+    this.ids.set(pending, id);
+    const glimpse = this.glimpses.get(pending);
+    if (glimpse) this.glimpses.set(id, glimpse.value, glimpse.at);
+  }
+
+  /** For a page the server no longer has. */
+  lose(id: string): void {
+    this.readAt = Date.now();
+    this.prs.delete(id);
+    this.issues.delete(id);
+    for (const [pending, real] of this.ids) if (real === id) this.ids.delete(pending);
+  }
+}
+
+export const boardKey = ({ owner, repo }: ProjectRef): string => `${owner}/${repo}`.toLowerCase();
+
+const FRESH_MS = 20_000;
+
+/** Whether what was read at `at` can be shown without asking again. `changedAt`: when it may last have changed. */
+export const isFresh = (at: number | undefined, changedAt: number, now: number): boolean => at !== undefined && at > changedAt && now - at < FRESH_MS && now >= at;
+
+/** Requests that only open a page or ask GitHub for news change nothing that is on screen. */
+export const changesNothing = (path: string): boolean => /^\/prs\/refresh$|^\/me\/|^\/projects\/[^/]+\/[^/]+\/(pulls|issues)\/\d+$/.test(path);
+
+/** Stands in for the id of a project's pull request or issue until the server gives it one. */
+export const pendingId = ({ owner, repo }: ProjectRef, number: number): string => `${owner}~${repo}~${number}`;
+
+export function parsePending(id: string): (ProjectRef & { number: number }) | null {
+  const [, owner, repo, number] = /^([a-z\d-]+)~([\w.-]+)~(\d{1,9})$/i.exec(id) ?? [];
+  return number ? { owner, repo, number: Number(number) } : null;
+}

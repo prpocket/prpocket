@@ -106,9 +106,11 @@ export async function getIssue(deps: IssueDeps, user: User, id: string): Promise
   const row = await storedWork(deps.store, user.id, id);
   const { ticket } = row;
   const github = await deps.github();
-  const [issue, home, run, question, tip] = await Promise.all([
+  const findingHome = readingHome(github, row, user.login);
+  const [issue, home, setup, run, question, tip] = await Promise.all([
     ticket ? readTicket(deps.jira, github, { ...row, ticket }, user.login) : github.getIssue(row.owner, row.repo, row.number!),
-    readingHome(github, row, user.login),
+    findingHome,
+    findingHome.then((home) => (home ? checkForkSetup(github, home.owner, home.repo) : { ready: false, checks: [] })),
     deps.runs.latestFor(user.id, id, "change"),
     deps.runs.latestFor(user.id, id, "ask"),
     row.branch && github.getBranchSha(row.branch),
@@ -116,10 +118,7 @@ export async function getIssue(deps: IssueDeps, user: User, id: string): Promise
   if (!issue || issue.isPrivate) throw gone();
   const { isPrivate: _, defaultBranch, ...rest } = issue;
   const pushed = row.branch && tip && tip !== row.branch.baseSha ? row.branch : null;
-  const [setup, openUrl] = await Promise.all([
-    home ? checkForkSetup(github, home.owner, home.repo) : { ready: false, checks: [] },
-    pushed ? openPullUrl(github, issue, pushed, defaultBranch) : undefined,
-  ]);
+  const openUrl = pushed ? await openPullUrl(github, issue, pushed, defaultBranch) : undefined;
   return {
     ...rest,
     id,

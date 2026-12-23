@@ -337,7 +337,7 @@ Messages never contain tokens or keys.
 - **Polling (upstream):** find open PRs with search (`is:pr is:open author:<login>`), then fetch those whose `updatedAt` changed. Check runs can change without it, so refresh checks for PRs that are failing, waiting or running. Start at every 5 minutes for active users and tune against rate limits.
 - **Webhooks (fork):** `workflow_run`, `push`, `installation`, `installation_repositories`. Verify `X-Hub-Signature-256`, ignore a repeated `X-GitHub-Delivery`, and reply before doing slow work.
 - GitHub does not redeliver failed webhooks, so polling also covers runs that are still open.
-- The phone refreshes on open, on pull-down and on a push notification, and polls `GET /runs/:id` while a run is on screen.
+- The phone shows what it last knew, then refreshes: on open, on pull-down, on the way back to a page (unless that was read in the last 20 seconds and nothing was changed since) and on a push notification. It polls `GET /runs/:id` while a run is on screen.
 - `GET /runs` answers from the database and never asks GitHub. The app then asks `GET /runs/:id` about the runs that are working, three at a time, every 10 seconds while the Claude tab is open and once elsewhere. This also settles runs that ended while the app was closed.
 
 ## 7. Push notifications

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { authStartUrl, codeFromRedirect, isAuthRedirect, sessionExpired, toBase64Url, verifierFrom } from "./flow.ts";
+import { authStartUrl, codeFromRedirect, isAuthRedirect, sessionExpired, sessionIn, toBase64Url, verifierFrom } from "./flow.ts";
 
 test("reads the code from the app redirect", () => {
   assert.equal(codeFromRedirect("prpocket://auth?code=abc_-123"), "abc_-123");
@@ -37,6 +37,14 @@ test("knows when the saved session must be renewed before use", () => {
   const saved = (seconds: number) => JSON.stringify({ expires_at: now / 1000 + seconds });
   assert.equal(sessionExpired(saved(3600), now), false);
   for (const each of [saved(60), saved(-10), null, "not json", "{}", "null"]) assert.equal(sessionExpired(each, now), true, String(each));
+});
+
+test("an expired session still says who is signed in, and a damaged one nobody", () => {
+  const session = { access_token: "a", refresh_token: "r", expires_at: 1, user: { id: "u" } };
+  assert.equal(sessionIn(JSON.stringify(session))?.user.id, "u");
+  for (const each of [null, "", "{", "null", "[]", JSON.stringify({ ...session, refresh_token: "" }), JSON.stringify({ ...session, user: null })]) {
+    assert.equal(sessionIn(each), null, String(each));
+  }
 });
 
 test("recognises the sign-in redirect so the router ignores it", () => {

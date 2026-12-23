@@ -1,9 +1,9 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type Session } from "@supabase/supabase-js";
 import * as SecureStore from "expo-secure-store";
 import { AppState } from "react-native";
 
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "../config";
-import { sessionExpired } from "./flow";
+import { sessionExpired, sessionIn } from "./flow";
 
 /** The name supabase-js uses by default. */
 const SESSION_KEY = `sb-${new URL(SUPABASE_URL).hostname.split(".")[0]}-auth-token`;
@@ -28,6 +28,9 @@ AppState.addEventListener("change", (state) => {
   if (state === "active") supabase.auth.startAutoRefresh();
   else supabase.auth.stopAutoRefresh();
 });
+
+/** What is saved on the phone, without asking the server or waiting for a renewal. */
+export const storedSession = async (): Promise<Session | null> => sessionIn(await SecureStore.getItemAsync(SESSION_KEY));
 
 /** Signs out this phone only, with or without a connection. */
 export async function signOutHere(): Promise<void> {

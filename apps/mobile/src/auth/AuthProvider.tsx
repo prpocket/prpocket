@@ -1,9 +1,10 @@
 import type { Session } from "@supabase/supabase-js";
 import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useState } from "react";
 
+import { forget, recall } from "../inbox/remember";
 import { forgetPhone } from "../push/push";
 import { signInWithGitHub } from "./signIn";
-import { signOutHere, supabase } from "./supabase";
+import { signOutHere, storedSession, supabase } from "./supabase";
 
 interface Auth {
   /** undefined while the saved session is being read. */
@@ -29,8 +30,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    // Sends the saved session (or null) first, then every change.
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    const enter = async (next: Session | null) => {
+      if (next) await recall(next.user.id);
+      else forget();
+      setSession(next);
+    };
+    // The app opens with the saved session. supabase-js would first renew an expired one, which takes long on a bad connection.
+    let last = storedSession().then(enter).catch(() => undefined);
+    // One after another, so that a slow read from the phone never undoes a later change.
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      last = last.then(async () => {
+        // Null at the start also means "could not be renewed right now". A session that is really over is no longer saved.
+        const saved = !next && event === "INITIAL_SESSION" ? await storedSession().catch(() => null) : null;
+        await enter(next ?? saved);
+      });
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 

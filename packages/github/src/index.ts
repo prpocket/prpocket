@@ -915,28 +915,22 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   async listChecks(owner: string, repo: string, sha: string): Promise<Check[]> {
     const base = repoPath(owner, repo);
     const checks: Check[] = [];
-    for (let page = 1; page <= CHECK_PAGES; page++) {
-      const data = await this.request("GET", `${base}/commits/${seg(sha)}/check-runs?per_page=100&page=${page}`);
-      const runs = list(data, "check_runs");
-      for (const run of runs) {
-        checks.push({ name: str(run, "name"), state: checkState(run), url: link(run, "html_url") });
-      }
-      if (runs.length < 100) break;
+    const [checkRuns, statuses, workflows] = await Promise.all([
+      this.everyPage(`${base}/commits/${seg(sha)}/check-runs`, "check_runs"),
+      this.everyPage(`${base}/commits/${seg(sha)}/status`, "statuses", [403, 404]),
+      this.orNull(`${base}/actions/runs?head_sha=${seg(sha)}&per_page=100`, [403, 404]),
+    ]);
+    for (const run of checkRuns) {
+      checks.push({ name: str(run, "name"), state: checkState(run), url: link(run, "html_url") });
     }
-    for (let page = 1; page <= CHECK_PAGES; page++) {
-      const combined = await this.orNull(`${base}/commits/${seg(sha)}/status?per_page=100&page=${page}`, [403, 404]);
-      const statuses = combined === null ? [] : list(combined, "statuses");
-      for (const status of statuses) {
-        const state = str(status, "state");
-        checks.push({
-          name: str(status, "context"),
-          state: state === "success" ? "passed" : state === "pending" ? "running" : "failed",
-          url: link(status, "target_url"),
-        });
-      }
-      if (statuses.length < 100) break;
+    for (const status of statuses) {
+      const state = str(status, "state");
+      checks.push({
+        name: str(status, "context"),
+        state: state === "success" ? "passed" : state === "pending" ? "running" : "failed",
+        url: link(status, "target_url"),
+      });
     }
-    const workflows = await this.orNull(`${base}/actions/runs?head_sha=${seg(sha)}&per_page=100`, [403, 404]);
     for (const run of workflows === null ? [] : list(workflows, "workflow_runs")) {
       const { status, conclusion } = run as { status?: unknown; conclusion?: unknown };
       if (conclusion === "action_required" || status === "waiting") {
@@ -944,6 +938,18 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       }
     }
     return checks;
+  }
+
+  /** A list inside an answer that says how long it is. Up to `CHECK_PAGES` pages, the rest of them at the same time. */
+  private async everyPage(path: string, key: string, missing: number[] = []): Promise<unknown[]> {
+    const read = (page: number) => this.orNull(`${path}?per_page=100&page=${page}`, missing);
+    const first = await read(1);
+    const items = first === null ? [] : list(first, key);
+    if (items.length < 100) return items;
+    const { total_count } = first as { total_count?: unknown };
+    const pages = Math.min(CHECK_PAGES, Math.ceil(Number(total_count ?? CHECK_PAGES * 100) / 100));
+    const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => read(i + 2)));
+    return [...items, ...rest.flatMap((data) => (data === null ? [] : list(data, key)))];
   }
 
   /**
@@ -959,9 +965,10 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     const first = await read(1);
     // Only the page number is taken from the header, so the token stays on baseUrl.
     const last = Number(/[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(first.headers.get("link") ?? "")?.[1] ?? 1);
-    const items = [...first.items];
-    for (let page = Math.max(2, last - maxPages + 2); page <= last; page++) items.push(...(await read(page)).items);
-    return items;
+    const pages: number[] = [];
+    for (let page = Math.max(2, last - maxPages + 2); page <= last; page++) pages.push(page);
+    const rest = await Promise.all(pages.map(read));
+    return [first, ...rest].flatMap(({ items }) => items);
   }
 
   /** A GET that answers null for the given statuses. Rate limits still throw. */

@@ -34,6 +34,16 @@ A refresh searches GitHub for the user's open public pull requests and reads the
 
 A refresh happens when the app asks, at most once a minute. While notifications are on, a timer also looks for news.
 
+## What the app remembers
+
+A page shows at once from what the app already knows, and is brought up to date behind that (`apps/mobile/src/inbox/`).
+
+- **While the app is open:** `known.ts` holds the last pages, and what a list said about pages that haven't loaded. A page read less than 20 seconds ago isn't read again, unless the app changed something since (`noteWrite` in `remember.ts`).
+- **Between starts:** the first rows of My PRs and To review, the added projects and the issues the user started on, and their GitHub name. Expo Go has no file storage among this app's packages, so `saved.ts` cuts them into pieces that fit secure storage. Never a run, a comment, code or a token. Signing out clears it.
+- **The session:** the app opens with the saved one, even when it has expired. supabase-js alone would first try to renew it, and offline that ends in the sign-in page after 25 seconds.
+
+A pull request or issue opened from a project has no id yet. Its page opens with a stand-in (`pendingId`) and asks for the real one itself.
+
 ## Projects
 
 The Projects tab shows everything open in a project, whoever opened it. One GraphQL query per page reads it live (`packages/github/src/board.ts`), and the same file decides whose turn each pull request is. Don't add `reviewDecision` to that query: on busy projects GitHub then gives up after ten seconds.

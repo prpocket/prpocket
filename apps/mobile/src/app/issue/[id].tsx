@@ -1,6 +1,6 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
@@ -10,9 +10,13 @@ import { ApiError } from "../../inbox/http";
 import { ownPull, takenBy } from "../../inbox/issue";
 import { IssueSheet } from "../../inbox/IssueSheet";
 import { ItemFacts } from "../../inbox/ItemFacts";
+import { isFresh, parsePending } from "../../inbox/known";
+import { LoadNote } from "../../inbox/LoadNote";
 import { isActive, plainText, runLabel, timeAgo } from "../../inbox/logic";
 import { LongText } from "../../inbox/LongText";
 import { ManageSheet } from "../../inbox/ManageSheet";
+import { PagePreview } from "../../inbox/PagePreview";
+import { knownNow } from "../../inbox/remember";
 import { prSource } from "../../inbox/source";
 import { TicketStatus } from "../../inbox/TicketsCard";
 import { workName } from "../../inbox/tickets";
@@ -24,12 +28,19 @@ import { Avatar, Card, Icon, openLink, SectionTitle, text, TextButton } from "..
 
 /** One issue: read it, let Claude solve it in the user's fork, then open the pull request. */
 export default function IssueScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id: string }>();
+  const [known] = useState(knownNow);
+  // Opened from a project it has a stand-in, until the server answers with the real one.
+  const [id, setId] = useState(() => known.ids.get(params.id) ?? params.id);
   const theme = useTheme();
   const { signOut } = useAuth();
   const login = useLogin();
-  const [issue, setIssue] = useState<IssueView | null>(null);
+  // A copy from an earlier visit shows until the new one is here.
+  const [issue, setIssue] = useState<IssueView | null>(() => known.issues.get(id)?.value ?? null);
+  /** When it was read. */
+  const [at, setAt] = useState(() => known.issues.get(id)?.at);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
   const [sheet, setSheet] = useState<"claude" | "answer" | "manage" | null>(null);
@@ -44,26 +55,45 @@ export default function IssueScreen() {
     },
     [signOut],
   );
-  const load = useCallback(
-    () =>
-      prSource.getIssue(id).then(
-        (next) => {
-          setIssue(next);
-          setNow(Date.now());
-          setError(null);
-        },
-        (e) => setError(messageOf(e)),
-      ),
-    [id, messageOf],
-  );
+  const load = useCallback(async () => {
+    setLoading(true);
+    const asked = Date.now();
+    try {
+      const pending = parsePending(id);
+      if (pending) {
+        const opened = await prSource.openIssue(pending, pending.number);
+        known.found(id, opened.id);
+        // Loads again, by that id.
+        return setId(opened.id);
+      }
+      const next = await prSource.getIssue(id);
+      known.issues.set(id, next, asked);
+      setIssue(next);
+      setAt(asked);
+      setError(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "not_found") known.lose(id);
+      setError(messageOf(e));
+    } finally {
+      setNow(Date.now());
+      setLoading(false);
+    }
+  }, [known, id, messageOf]);
   // Also on the way back from Claude's run or from the setup.
-  useFocusEffect(useCallback(() => void load(), [load]));
+  useFocusEffect(
+    useCallback(() => {
+      const seen = known.issues.get(id);
+      const working = [seen?.value.latestRun, seen?.value.latestQuestion].some((run) => run && isActive(run.state));
+      if (working || !isFresh(seen?.at, known.wroteAt, Date.now())) void load();
+    }, [known, id, load]),
+  );
 
   const openRun = (run: RunView) => router.push({ pathname: "/run/[id]", params: { id: run.id, branch: issue?.branch } });
   const forget = async () => {
     setRemoving(true);
     try {
       await prSource.forgetIssue(id);
+      known.lose(id);
       router.back();
     } catch (e) {
       Alert.alert("Could not stop", messageOf(e));
@@ -89,20 +119,11 @@ export default function IssueScreen() {
     ]);
 
   if (!issue) {
-    return (
-      <View style={[styles.center, { backgroundColor: theme.background }]}>
-        {error ? (
-          <>
-            <Text accessibilityRole="alert" style={[text.body, styles.middle, { color: theme.danger }]}>
-              {error}
-            </Text>
-            <Button label="Try again" onPress={() => void load()} />
-          </>
-        ) : (
-          <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading the issue" />
-        )}
-      </View>
-    );
+    const retry = () => {
+      setError(null);
+      void load();
+    };
+    return <PagePreview kind="issue" glimpse={known.glimpses.get(id)?.value} problem={error} onRetry={retry} />;
   }
 
   const { home, setup, latestRun, latestQuestion, ticket } = issue;
@@ -138,11 +159,7 @@ export default function IssueScreen() {
           />
         }
       >
-        {error && (
-          <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
-            {error}
-          </Text>
-        )}
+        <LoadNote problem={error} loading={loading && !refreshing} at={at} now={now} onRetry={() => void load()} />
         <View style={styles.row}>
           <Avatar login={issue.owner} />
           <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
@@ -291,8 +308,6 @@ export default function IssueScreen() {
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 18, padding: 24 },
-  middle: { textAlign: "center" },
   content: { padding: 14, gap: 12, paddingBottom: 28 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   grow: { flex: 1 },

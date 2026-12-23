@@ -20,7 +20,7 @@ These values are public on purpose, so finding them is not a problem: the Supaba
 
 ## What we protect, and how
 
-**Your GitHub access.** GitHub tokens are kept by the backend, encrypted with AES-GCM and tied to your account, so a copied row doesn't work for someone else. The phone only gets a PRPocket session, kept in the iOS Keychain or Android Keystore. The encryption key is a backend secret, stored apart from the database. Someone who controls the backend itself could still use the tokens.
+**Your GitHub access.** GitHub tokens are kept by the backend, encrypted with AES-GCM and tied to your account, so a copied row doesn't work for someone else. The phone only gets a PRPocket session, kept in the iOS Keychain or Android Keystore, next to a short copy of your lists. The encryption key is a backend secret, stored apart from the database. Someone who controls the backend itself could still use the tokens.
 
 **Your data from other users.** The app's database role has no access to any table. Only the backend's functions do, and they filter every query by your user id.
 

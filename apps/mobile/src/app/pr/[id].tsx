@@ -1,6 +1,6 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
@@ -12,6 +12,8 @@ import type { Talk } from "../../inbox/ConversationActions";
 import { ConversationCard } from "../../inbox/ConversationCard";
 import { Dock, DockBar } from "../../inbox/DockBar";
 import { ApiError } from "../../inbox/http";
+import { isFresh, parsePending } from "../../inbox/known";
+import { LoadNote } from "../../inbox/LoadNote";
 import { type Attachment, canUpdateBranch, CHECK_LABEL, isActive, plainText, REVIEW_LABEL, RUN_LABEL, runLabel, sortChecks, timeAgo } from "../../inbox/logic";
 import { ItemFacts } from "../../inbox/ItemFacts";
 import { ManageSheet } from "../../inbox/ManageSheet";
@@ -19,6 +21,8 @@ import { ExplainCard } from "../../inbox/ExplainCard";
 import { LongText } from "../../inbox/LongText";
 import { type NextAction, nextStep } from "../../inbox/next";
 import { NextStep } from "../../inbox/NextStep";
+import { PagePreview } from "../../inbox/PagePreview";
+import { knownNow } from "../../inbox/remember";
 import { attachConversation, type Conversation, groupComments, openConversations, overLimit } from "../../inbox/review";
 import { prSource } from "../../inbox/source";
 import type { PrCheck, PrDetail, Reviewer, RunView } from "../../inbox/types";
@@ -37,13 +41,23 @@ import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextBu
 type Tab = "Overview" | "Comments" | "Checks";
 
 export default function PrScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id: string }>();
+  const [known] = useState(knownNow);
+  // Opened from a project it has a stand-in, until the server answers with the real one.
+  const [id, setId] = useState(() => known.ids.get(params.id) ?? params.id);
   const theme = useTheme();
   const { signOut } = useAuth();
-  const [pr, setPr] = useState<{ detail: PrDetail; now: number } | null>(null);
-  const [run, setRun] = useState<RunView | null>(null);
-  const [question, setQuestion] = useState<RunView | null>(null);
+  /** `at`: when it was read. A copy from an earlier visit shows until the new one is here. */
+  const [pr, setPr] = useState<{ detail: PrDetail; now: number; at: number } | null>(() => {
+    const seen = known.prs.get(id);
+    return seen ? { detail: seen.value, now: Date.now(), at: seen.at } : null;
+  });
+  const [run, setRun] = useState<RunView | null>(pr?.detail.latestRun ?? null);
+  const [question, setQuestion] = useState<RunView | null>(pr?.detail.latestQuestion ?? null);
   const [error, setError] = useState<string | null>(null);
+  /** Why it could not be loaded. */
+  const [problem, setProblem] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<Tab>("Overview");
   const [asking, setAsking] = useState(false);
@@ -60,7 +74,7 @@ export default function PrScreen() {
   /** Ids of the ticked conversations, or null when the user isn't picking. */
   const [picked, setPicked] = useState<string[] | null>(null);
   const login = useLogin();
-  const checkup = useCheckup(pr?.detail);
+  const checkup = useCheckup(parsePending(id) ? null : id, pr?.detail);
   const threads = pr?.detail.threads;
   const conversations = useMemo(() => groupComments(threads ?? []), [threads]);
   const open = useMemo(() => openConversations(conversations, login), [conversations, login]);
@@ -68,50 +82,50 @@ export default function PrScreen() {
   useRun(question, setQuestion);
 
   const load = useCallback(async () => {
+    setLoading(true);
+    const at = Date.now();
     try {
+      const pending = parsePending(id);
+      if (pending) {
+        const opened = await prSource.openPull(pending, pending.number);
+        known.found(id, opened.id);
+        // Loads again, by that id.
+        return setId(opened.id);
+      }
       const detail = await prSource.get(id);
-      setPr({ detail, now: Date.now() });
+      known.sawPull(detail, at);
+      setPr({ detail, now: Date.now(), at });
       setRun(detail.latestRun ?? null);
       setQuestion(detail.latestQuestion ?? null);
       setError(null);
+      setProblem(null);
     } catch (e) {
       if (e instanceof ApiError && e.code === "unauthenticated") void signOut();
       const gone = e instanceof ApiError && e.code === "not_found";
-      setError(gone ? "This pull request is no longer open." : e instanceof Error ? e.message : "Something went wrong.");
+      if (gone) known.lose(id);
+      setProblem(gone ? "This pull request is no longer open." : e instanceof Error ? e.message : "Something went wrong.");
+      setPr((shown) => shown && { ...shown, now: Date.now() });
     } finally {
       setRefreshing(false);
+      setLoading(false);
     }
-  }, [id, signOut]);
+  }, [known, id, signOut]);
 
   // Also on the way back from the changes or setup page, where things may have moved.
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      const seen = known.prs.get(id);
+      const working = seen?.value.latestRun && isActive(seen.value.latestRun.state);
+      if (working || !isFresh(seen?.at, known.wroteAt, Date.now())) void load();
+    }, [known, id, load]),
   );
 
   if (!pr) {
-    return (
-      <View style={[styles.center, { backgroundColor: theme.background }]}>
-        <Stack.Screen options={{ title: "" }} />
-        {error ? (
-          <>
-            <Text accessibilityRole="alert" style={[text.body, styles.middle, { color: theme.danger }]}>
-              {error}
-            </Text>
-            <Button
-              label="Try again"
-              onPress={() => {
-                setError(null);
-                void load();
-              }}
-            />
-          </>
-        ) : (
-          <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading pull request" />
-        )}
-      </View>
-    );
+    const retry = () => {
+      setProblem(null);
+      void load();
+    };
+    return <PagePreview kind="pull request" glimpse={known.glimpses.get(id)?.value} problem={problem} onRetry={retry} />;
   }
 
   const { detail, now } = pr;
@@ -187,6 +201,7 @@ export default function PrScreen() {
           />
         }
       >
+        <LoadNote problem={closed ? null : problem} loading={loading && !refreshing} at={pr.at} now={now} onRetry={() => void load()} />
         {error && !closed && (
           <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
             {error}
@@ -542,8 +557,6 @@ function PickBar({ conversations, open, picked, words, onPicked, onAsk }: PickBa
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
-  middle: { textAlign: "center" },
   content: { padding: 16, gap: 12, paddingBottom: 28 },
   headerIcon: { paddingHorizontal: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
