@@ -167,7 +167,16 @@ interface RunView {
   branch?: string;            // where a push goes; not for someone else's PR
   follows?: string;           // the earlier run it continues, whether or not it replaces it
   references?: number;        // how many pictures went along; they are deleted once it ends
+  team?: string;              // the id of the team it is a part of
+  check?: CheckResult;        // what the project's own check said about the change, run by a machine. Only on a team's changes
   createdAt: string;
+}
+
+interface CheckResult {
+  state: "passed" | "failed" | "not-run";
+  older?: boolean;            // it failed before the change as well
+  reason?: "too-long" | "not-installed" | "unknown"; // why it did not run
+  output?: string;            // the last lines it printed, unless it passed. Written by the project's code
 }
 
 interface RunAbout {          // stored with the run, so it stays after the PR closes
@@ -179,7 +188,7 @@ interface RunAbout {          // stored with the run, so it stays after the PR c
 }
 
 interface RunLine {           // a run in the history. `asked` and `result` are the first 300 characters
-  id, prId, mode, state, about?, branch?, follows?, createdAt; // as in RunView. The app shows a run and its follow-ups as one chat
+  id, prId, mode, state, about?, branch?, follows?, team?, createdAt; // as in RunView. The app shows a run and its follow-ups as one chat
   asked: string;
   result?: string;            // The AI's summary or answer, or why it failed. Markdown
 }
@@ -190,6 +199,37 @@ interface RunHistory {
   week?: { changes: number; pushed: number; answers: number }; // runs started in the last 7 days
   items: RunLine[];           // the rest, 30 at a time, newest first
   next?: string;              // send as `before` for the next page
+}
+
+interface TeamLine {          // a team in a list
+  id, prId, about, createdAt, updatedAt; // as in RunView
+  // "plan": it waits for the user to approve the plan. "paused": something is in the way, see `problem`.
+  state: "working" | "plan" | "paused" | "done" | "stopped";
+  // "open": its rounds of fixes are used up and something is left. "unclear": the review had no verdict.
+  // "taken": the user went on with the change in a run of their own. "user": the user stopped it.
+  why?: "ready" | "open" | "unclear" | "pushed" | "discarded" | "taken" | "user"; // once it is over
+  problem?: { code: string; message: string }; // a code of section 5, or `failed` (the run failed) or `internal`
+  role: "planner" | "coder" | "reviewer"; // who works now, or did last
+  because?: "check" | "review"; // on a round of fixes: who found something
+  helpers: { planner: Agent | null; coder: Agent; reviewer: Agent | null }; // null: left out
+  asked: string;              // the first 300 characters of the task
+}
+
+interface TeamView extends TeamLine {
+  task: string;
+  plan?: string;              // as the Planner wrote it, or as the user changed it
+  rounds: number; maxRounds: number; // rounds of fixes used, of how many
+  references?: number;
+  tasks: {                    // in order, the current one last
+    role, because?, agent: Agent;
+    state: "working" | "done" | "failed" | "stopped";
+    runId?: string;           // missing until its run could be started
+    startedAt: string; endedAt?: string;
+    said?: string;            // the plan, or the review without its verdict. Markdown
+    report?, check?, reason?, stages?; // as in RunView. While the check runs, the running stage is "Running the project's check"
+    verdict?: { ready: boolean; points: string[] };
+  }[];
+  change?: { runId: string; state: RunView["state"]; branch?: string }; // the newest change, to read and push with /runs/:id
 }
 ```
 
@@ -225,6 +265,26 @@ A task can have up to 6 pictures and one video. The phone makes small JPEGs of t
 4. They are deleted when the run ends or is discarded, with the run or the account, and by a timer after 23 hours at the latest.
 
 They need version 9 of the workflow (an older copy gets `setup_incomplete`), and can't go along on someone else's pull request (`invalid_request`).
+
+### Teams
+
+A team puts up to three AIs on one task, each with its own job, and lets a machine test the change in between.
+
+| Who | Does | As |
+|---|---|---|
+| Planner | Reads the task and the code, writes a plan. Then the team waits for the user to approve it | A question |
+| Coder | Makes the change, and later the fixes | A change, and follow-ups to it |
+| Tester | Runs the project's own check on the finished change | A job in the Coder's workflow run, without an AI |
+| Reviewer | Reads the change against the task and the plan, and ends with a verdict | A question about the change |
+
+- If the check fails, and it didn't fail before the change, the Coder gets its last lines. If the Reviewer wants something fixed, the Coder gets the points. After 2 such rounds in total the team is `done` with `why: "open"`. So a team takes 1 to 7 runs: 3 to 7 with everyone.
+- It never pushes and never posts. The user reads and pushes its change like any other. Doing that, discarding it or going on with it in a run of their own ends the team.
+- It moves on when anyone asks for it (`GET /teams/:id`), and otherwise by the database's timer every 2 minutes, also without notifications. Each step happens once, however many ask at the same time.
+- When a step can't start or a run fails, the team is `paused` until the user tries again or stops it.
+- One team per pull request or issue that isn't over, and none starts while a run is open there (`run_active`).
+- Its pictures are kept for the whole team, but for 23 hours at most. Only its current run can fetch them.
+- `/runs` lists its runs with `team` set, so an app can show the team in their place. They write no news of their own.
+- It needs version 10 of the workflow, and a key for each AI that takes part. An older copy, or a missing key, pauses it with `setup_incomplete`. It is for the user's own pull requests and issues only.
 
 ### Choice of model
 
@@ -380,6 +440,13 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /runs/:id/confirm` | `{ stagedSha, oneCommit? }` | `RunView` |
 | `POST /runs/:id/discard` | | `RunView` (gives up on a run; the PR is untouched) |
 | `POST /runs/:id/keep` | | `RunView`: makes a try that was set aside the current one, and sets the other aside. `run_active` while the AI is still working on the other |
+| `GET /teams` | | `{ items: TeamLine[] }`: the 50 that changed last. Doesn't ask GitHub |
+| `POST /teams` | `{ prId \| issueId, instruction, requestKey, helpers, includeFailures?, references?: id[] }` | `TeamView`. See [Teams](#teams). When its first run can't start, it is there and `paused` |
+| `GET /teams/:id` | | `TeamView`. Moves it on when its current run has ended |
+| `POST /teams/:id/approve` | `{ plan? }`: at most 6,000 characters | `TeamView`. Without `plan`, the Coder follows it as it is |
+| `POST /teams/:id/stop` | | `TeamView`. A finished change stays, to be read, pushed or discarded |
+| `POST /teams/:id/again` | | `TeamView`: goes on after a problem |
+| `DELETE /teams/:id` | | `204`: forgets a team that is over, with its runs. `run_active` while it works or its change waits. Nothing changes on GitHub |
 | `POST /references` | `{ data, frame?: boolean }` | `201` `{ id }`: keeps a picture for the next run. See [Pictures and videos](#pictures-and-videos) |
 | `POST /references/fetch` | `{ run }` | `{ files: { data, frame? }[] }`. Only for the job of that run, which sends GitHub's token instead of a session |
 | `PUT /me/anthropic-key` | `{ key }` | `204` |
@@ -391,7 +458,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `GET /me/profile` | | `ProfileView` of the user |
 | `GET /me/people/:login` | | `ProfileView` of anyone on GitHub. `not_found` when no person has this name, which includes organisations and bots |
 | `GET /me/news?before=&filter=unread` | | `{ items: NewsItem[], unread, next? }`: the user's inbox, newest first, 30 at a time. `before` is the `next` of the page before. `unread` counts all of it. See [The inbox](#the-inbox) |
-| `PUT /me/news` | `{ ids \| prId \| runId \| until, as: "read" \| "unread" \| "done" }` | `204`. Marks news, named in exactly one way. `done` clears it |
+| `PUT /me/news` | `{ ids \| prId \| runId \| teamId \| until, as: "read" \| "unread" \| "done" }` | `204`. Marks news, named in exactly one way. `done` clears it |
 | `POST /watch` | | `202`. Only for the database's timer, which sends its own key |
 | `DELETE /me` | | `204`, removes all stored data and tokens. Backends from before the inbox answer `DELETE` on any path under `/me` this way, so nothing new may use that method there |
 
@@ -444,9 +511,9 @@ Messages never contain tokens or keys.
 
 ## 7. Push notifications
 
-Data: `{ kind, prId?, runId? }`. `kind` is a badge (`needs_reply`, `review_requested`, `new_commits`, `ci_failing`, `conflict`, `approved`), `run`, `several`, `signed_out` or `welcome`. The app opens the run, or else the PR. The text names the repo and the PR's number and title, but quotes no comment and nothing Claude said, since it can appear on a lock screen.
+Data: `{ kind, prId?, runId?, teamId? }`. `kind` is a badge (`needs_reply`, `review_requested`, `new_commits`, `ci_failing`, `conflict`, `approved`), `run`, `team`, `several`, `signed_out` or `welcome`. The app opens the team or the run, or else the PR. The text names the repo and the PR's number and title, but quotes no comment and nothing Claude said, since it can appear on a lock screen.
 
-- A timer in the database (`pg_cron`) calls `POST /watch` every 2 minutes, and only while someone has notifications on. Runs are followed each time, pull requests every 5 minutes.
+- A timer in the database (`pg_cron`) calls `POST /watch` every 2 minutes, and only while someone has notifications on or a team works. It moves the teams on first. A team is told about when its plan is ready, when it is done and when it can't go on, but not when that happened while the app looked. Runs are followed each time, pull requests every 5 minutes.
 - Only a badge a PR didn't have before is news. What the user already saw in the app isn't sent. A second comment on a PR that already needs a reply is not told again.
 - More than 3 PRs with news at once become one notification.
 - When GitHub needs a new sign-in, one notification says so and the phone is forgotten until the app is opened again.
@@ -456,7 +523,7 @@ Data: `{ kind, prId?, runId? }`. `kind` is a badge (`needs_reply`, `review_reque
 
 | `kind` | Turns off |
 |---|---|
-| `claude` | `run` |
+| `claude` | `run`, `team` |
 | `comments` | `needs_reply` |
 | `reviews` | `review_requested`, `new_commits` |
 | `checks` | `ci_failing` |
@@ -464,7 +531,7 @@ Data: `{ kind, prId?, runId? }`. `kind` is a badge (`needs_reply`, `review_reque
 | `approvals` | `approved` |
 
 - A choice belongs to the user, so it counts for all their phones, and it stays when notifications are turned off or the user signs out. Everything starts on. `signed_out` and `welcome` can't be turned off.
-- Muting a pull request stops everything about it except `run`, which the user asked for. It ends when the user unmutes it, or when the pull request leaves the inbox.
+- Muting a pull request stops everything about it except `run` and `team`, which the user asked for. It ends when the user unmutes it, or when the pull request leaves the inbox.
 - What happened while something was off is never told later. The backend goes on looking, so most of it is no longer news. After something is turned on again, a change is told only when the backend read the pull request since then without it. So news from the first few minutes after turning it on can be missed too; the app shows it as always.
 - Before `claude` is turned on, runs that ended in the meantime are settled, so they are not told either.
 
@@ -476,10 +543,12 @@ What PRPocket itself found out, kept as a list (`_shared/news.ts`). GitHub's own
 interface NewsItem {
   id: string;
   kind: "needs_reply" | "review_requested" | "new_commits" | "ci_failing" | "conflict" | "approved"  // about a pull request
-    | "change_ready" | "answered" | "no_change" | "no_answer";                                      // a run ended
+    | "change_ready" | "answered" | "no_change" | "no_answer"                                       // a run ended
+    | "team_plan" | "team_done" | "team_stuck";                                                     // a team needs the user
   text: string;               // what happened, in one line. The words of the notification, so an app can show a kind it doesn't know
   prId: string;               // for a run on an issue, the issue's id
-  runId?: string;             // set for a run: open that
+  runId?: string;             // set for a run: open that. For a team, its newest run
+  teamId?: string;            // set for a team: open that
   agent?: "codex" | "gemini"; // who did it. Missing for Claude
   about?: RunAbout;           // repository, number and title
   at: string;                 // when it happened, or when it was found if GitHub doesn't say, as for checks and conflicts
