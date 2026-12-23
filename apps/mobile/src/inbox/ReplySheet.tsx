@@ -6,6 +6,7 @@ import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { text } from "../ui";
 import { ModeChoice } from "./ModeChoice";
+import { againOf } from "./history";
 import { MAX_INSTRUCTION } from "./logic";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
@@ -14,7 +15,8 @@ import type { RunMode, RunView } from "./types";
 interface Props {
   run: RunView;
   prId: string;
-  start: { mode: RunMode; words: string };
+  /** `again` asks for the same thing once more, instead of answering what came of it. */
+  start: { mode: RunMode; words: string; again?: boolean };
   onClose: () => void;
   onStarted: (run: RunView) => void;
 }
@@ -29,6 +31,9 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
   // Kept for the same request, so a retry after a lost answer can't start Claude twice.
   const request = useRef({ text: "", key: "" });
 
+  const { again } = start;
+  const freshChecks = again === true && !run.issue && againOf(run).includeFailures;
+
   const send = async () => {
     const instruction = words.trim();
     const same = `${mode} ${instruction}`;
@@ -36,7 +41,7 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
     setBusy(true);
     setError(null);
     try {
-      onStarted(await prSource.startRun(prId, instruction, request.current.key, { mode, follows: run.id, ...(run.issue ? { onIssue: true } : {}) }));
+      onStarted(await prSource.startRun(prId, instruction, request.current.key, { mode, ...(again ? { follows: run.follows, includeFailures: freshChecks } : { follows: run.id }), ...(run.issue ? { onIssue: true } : {}) }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
       setBusy(false);
@@ -46,15 +51,15 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
   const over = words.trim().length - MAX_INSTRUCTION;
   return (
     // Stays open while sending, so the answer is never missed.
-    <Sheet title="Reply to Claude" onClose={() => !busy && onClose()}>
+    <Sheet title={again ? "Run again" : "Reply to Claude"} onClose={() => !busy && onClose()}>
       {(error || over > 0) && (
         <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
           {error ?? `Too long by ${over} characters.`}
         </Text>
       )}
-      {!run.readSha && <ModeChoice mode={mode} onMode={setMode} />}
+      {!run.readSha && !again && <ModeChoice mode={mode} onMode={setMode} />}
       <TextInput
-        accessibilityLabel="Your reply"
+        accessibilityLabel={again ? "What Claude is asked" : "Your reply"}
         autoFocus
         multiline
         scrollEnabled={false}
@@ -64,10 +69,16 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
         onChangeText={setWords}
         style={[styles.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.accent }]}
       />
-      <Text style={[text.small, { color: theme.muted }]}>{hint(run, mode)}</Text>
+      <Text style={[text.small, { color: theme.muted }]}>{again ? hintAgain(run, mode, freshChecks) : hint(run, mode)}</Text>
       <Button icon="arrow-up" label="Send" busy={busy} disabled={busy || words.trim() === "" || over > 0} onPress={() => void send()} />
     </Sheet>
   );
+}
+
+function hintAgain(run: RunView, mode: RunMode, freshChecks: boolean): string {
+  const start = `These are the words from last time. Change them if you like.${freshChecks ? " Claude also gets what the failing checks say now." : ""}`;
+  if (mode === "ask") return `${start} Claude only reads. Anyone who can see your fork can read the answer in the run's log.`;
+  return `${start} You review the change before it reaches ${run.issue ? "your branch" : "the PR"}.`;
 }
 
 function hint(run: RunView, mode: RunMode): string {

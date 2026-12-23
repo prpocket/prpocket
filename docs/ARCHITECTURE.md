@@ -74,6 +74,7 @@ Details that matter:
 - **A confirm names the commit that was read.** If the staging branch or the pull request moved, it is refused.
 - **After a merge, only the files that needed a decision are shown** (`packages/github/src/staged.ts`). If that can't be told for certain, every file is.
 - **Commits are combined only when the user chooses it.** That is the one case where history is replaced, and it names the commit it expects to replace.
+- **A run remembers what it was about.** The stored pull request is deleted when it closes, but its runs stay in the user's history (`_shared/history.ts`) until the user deletes them.
 - **A staging branch is deleted once its change is pushed or discarded.** Those of failed or abandoned runs stay.
 - **Notifications come from looking, not from webhooks.** A timer in the database calls `watch`, which compares each pull request with what was stored (`_shared/watch.ts`, `_shared/push.ts`).
 

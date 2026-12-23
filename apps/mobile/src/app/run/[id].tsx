@@ -4,10 +4,12 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, View } f
 
 import { Button } from "../../Button";
 import { DiffFile } from "../../inbox/Diff";
+import { againOf } from "../../inbox/history";
 import { historyWarning, isActive, mergeNote, plainText, runLabel } from "../../inbox/logic";
 import { ReplySheet } from "../../inbox/ReplySheet";
 import { ReportCard } from "../../inbox/ReportCard";
 import { Dock } from "../../inbox/DockBar";
+import { RunAboutLink, RunExtras } from "../../inbox/RunExtras";
 import { prSource } from "../../inbox/source";
 import { CommitMessage } from "../../inbox/SquashBranch";
 import { Stages } from "../../inbox/Stages";
@@ -31,7 +33,7 @@ export default function RunScreen() {
   const [combine, setCombine] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [reply, setReply] = useState<{ mode: RunMode; words: string } | null>(null);
+  const [reply, setReply] = useState<{ mode: RunMode; words: string; again?: boolean } | null>(null);
   useRun(run, setRun);
 
   const load = useCallback(() => prSource.getRun(id).then(setRun, (e) => setError(message(e))), [id]);
@@ -78,7 +80,8 @@ export default function RunScreen() {
   };
   const push = (shown: RunDiff) => {
     const one = combine && shown.oneCommit !== undefined;
-    const target = (branch && showHidden(branch)) ?? (run?.issue ? "its branch in your fork" : "the PR branch");
+    const pushedTo = branch ?? run?.branch;
+    const target = pushedTo ? showHidden(pushedTo) : run?.issue ? "its branch in your fork" : "the PR branch";
     Alert.alert(
       one ? "Push as one commit?" : run?.issue ? "Push to your branch?" : "Push to the pull request?",
       `This goes to ${target} as you. ${run?.issue ? "You open the pull request after that." : "Maintainers will see it."}${one ? ` ${historyWarning(target)}` : ""}`,
@@ -119,6 +122,7 @@ export default function RunScreen() {
         )}
         {!run && !error && <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading run" />}
 
+        {run && !branch && <RunAboutLink run={run} />}
         {run && (
           <Card>
             <View style={styles.row}>
@@ -162,6 +166,14 @@ export default function RunScreen() {
         )}
         {run?.report && <ReportCard report={run.report} />}
         {canReply && !ask && <Button kind="quiet" icon="comment-discussion" label="Reply to Claude" onPress={() => setReply({ mode: "change", words: "" })} />}
+
+        {run && (
+          <RunExtras
+            run={run}
+            onAgain={() => setReply({ mode: run.mode ?? "change", words: againOf(run).words, again: true })}
+            onDeleted={() => router.back()}
+          />
+        )}
 
         {staged && !diff && !error && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading changes" />}
         {staged && diff && (
@@ -242,7 +254,7 @@ export default function RunScreen() {
           {run.issue && run.prId ? (
             <Button icon="git-pull-request" label="Next: the pull request" fill onPress={() => router.dismissTo({ pathname: "/issue/[id]", params: { id: run.prId! } })} />
           ) : (
-            <Button label="Back to the pull request" fill onPress={() => router.back()} />
+            <Button label="Back to the pull request" fill onPress={() => (run.prId ? router.dismissTo({ pathname: "/pr/[id]", params: { id: run.prId } }) : router.back())} />
           )}
         </Dock>
       )}

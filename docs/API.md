@@ -146,7 +146,31 @@ interface RunView {
   reason?: string;            // only when failed
   logUrl?: string;
   stages?: { label: string; state: "waiting" | "running" | "done" | "failed"; startedAt?: string; seconds?: number }[]; // live, from GET /runs/:id
+  about?: RunAbout;           // missing only when it is no longer known
+  branch?: string;            // where a push goes; not for someone else's PR
+  follows?: string;           // the earlier run it continues, whether or not it replaces it
   createdAt: string;
+}
+
+interface RunAbout {          // stored with the run, so it stays after the PR closes
+  kind: "pr" | "issue";
+  owner: string; repo: string;
+  number?: number;            // missing on an old run whose PR is gone; owner and repo are then the fork
+  title?: string;             // as it was when the run started
+}
+
+interface RunLine {           // a run in the history. `asked` and `result` are the first 300 characters
+  id, prId, mode, state, about?, branch?, createdAt; // as in RunView
+  asked: string;
+  result?: string;            // Claude's summary or answer, or why it failed. Markdown
+}
+
+interface RunHistory {
+  waiting?: RunLine[];        // finished changes, neither pushed nor discarded. First page only, like the next two
+  working?: RunLine[];
+  week?: { changes: number; pushed: number; answers: number }; // runs started in the last 7 days
+  items: RunLine[];           // the rest, 30 at a time, newest first
+  next?: string;              // send as `before` for the next page
 }
 ```
 
@@ -228,7 +252,9 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /issues/:id/runs` | As for a pull request, without `includeFailures` | `RunView` |
 | `POST /issues/:id/setup` | | As for a pull request |
 | `DELETE /issues/:id` | | `204`: takes it off the list. Its branch is deleted only when nothing was pushed to it. `run_active` while a run is open |
+| `GET /runs?before=&filter=` | | `RunHistory`: all the user's runs. `filter` is `changes` or `questions` and applies to `items` only |
 | `GET /runs/:id` | | `RunView` |
+| `DELETE /runs/:id` | | `204`: forgets a finished run. Nothing changes on GitHub. `run_active` while it is working or waiting, or while a later change that builds on it is |
 | `GET /runs/:id/diff` | | `{ stagedSha, files: { path, patch?, additions, deletions, note? }[], merge?: { from, otherFiles }, truncated, compareUrl, oneCommit? }` |
 | `POST /prs/:id/squash` | `{ headSha }` | `{ headSha }`: combines the PR's commits into one, as the user. Replaces the branch's history |
 | `POST /runs/:id/confirm` | `{ stagedSha, oneCommit? }` | `RunView` |
@@ -274,6 +300,7 @@ Messages never contain tokens or keys.
 - **Webhooks (fork):** `workflow_run`, `push`, `installation`, `installation_repositories`. Verify `X-Hub-Signature-256`, ignore a repeated `X-GitHub-Delivery`, and reply before doing slow work.
 - GitHub does not redeliver failed webhooks, so polling also covers runs that are still open.
 - The phone refreshes on open, on pull-down and on a push notification, and polls `GET /runs/:id` while a run is on screen.
+- `GET /runs` answers from the database and never asks GitHub. The app then asks `GET /runs/:id` about the runs that are working, three at a time, every 10 seconds while the Claude tab is open and once elsewhere. This also settles runs that ended while the app was closed.
 
 ## 7. Push notifications
 

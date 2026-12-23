@@ -233,6 +233,16 @@ test("a run is found by its exact title and its status is mapped", async () => {
   assert.match(calls[0].url, /\/actions\/workflows\/prpocket-fix\.yml\/runs\?event=workflow_dispatch&per_page=50$/);
 });
 
+test("an older run is looked for around the time it was started", async () => {
+  const run = { id: 9, display_title: "PRPocket old", status: "completed", conclusion: "success", html_url: "u" };
+  const { calls, client } = fake((c) => ({ json: { workflow_runs: c.url.includes("created=") ? [run] : [] } }));
+  const q = { owner: "me", repo: "app", workflow: "prpocket-fix.yml", title: "PRPocket old" };
+  assert.equal(await client.findWorkflowRun(q), null);
+  assert.equal(calls.length, 1);
+  assert.equal((await client.findWorkflowRun({ ...q, around: "2026-12-22T10:00:00.000Z" }))?.id, 9);
+  assert.ok(decodeURIComponent(calls[2].url).endsWith("&created=2026-12-22T09:55:00.000Z..2026-12-22T10:30:00.000Z"));
+});
+
 test("a missing workflow file is an error, not an empty result", async () => {
   const { client } = fake(() => ({ status: 404, json: { message: "Not Found" } }));
   await assert.rejects(

@@ -358,16 +358,24 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     repo: string;
     workflow: string;
     title: string;
+    /** When it was started. Finds one that many newer runs pushed off GitHub's first page. */
+    around?: string;
   }): Promise<WorkflowRun | null> {
     const path =
       `${repoPath(query.owner, query.repo)}/actions/workflows/${seg(query.workflow)}/runs` +
       `?event=workflow_dispatch&per_page=50`;
-    const data = await this.request("GET", path);
-    const runs = (data as { workflow_runs?: unknown }).workflow_runs;
-    if (!Array.isArray(runs)) throw new GitHubError("unexpected response: no workflow_runs list", 0);
-    const match = runs.find((r) => (r as { display_title?: unknown }).display_title === query.title) as
-      | { id?: unknown; status?: unknown; conclusion?: unknown; html_url?: unknown }
-      | undefined;
+    const find = async (url: string) => {
+      const runs = ((await this.request("GET", url)) as { workflow_runs?: unknown }).workflow_runs;
+      if (!Array.isArray(runs)) throw new GitHubError("unexpected response: no workflow_runs list", 0);
+      return runs.find((r) => (r as { display_title?: unknown }).display_title === query.title) as
+        | { id?: unknown; status?: unknown; conclusion?: unknown; html_url?: unknown }
+        | undefined;
+    };
+    let match = await find(path);
+    if (!match && query.around) {
+      const at = (ms: number) => new Date(Date.parse(query.around!) + ms).toISOString();
+      match = await find(`${path}&created=${encodeURIComponent(`${at(-5 * 60_000)}..${at(30 * 60_000)}`)}`);
+    }
     if (!match) return null;
     return {
       id: num(match, "id"),

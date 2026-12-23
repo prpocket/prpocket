@@ -6,6 +6,7 @@ import { type JobStep, type Stage, stagesOf } from "../../../packages/agents/src
 import { checkForkSetup, type ForkInspector } from "../../../packages/agents/src/setup.ts";
 import { GitHubError, type Comparison, type GitHubRest } from "../../../packages/github/src/index.ts";
 import { type ChangedFile, decidedFiles, noteFor } from "../../../packages/github/src/staged.ts";
+import { placeOf, type RunAbout } from "./about.ts";
 import { ApiError } from "./errors.ts";
 import { readingHome } from "./home.ts";
 import type { PrRow } from "./inbox.ts";
@@ -30,10 +31,12 @@ export interface RunRow {
   /** The earlier run this one builds on or refers to. */
   follows: string | null;
   logUrl: string | null;
+  /** Stored with the run, because the pull request's own row goes when it closes. Null on old runs. */
+  about: RunAbout | null;
   createdAt: string;
 }
 
-export type NewRun = Pick<RunRow, "id" | "prId" | "requestKey" | "instruction" | "mode" | "follows" | "createdAt">;
+export type NewRun = Pick<RunRow, "id" | "prId" | "requestKey" | "instruction" | "mode" | "follows" | "about" | "createdAt">;
 export type RunPatch = Partial<Pick<RunRow, "handle" | "state" | "stagedSha" | "reason" | "note" | "logUrl">>;
 
 export interface RunStore {
@@ -68,6 +71,12 @@ export interface RunView {
   readSha?: string;
   /** Set when an issue is being solved: owner/repo#number. `prId` is then the issue's id. */
   issue?: string;
+  /** What it is about, also after the pull request was closed. */
+  about?: RunAbout;
+  /** The branch a push goes to. */
+  branch?: string;
+  /** The earlier run it continues, whether or not it replaces it. */
+  follows?: string;
   logUrl?: string;
   /** Live progress, only while GitHub is being asked. */
   stages?: Stage[];
@@ -89,7 +98,8 @@ export const viewOf = (run: RunRow): RunView => ({
   ...(run.note && run.mode === "ask" ? { answer: run.note } : {}),
   ...(run.follows && buildsOn(run) ? { replaces: run.follows } : {}),
   ...(run.handle?.pull ? { readSha: run.handle.beforeSha } : {}),
-  ...(run.handle?.issue ? { issue: run.handle.issue } : {}),
+  ...placeOf(run),
+  ...(run.follows ? { follows: run.follows } : {}),
   ...(run.logUrl ? { logUrl: run.logUrl } : {}),
   createdAt: new Date(run.createdAt).toISOString(),
 });
@@ -112,6 +122,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MAX_INSTRUCTION = 8_000;
 /** GitHub lists a started run within seconds. After this it is not coming. */
 export const QUEUE_LIMIT_MS = 30 * 60_000;
+/** After this, a repository that can't be found is taken to be gone. */
+const GONE_AFTER_MS = 86_400_000;
 const MAX_PATCH = 20_000;
 const MAX_PATCHES = 200_000;
 
@@ -154,7 +166,7 @@ export async function startRun(deps: RunDeps, userId: string, prId: string, body
   const found = UUID.test(prId) && mode === "ask" ? await deps.anyPr(userId, prId) : null;
   const reading = found?.role === "reviewer";
   const row = reading ? found : UUID.test(prId) ? await deps.pr(userId, prId) : null;
-  if (!row) throw new ApiError("not_found", "no such pull request");
+  if (!row) throw new ApiError("not_found", "PRPocket no longer has this pull request. It was probably closed.");
 
   const github = await deps.github();
   const pull = await github.getPull(row);
@@ -170,7 +182,8 @@ export async function startRun(deps: RunDeps, userId: string, prId: string, body
 
   // Claude can't open the original project's logs, so the errors go along with the task.
   const instruction = request.instruction + (body.includeFailures === true ? await failuresOf(github, row, pull.headSha) : "");
-  return begin(deps, userId, prId, { ...request, instruction }, from, `${home.owner}/${home.repo}`, (adapter, task) =>
+  const about: RunAbout = { kind: "pr", owner: row.owner, repo: row.repo, number: row.number, title: pull.title };
+  return begin(deps, userId, prId, about, { ...request, instruction }, from, `${home.owner}/${home.repo}`, (adapter, task) =>
     reading
       ? adapter.read({ pr: row, home: { owner: home.owner, repo: home.repo }, sha: pull.headSha, instruction: task })
       : adapter.dispatch({ pr: row, head: pull.head!, mode, start: from.start, instruction: task }),
@@ -192,7 +205,8 @@ export async function startIssueRun(deps: RunDeps, issues: Pick<IssueStore, "get
   if (setup.outdated && (mode === "ask" || from.start)) {
     throw new ApiError("setup_incomplete", "Questions and follow-ups need the newer Claude workflow. On the issue, tap \"Update the Claude workflow\", merge it, then try again.");
   }
-  return begin(deps, userId, issueId, request, from, `${home.owner}/${home.repo}`, async (adapter, task) => {
+  const about: RunAbout = { kind: "issue", owner: issue.owner, repo: issue.repo, number: issue.number, title: issue.title };
+  return begin(deps, userId, issueId, about, request, from, `${home.owner}/${home.repo}`, async (adapter, task) => {
     // Only now is it certain that no other change is waiting on this branch.
     const head = from.start && issue.branch ? { owner: issue.branch.owner, repo: issue.branch.repo, branch: issue.branch.branch } : await prepareBranch(github, issues, userId, issue, home, mode === "change");
     const handle = await adapter.dispatch({ pr: issue, head, mode, start: from.start, instruction: task });
@@ -220,6 +234,7 @@ async function begin(
   deps: RunDeps,
   userId: string,
   prId: string,
+  about: RunAbout,
   { instruction, requestKey, mode }: ReturnType<typeof checkedRequest>,
   { earlier, base }: Continued,
   where: string,
@@ -228,7 +243,7 @@ async function begin(
 
   const run: NewRun = {
     id: deps.newId(), prId, requestKey, instruction, mode,
-    follows: base?.id ?? earlier?.id ?? null,
+    follows: base?.id ?? earlier?.id ?? null, about,
     createdAt: new Date(deps.now()).toISOString(),
   };
   // A follow-up takes the place of the change it builds on, which comes back if this doesn't work out.
@@ -353,7 +368,8 @@ async function bringBack(deps: RunDeps, userId: string, run: RunRow): Promise<vo
 export async function getRun(deps: RunDeps, userId: string, id: string): Promise<RunView> {
   const run = await owned(deps, userId, id);
   if (!ACTIVE.includes(run.state)) return viewOf(run);
-  const tooOld = deps.now() - Date.parse(run.createdAt) > QUEUE_LIMIT_MS;
+  const age = deps.now() - Date.parse(run.createdAt);
+  const tooOld = age > QUEUE_LIMIT_MS;
   const never = { state: "failed" as const, reason: "GitHub never started the run." };
   if (!run.handle) return viewOf(tooOld ? await save(deps, userId, run, never) : run);
 
@@ -363,7 +379,15 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
     await cleanUpAll(deps, userId, run, run.stagedSha);
     return viewOf(confirmed);
   }
-  const status = await new ClaudeWorkflowAdapter(github, () => run.id).status(run.handle);
+  let status;
+  try {
+    status = await new ClaudeWorkflowAdapter(github, () => run.id).status(run.handle, tooOld ? run.createdAt : undefined);
+  } catch (error) {
+    // Otherwise it would count as working for ever.
+    if (!(error instanceof GitHubError) || error.status !== 404 || age < GONE_AFTER_MS) throw error;
+    if (run.state === "staged") return viewOf(run);
+    return viewOf(await save(deps, userId, run, { state: "failed", reason: "GitHub no longer has this run. The repository it ran in, or its workflow, is gone." }));
+  }
   const steps: JobStep[] = "steps" in status && status.steps ? status.steps : [];
   // GitHub looks through the newest runs only. An older one is no longer found, but its change is still there.
   if (status.state === "queued" && run.state === "staged") return viewOf(run);

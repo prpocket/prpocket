@@ -28,7 +28,7 @@ export const RUN_LABEL: Record<RunView["state"], string> = {
   replaced: "Continued in a follow-up",
 };
 
-export const runLabel = ({ state, mode }: RunView): string =>
+export const runLabel = ({ state, mode }: Pick<RunView, "state" | "mode">): string =>
   mode !== "ask" ? (RUN_LABEL[state] ?? state)
   : state === "running" ? "Claude is reading the code"
   : state === "failed" ? "No answer"
