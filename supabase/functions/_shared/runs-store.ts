@@ -25,6 +25,8 @@ export const toRun = (r: Record<string, any>): RunRow => ({
   logUrl: r.log_url,
   about: r.about ?? null,
   references: r.reference_count ?? 0,
+  teamId: r.team_id ?? null,
+  check: r.check_result ?? null,
   createdAt: r.created_at,
 });
 
@@ -40,6 +42,7 @@ export function runStore(db: ReturnType<typeof admin>): RunStore {
         // Left out for Claude and without pictures, so that this also works on a database without the columns.
         ...(run.agent ? { agent: run.agent } : {}),
         ...(run.references ? { reference_count: run.references } : {}),
+        ...(run.teamId ? { team_id: run.teamId } : {}),
       });
       if (!error) return "created";
       if (error.code !== "23505") throw new Error(`database: ${error.message}`);
@@ -55,7 +58,7 @@ export function runStore(db: ReturnType<typeof admin>): RunStore {
       // Fields left undefined are not sent, so they keep their value.
       must(
         await rows()
-          .update({ handle: p.handle, state: p.state, staged_sha: p.stagedSha, reason: p.reason, note: p.note, log_url: p.logUrl })
+          .update({ handle: p.handle, state: p.state, staged_sha: p.stagedSha, reason: p.reason, note: p.note, log_url: p.logUrl, check_result: p.check })
           .eq("user_id", userId)
           .eq("id", id)
           // A finished run never changes, so a late status check can't revive it.

@@ -21,7 +21,7 @@ export interface HistoryStore {
 }
 
 /** A run in a list: enough to recognise it. GET /runs/:id has the rest. */
-export interface RunLine extends Pick<RunView, "id" | "prId" | "mode" | "state" | "about" | "branch" | "follows" | "agent" | "createdAt"> {
+export interface RunLine extends Pick<RunView, "id" | "prId" | "mode" | "state" | "about" | "branch" | "follows" | "agent" | "team" | "createdAt"> {
   /** The start of what the user asked. */
   asked: string;
   /** The start of what came of it, as Markdown. */
@@ -60,9 +60,9 @@ function resultOf({ mode, note, reason }: RunRow): string {
 }
 
 export function lineOf(run: RunRow): RunLine {
-  const { id, prId, mode, state, about, branch, follows, agent, createdAt } = viewOf(run);
+  const { id, prId, mode, state, about, branch, follows, agent, team, createdAt } = viewOf(run);
   const result = start(resultOf(run));
-  return { id, prId, mode, state, ...(about ? { about } : {}), ...(branch ? { branch } : {}), ...(follows ? { follows } : {}), ...(agent ? { agent } : {}), asked: start(run.instruction), ...(result ? { result } : {}), createdAt };
+  return { id, prId, mode, state, ...(about ? { about } : {}), ...(branch ? { branch } : {}), ...(follows ? { follows } : {}), ...(agent ? { agent } : {}), ...(team ? { team } : {}), asked: start(run.instruction), ...(result ? { result } : {}), createdAt };
 }
 
 export async function listRuns(deps: { store: HistoryStore; now: () => number }, userId: string, before: string | null, filter: string | null): Promise<RunHistory> {
@@ -97,7 +97,7 @@ export async function earlierRuns(store: HistoryStore, userId: string, id: strin
 }
 
 /** Whether something can still happen to it. A replaced change comes back when the one built on it is given up. */
-async function isOpen(store: HistoryStore, userId: string, run: RunRow, depth = 0): Promise<boolean> {
+export async function isOpen(store: Pick<HistoryStore, "followers">, userId: string, run: RunRow, depth = 0): Promise<boolean> {
   if (run.state !== "replaced") return run.state === "aside" || ACTIVE.includes(run.state);
   if (depth > 20) return true;
   for (const later of await store.followers(userId, run.id)) {

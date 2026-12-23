@@ -1,11 +1,12 @@
 // Starting an AI agent on a PR, following it, and moving the PR branch once the user
 // confirms. Storage and GitHub are injected, so it is testable offline.
 import { type AgentId, AGENTS, explainFailure, isAgent, TAKES_AGENT } from "../../../packages/agents/src/agents.ts";
+import type { CheckResult } from "../../../packages/agents/src/check.ts";
 import { type AgentTask, WorkflowAdapter, type GitHubClient, type HeadRef, type RunHandle, type RunMode, type RunModel, stagingBranchFor } from "../../../packages/agents/src/index.ts";
 import { readReport, type RunReport } from "../../../packages/agents/src/report.ts";
 import { type JobStep, type Stage, stagesOf } from "../../../packages/agents/src/stages.ts";
 import { nameStages } from "../../../packages/agents/src/work.ts";
-import { TAKES_REFERENCES } from "../../../packages/agents/src/workflow.ts";
+import { TAKES_CHECK, TAKES_REFERENCES } from "../../../packages/agents/src/workflow.ts";
 import { checkForkSetup, type ForkInspector, missingFor, readyFor, type SetupReport } from "../../../packages/agents/src/setup.ts";
 import { GitHubError, type Comparison, type GitHubRest } from "../../../packages/github/src/index.ts";
 import { type ChangedFile, type CommitNode, decidedFiles, messageFor, noteFor } from "../../../packages/github/src/staged.ts";
@@ -45,11 +46,15 @@ export interface RunRow {
   about: RunAbout | null;
   /** How many pictures went along. They are gone once it ended. */
   references?: number;
+  /** The team this run is a part of. */
+  teamId?: string | null;
+  /** What the project's own check said about the change. Only for a team's. */
+  check?: CheckResult | null;
   createdAt: string;
 }
 
-export type NewRun = Pick<RunRow, "id" | "prId" | "requestKey" | "instruction" | "mode" | "follows" | "model" | "agent" | "about" | "references" | "createdAt">;
-export type RunPatch = Partial<Pick<RunRow, "handle" | "state" | "stagedSha" | "reason" | "note" | "logUrl">>;
+export type NewRun = Pick<RunRow, "id" | "prId" | "requestKey" | "instruction" | "mode" | "follows" | "model" | "agent" | "about" | "references" | "teamId" | "createdAt">;
+export type RunPatch = Partial<Pick<RunRow, "handle" | "state" | "stagedSha" | "reason" | "note" | "logUrl" | "check">>;
 
 export interface RunStore {
   /** Refuses a repeated request key, and a second active run of the same mode on one PR. */
@@ -101,6 +106,10 @@ export interface RunView {
   references?: number;
   /** The earlier run it continues, whether or not it replaces it. */
   follows?: string;
+  /** The team it is a part of. */
+  team?: string;
+  /** What the project's own check said about the change. */
+  check?: CheckResult;
   logUrl?: string;
   /** Live progress, only while GitHub is being asked. */
   stages?: Stage[];
@@ -127,6 +136,8 @@ export const viewOf = (run: RunRow): RunView => ({
   ...placeOf(run),
   ...(run.references ? { references: run.references } : {}),
   ...(run.follows ? { follows: run.follows } : {}),
+  ...(run.teamId ? { team: run.teamId } : {}),
+  ...(run.check ? { check: run.check } : {}),
   ...(run.logUrl ? { logUrl: run.logUrl } : {}),
   createdAt: new Date(run.createdAt).toISOString(),
 });
@@ -171,6 +182,19 @@ export interface RunRequest {
   references?: unknown;
 }
 
+/** What a team adds to one of its runs. Never from a request. */
+export interface TeamPart {
+  id: string;
+  /** All the agent is told. The instruction is only what the user sees of it. */
+  text: string;
+  /** Everyone in the team: each needs its key before the first one starts. */
+  agents: AgentId[];
+  /** It goes on from the team's own change, so that must still be waiting. */
+  continues: boolean;
+  /** The team keeps its pictures until it ends, and lends them to one run at a time. */
+  pictures: { count: number; lend: (runId: string, place: string) => Promise<boolean> };
+}
+
 function checkedRequest(body: RunRequest) {
   const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
   const requestKey = typeof body.requestKey === "string" ? body.requestKey : "";
@@ -206,8 +230,13 @@ function checkVersion({ version = 0 }: SetupReport, { mode, model, references }:
   }
 }
 
-async function checkSetup(github: RunGitHub, home: { owner: string; repo: string }, agent: AgentId, update: string) {
+async function checkSetup(github: RunGitHub, home: { owner: string; repo: string }, agent: AgentId, update: string, team?: TeamPart) {
   const setup = await checkForkSetup(github, home.owner, home.repo);
+  if (team && setup.checks.some((c) => c.id === "workflow-file" && c.status === "ok") && (setup.version ?? 0) < TAKES_CHECK) {
+    throw new ApiError("setup_incomplete", `A team needs the newer PRPocket workflow, which can run your project's check. ${update}, merge it, then try again.`);
+  }
+  const without = team?.agents.find((id) => id !== agent && !readyFor(setup, id));
+  if (without) throw new ApiError("setup_incomplete", `${AGENTS[without].name} is in your team. ${missingFor(setup, without)}`);
   if (agent !== "claude" && (setup.version ?? 0) > 0 && setup.version! < TAKES_AGENT) {
     throw new ApiError("setup_incomplete", `${AGENTS[agent].name} needs the newer PRPocket workflow. ${update}, merge it, then try again.`);
   }
@@ -215,7 +244,7 @@ async function checkSetup(github: RunGitHub, home: { owner: string; repo: string
   return setup;
 }
 
-export async function startRun(deps: RunDeps, userId: string, prId: string, body: RunRequest): Promise<RunView> {
+export async function startRun(deps: RunDeps, userId: string, prId: string, body: RunRequest, team?: TeamPart): Promise<RunView> {
   const request = checkedRequest(body);
   const { mode } = request;
   const repeat = await deps.store.byRequestKey(userId, request.requestKey);
@@ -233,22 +262,26 @@ export async function startRun(deps: RunDeps, userId: string, prId: string, body
   const home = reading ? await readingHome(github, row, await github.getLogin()) : pull.head;
   if (!home) throw new ApiError("setup_incomplete", `${AGENTS[request.agent].name} reads in your own fork. Fork ${row.owner}/${row.repo} on GitHub first.`);
   const update = 'On the pull request, tap "A better workflow is available"';
-  const setup = await checkSetup(github, home, request.agent, update);
-  const from = await continued(deps, github, userId, prId, request, pull.head);
+  const setup = await checkSetup(github, home, request.agent, update, team);
+  const from = await continued(deps, github, userId, prId, request, pull.head, team);
   checkVersion(setup, request, from, update);
 
   // The agent can't open the original project's logs, so the errors go along with the task.
-  const instruction = request.instruction + (body.includeFailures === true ? await failuresOf(github, row, pull.headSha) : "");
+  const failures = body.includeFailures === true ? await failuresOf(github, row, pull.headSha) : "";
+  const instruction = request.instruction + failures;
   const about: RunAbout = { kind: "pr", owner: row.owner, repo: row.repo, number: row.number, title: pull.title };
-  return begin(deps, userId, prId, about, { ...request, instruction }, from, `${home.owner}/${home.repo}`, (adapter, task) =>
+  return begin(deps, userId, prId, about, { ...request, instruction }, from, `${home.owner}/${home.repo}`, team && { ...team, text: team.text + failures }, (adapter, task, references) =>
     reading
       ? adapter.read({ pr: row, home: { owner: home.owner, repo: home.repo }, sha: pull.headSha, instruction: task, model: request.model })
-      : adapter.dispatch({ pr: row, head: pull.head!, mode, start: from.start, instruction: task, model: request.model, references: request.references.length }),
+      : adapter.dispatch({ pr: row, head: pull.head!, mode, start: from.start, instruction: task, model: request.model, references, check: checked(mode, team) }),
   );
 }
 
+/** A machine has the last word on a team's change. Anyone else's AI has run the check itself, and a second run of it would double the wait. */
+const checked = (mode: RunMode, team?: TeamPart): boolean => mode === "change" && team !== undefined;
+
 /** The same for an issue: on a branch made for it in the user's own copy of the project. */
-export async function startIssueRun(deps: RunDeps, issues: Pick<IssueStore, "get" | "setBranch">, userId: string, issueId: string, body: RunRequest): Promise<RunView> {
+export async function startIssueRun(deps: RunDeps, issues: Pick<IssueStore, "get" | "setBranch">, userId: string, issueId: string, body: RunRequest, team?: TeamPart): Promise<RunView> {
   const request = checkedRequest(body);
   const { mode } = request;
   const repeat = await deps.store.byRequestKey(userId, request.requestKey);
@@ -258,17 +291,17 @@ export async function startIssueRun(deps: RunDeps, issues: Pick<IssueStore, "get
   const home = await readingHome(github, issue, await github.getLogin());
   if (!home) throw new ApiError("setup_incomplete", `${AGENTS[request.agent].name} works in your own fork. Fork ${issue.owner}/${issue.repo} on GitHub first.`);
   const update = 'On its page, tap "Update the workflow"';
-  const setup = await checkSetup(github, home, request.agent, update);
-  const from = await continued(deps, github, userId, issueId, request, issue.branch);
+  const setup = await checkSetup(github, home, request.agent, update, team);
+  const from = await continued(deps, github, userId, issueId, request, issue.branch, team);
   checkVersion(setup, request, from, update);
   const about: RunAbout = {
     kind: "issue", owner: issue.owner, repo: issue.repo, title: issue.title,
     ...(issue.ticket ? { ticket: issue.ticket.slice(issue.ticket.indexOf("/") + 1) } : { number: issue.number ?? undefined }),
   };
-  return begin(deps, userId, issueId, about, request, from, `${home.owner}/${home.repo}`, async (adapter, task) => {
+  return begin(deps, userId, issueId, about, request, from, `${home.owner}/${home.repo}`, team, async (adapter, task, references) => {
     // Only now is it certain that no other change is waiting on this branch.
     const head = (from.start || from.rival) && issue.branch ? { owner: issue.branch.owner, repo: issue.branch.repo, branch: issue.branch.branch } : await prepareBranch(github, issues, userId, issue, home, mode === "change");
-    const handle = await adapter.dispatch({ pr: { owner: issue.owner, repo: issue.repo, number: issue.number ?? 0 }, head, mode, start: from.start, instruction: task, model: request.model, references: request.references.length });
+    const handle = await adapter.dispatch({ pr: { owner: issue.owner, repo: issue.repo, number: issue.number ?? 0 }, head, mode, start: from.start, instruction: task, model: request.model, references, check: checked(mode, team) });
     return { ...handle, issue: nameOf(issue) };
   });
 }
@@ -283,11 +316,12 @@ interface Continued {
   rival?: RunRow;
 }
 
-async function continued(deps: RunDeps, github: RunGitHub, userId: string, prId: string, { follows, another }: { follows?: string; another: boolean }, head: HeadRef | null): Promise<Continued> {
+async function continued(deps: RunDeps, github: RunGitHub, userId: string, prId: string, { follows, another }: { follows?: string; another: boolean }, head: HeadRef | null, team?: TeamPart): Promise<Continued> {
   if (another) return { earlier: null, base: null, rival: await rivalOf(deps, github, userId, prId, head) };
   const earlier = follows === undefined ? null : await owned(deps, userId, follows);
   if (earlier && earlier.prId !== prId) throw noRun();
   const base = earlier && (await unpushed(deps, userId, earlier));
+  if (team?.continues && (!base || base.teamId !== team.id)) throw new ApiError("run_active", "The team's change is no longer waiting. It was pushed, discarded or taken further.");
   return { earlier, base, start: base && head ? await startFrom(github, base, head) : undefined };
 }
 
@@ -313,15 +347,17 @@ async function begin(
   { instruction, requestKey, mode, model, agent, references }: ReturnType<typeof checkedRequest>,
   { earlier, base, rival }: Continued,
   where: string,
-  dispatch: (adapter: WorkflowAdapter, task: string) => Promise<RunHandle>,
+  team: TeamPart | undefined,
+  dispatch: (adapter: WorkflowAdapter, task: string, references: number) => Promise<RunHandle>,
 ): Promise<RunView> {
-
+  const pictures = team?.pictures.count ?? references.length;
   const run: NewRun = {
     id: deps.newId(), prId, requestKey, instruction, mode,
     follows: base?.id ?? earlier?.id ?? null, about,
     model: model ?? null,
     agent: agent === "claude" ? null : agent,
-    references: references.length,
+    references: pictures,
+    ...(team ? { teamId: team.id } : {}),
     createdAt: new Date(deps.now()).toISOString(),
   };
   // A follow-up takes the place of the change it builds on, which comes back if this doesn't work out.
@@ -345,11 +381,12 @@ async function begin(
 
   let handle: RunHandle;
   try {
-    if (references.length && !(await deps.references.bind(userId, run.id, where, references))) {
+    if (pictures && !(await (team ? team.pictures.lend(run.id, where) : deps.references.bind(userId, run.id, where, references)))) {
       throw new ApiError("invalid_request", "The pictures are no longer on PRPocket's server. Add them again.");
     }
     const adapter = new WorkflowAdapter(await deps.github(), () => run.id, agent);
-    handle = await dispatch(adapter, earlier ? instruction + (mode === "ask" && base ? whereIs(base, agent) : "") + contextOf(earlier) : instruction);
+    const place = mode === "ask" && base ? whereIs(base, agent) : "";
+    handle = await dispatch(adapter, team ? team.text + place : earlier ? instruction + place + contextOf(earlier) : instruction, pictures);
   } catch (error) {
     const message = startFailure(error, where);
     await deps.store.update(userId, run.id, { state: "failed", reason: message.message });
@@ -435,9 +472,9 @@ async function owned(deps: RunDeps, userId: string, id: string): Promise<RunRow>
   return run;
 }
 
-/** The pictures are only for the time the agent works. */
+/** The pictures are only for the time the agent works. A team's stay for the next one, and go when the team ends. */
 async function dropReferences(deps: RunDeps, userId: string, run: RunRow): Promise<void> {
-  if (run.references && WORKING.includes(run.state)) await deps.references.drop(userId, run.id);
+  if (run.references && !run.teamId && WORKING.includes(run.state)) await deps.references.drop(userId, run.id);
 }
 
 async function save(deps: RunDeps, userId: string, run: RunRow, patch: RunPatch): Promise<RunRow> {
@@ -499,9 +536,10 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
       stagedSha: status.state === "staged" ? status.commitSha : null,
       reason: status.state === "failed" ? explainFailure(run.agent ?? "claude", status.reason) : null,
       note: "note" in status && status.note ? status.note : null,
+      ...("check" in status && status.check ? { check: status.check } : {}),
     });
   const work = { instruction: run.instruction, mode: run.mode, onIssue: run.about?.kind === "issue", follows: run.follows !== null };
-  const stages = nameStages(stagesOf(steps), work, status.state === "failed");
+  const stages = nameStages(stagesOf(steps, run.handle.check), work, status.state === "failed");
   return { ...(await withRelated(deps, userId, saved)), ...(status.state === "staged" || status.state === "answered" ? {} : { stages }) };
 }
 

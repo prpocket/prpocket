@@ -1,14 +1,18 @@
 // Looks at GitHub for users whose app is closed, and tells their phones what changed.
 import { AuthError } from "./auth.ts";
 import { type InboxDeps, refresh, type User } from "./inbox.ts";
+import type { TeamNews } from "./news.ts";
 import type { Choices } from "./notify.ts";
-import { type Notice, prNotices, readTooEarly, runNotice, SIGNED_OUT } from "./push.ts";
+import { type Notice, prNotices, readTooEarly, runNotice, SIGNED_OUT, teamNotice } from "./push.ts";
 import { getRun, type RunDeps } from "./runs.ts";
+import type { TeamLine } from "./team-work.ts";
 
 /** How often a user's pull requests are read. Claude's runs are followed on every turn. */
 export const INBOX_EVERY_MS = 5 * 60_000;
 /** Stop starting on users after this, before the function's own time limit. */
 export const BUDGET_MS = 80_000;
+/** The part of that for teams, so that a busy day of theirs leaves time for the rest. */
+const TEAM_BUDGET_MS = 40_000;
 const MAX_RUNS = 5;
 
 export interface WatchStore {
@@ -21,8 +25,17 @@ export interface WatchStore {
   choices(userId: string): Promise<Choices>;
 }
 
+/** Teams go on with the app closed, also for users without notifications. */
+export interface TeamWatch {
+  /** Takes the next team that works and whose turn it is, so that no other call takes it too. */
+  take(now: number): Promise<{ user: User; id: string } | null>;
+  /** `moved`: what it has to tell its user since then. */
+  advance(user: User, id: string): Promise<{ team: Pick<TeamLine, "id" | "prId" | "about">; moved?: TeamNews }>;
+}
+
 export interface WatchDeps {
   store: WatchStore;
+  teams: TeamWatch;
   inbox: (user: User) => InboxDeps;
   runs: (user: User) => RunDeps;
   send: (tokens: string[], notices: Notice[]) => Promise<{ gone: string[] }>;
@@ -31,6 +44,7 @@ export interface WatchDeps {
 
 export async function watch(deps: WatchDeps): Promise<void> {
   const start = deps.now();
+  await moveTeams(deps, start).catch((error) => console.error("could not move the teams on:", error instanceof Error ? error.message : error));
   while (deps.now() - start < BUDGET_MS) {
     const user = await deps.store.takeUser(deps.now());
     if (!user) return;
@@ -38,6 +52,22 @@ export async function watch(deps: WatchDeps): Promise<void> {
       await look(deps, user);
     } catch (error) {
       console.error("could not look for one user:", error instanceof Error ? error.message : error);
+    }
+  }
+}
+
+async function moveTeams({ store, teams, send, now }: WatchDeps, start: number): Promise<void> {
+  while (now() - start < TEAM_BUDGET_MS) {
+    const next = await teams.take(now());
+    if (!next) return;
+    const { user, id } = next;
+    try {
+      const { team, moved } = await teams.advance(user, id);
+      if (!moved || !(await store.choices(user.id)).claude.on) continue;
+      const tokens = await store.tokensOf(user.id);
+      if (tokens.length) await store.forget((await send(tokens, [teamNotice(team, moved)])).gone);
+    } catch (error) {
+      console.error("could not move a team on:", error instanceof Error ? error.message : error);
     }
   }
 }
