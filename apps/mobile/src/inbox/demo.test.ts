@@ -57,6 +57,14 @@ test("Claude seems to work, the change can be read and pushed, and the pull requ
   assert.ok(writes() > 0);
 });
 
+test("pictures go along, and a workflow that is too old for them can be seen", async () => {
+  const { demo } = world();
+  const ids = [await demo.addReference("/9j/", false), await demo.addReference("/9j/", true)].map((r) => r.id);
+  assert.notEqual(ids[0], ids[1]);
+  assert.equal((await demo.startRun("demo-c", "Do what the chat says", "k", { references: ids })).references, 2);
+  assert.equal((await demo.get("demo-e")).setup.version, 8);
+});
+
 test("two tries, follow-ups and answers behave like the real ones", async () => {
   const { demo, wait } = world();
   const second = await demo.startRun("demo-a", "Again", "k", { another: true });

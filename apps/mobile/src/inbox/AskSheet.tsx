@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { useAgent } from "../agent";
+import { useAgent, useSetup } from "../agent";
 import { useTheme } from "../theme";
 import { Icon, SectionTitle, text, TextButton } from "../ui";
 import { Composer } from "./Composer";
@@ -13,6 +13,7 @@ import { Sheet } from "./Sheet";
 import type { PrDetail, RunView } from "./types";
 import { useLogin } from "./useLogin";
 import { offerOf, usePicks } from "./usePicks";
+import { useReferences } from "./useReferences";
 import { useSend } from "./useSend";
 
 interface Props {
@@ -34,7 +35,7 @@ export function AskSheet({ pr, conversations, now, words, attached: own, onWords
   const { id: agentId, name: ai, limits } = useAgent();
   const merges = agentId === "claude";
   const theme = useTheme();
-  const { busy, error, send } = useSend();
+  const { busy, error, sending, send } = useSend();
   const [preview, setPreview] = useState(false);
   // Someone else's branch can only be asked about.
   const readOnly = pr.role === "reviewer";
@@ -43,6 +44,7 @@ export function AskSheet({ pr, conversations, now, words, attached: own, onWords
   const offer = useMemo(() => offerOf(pr, open, merges), [pr, open, merges]);
   const picks = usePicks(words, { offer, attached: own, onAttached, readOnly, setup: pr.setup });
   const { mode, attached, toggle } = picks;
+  const references = useReferences({ readOnly, setup: useSetup(pr.setup), workId: pr.id });
   const home = pr.home ?? pr.head;
 
   const instruction = buildInstruction(words, attached);
@@ -58,7 +60,7 @@ export function AskSheet({ pr, conversations, now, words, attached: own, onWords
     .slice(0, RECENT);
 
   const start = async () => {
-    const run = await send(pr.id, instruction, { mode, ...(picks.model ? { model: picks.model } : {}), includeFailures: has("checks") });
+    const run = await send(pr.id, instruction, { mode, ...(picks.model ? { model: picks.model } : {}), includeFailures: has("checks") }, references.items);
     if (run) onStarted(run);
   };
   const write = (next: string) => {
@@ -87,6 +89,8 @@ export function AskSheet({ pr, conversations, now, words, attached: own, onWords
         auto={picks.auto}
         attached={attached}
         onRemove={toggle}
+        references={readOnly ? undefined : references}
+        sending={sending}
         busy={busy}
         send={{ ready: canSend, onSend: () => void start() }}
       />

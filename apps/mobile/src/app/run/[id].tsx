@@ -199,6 +199,9 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
             {run.logUrl && badKey(run) && (
               <TextButton link label="Replace the key" icon="key" onPress={() => openLink(`${run.logUrl!.split("/actions/")[0]}/settings/secrets/actions`)} />
             )}
+            {run.references !== undefined && (
+              <Text style={[text.small, { color: theme.muted }]}>{working ? "Your pictures went along. PRPocket deletes them when this ends." : "Your pictures went along. PRPocket has deleted them."}</Text>
+            )}
             {model && <Text style={[text.small, { color: theme.muted }]}>Model: {model}</Text>}
             {run.logUrl && <TextButton link label="Run log on GitHub" icon="link-external" onPress={() => openLink(run.logUrl!)} />}
             {run.state === "failed" && run.replaces && <TextButton link label={`Open ${ai}'s earlier change`} icon="history" onPress={() => openRun(run.replaces!)} />}

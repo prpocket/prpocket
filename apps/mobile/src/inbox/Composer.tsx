@@ -10,7 +10,9 @@ import type { Attachment } from "./logic";
 import { ModeChoice } from "./ModeChoice";
 import { ModelChoice } from "./ModelChoice";
 import { type ModelPick, MODELS } from "./models";
+import { AddReferences, ReferenceNote, ReferenceStrip } from "./ReferenceStrip";
 import type { RunMode, RunModel } from "./types";
+import type { References } from "./useReferences";
 
 interface Props {
   words: string;
@@ -25,6 +27,10 @@ interface Props {
   auto?: RunModel;
   attached?: Attachment[];
   onRemove?: (attached: Attachment) => void;
+  /** Pictures and a video. Left out where none can go along. */
+  references?: References;
+  /** Which picture is on its way to the server. */
+  sending?: { at: number; of: number } | null;
   /** What it is about, above the words. */
   top?: ReactNode;
   busy: boolean;
@@ -40,7 +46,7 @@ const automatic = (ai: string): string => `picked for you: a lighter one for a q
 export function Composer(props: Props) {
   const { name: ai } = useAgent();
   const theme = useTheme();
-  const { mode, onMode, pick, auto, attached = [], send, busy } = props;
+  const { mode, onMode, pick, auto, attached = [], send, busy, references, sending } = props;
   const [open, setOpen] = useState<"mode" | "model" | null>(null);
   const flip = (which: "mode" | "model") => {
     feelChoice();
@@ -48,7 +54,7 @@ export function Composer(props: Props) {
   };
   // The line below the box says when the app picked it.
   const model = pick === "automatic" && !auto ? "Auto" : (MODELS.find((m) => m.model === (auto ?? pick))?.label ?? pick);
-  const ready = send?.ready === true && !busy;
+  const ready = send?.ready === true && !busy && references?.ready !== false;
   return (
     <View style={styles.all}>
       <View style={[styles.box, { backgroundColor: theme.card, borderColor: theme.agentMark }]}>
@@ -85,7 +91,9 @@ export function Composer(props: Props) {
             ))}
           </View>
         )}
+        {references && <ReferenceStrip references={references} busy={busy} />}
         <View style={styles.bar}>
+          {references && <AddReferences references={references} busy={busy} />}
           {onMode ? (
             <Pill icon={mode === "ask" ? "comment-discussion" : "pencil"} label={mode === "ask" ? "Just ask" : "Change code"} about={`What ${ai} may do`} open={open === "mode"} disabled={busy} onPress={() => flip("mode")} />
           ) : (
@@ -108,6 +116,12 @@ export function Composer(props: Props) {
           )}
         </View>
       </View>
+      {sending && (
+        <Text accessibilityLiveRegion="polite" style={[text.small, styles.said, { color: theme.muted }]}>
+          {sending.of === 1 ? "Sending the picture" : `Sending pictures, ${sending.at} of ${sending.of}`}
+        </Text>
+      )}
+      {references && !busy && <ReferenceNote references={references} />}
       {open === "mode" && onMode && (
         <ModeChoice
           mode={mode}

@@ -99,6 +99,7 @@ export function PullSheet({ issue, words, onWords, onClose, onStarted }: Props) 
           prId={issue.id}
           instruction={writeInstruction(draft)}
           options={{ mode: "ask", onIssue: true }}
+          pictures={setup}
           onClose={() => setAsking(false)}
           onStarted={onStarted}
         />
