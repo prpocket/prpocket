@@ -21,10 +21,11 @@ serve(async (request) => {
   const issues = issueStore(db);
   const deps: ProjectDeps = { store: projectStore(db), github };
   const tickets = { store: ticketStore(db), jira: publicJira(), github, issues };
-  const to = projectRoute(request.method, request.url);
+  const managing = manageRoute(request.method, request.url);
+  // projectRoute refuses what it doesn't know, so it only gets the rest.
+  const to = managing ?? projectRoute(request.method, request.url);
   if (to.name !== "remove" && to.name !== "disconnectJira") startGitHub(github);
   try {
-    const managing = manageRoute(request.method, request.url);
     if (managing) return json(await manage({ store: deps.store, github }, user, managing, async () => (await request.json().catch(() => null)) ?? {}));
     if (to.name === "list") {
       const [projects, started] = await Promise.all([listProjects(deps, user), issues.started(user.id)]);
