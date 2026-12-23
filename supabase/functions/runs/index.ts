@@ -19,7 +19,7 @@ serve(async (request) => {
       if (request.method === "GET" && action === "diff") return json(await getDiff(deps, user.id, id));
       if (request.method === "POST" && action === "discard") return json(await discardRun(deps, user.id, id));
       if (request.method === "POST" && action === "confirm") {
-        return json(await confirmRun(deps, user.id, id, await request.json().catch(() => ({}))));
+        return json(await confirmRun(deps, user.id, id, (await request.json().catch(() => null)) ?? {}));
       }
     }
     throw new ApiError("not_found", "no such endpoint");

@@ -21,6 +21,9 @@ function world() {
     fork: { owner: "me", repo: "app" } as null | { owner: string; repo: string },
     outdated: false,
     createFails: null as Error | null,
+    /** The other start got there first. */
+    madeMeanwhile: false,
+    moveFails: null as Error | null,
     startFails: null as Error | null,
     inputs: [] as Record<string, string>[],
     finished: false,
@@ -54,11 +57,15 @@ function world() {
     getDefaultBranch: async (owner: string) => (owner === "up" ? "dev" : "main"),
     getBranchSha: async (h: { owner: string; branch: string }) => state.branches[at(h)] ?? null,
     createBranch: async (h: { owner: string; branch: string }, sha: string) => {
+      if (state.madeMeanwhile) state.branches[at(h)] = sha;
       if (state.createFails) throw state.createFails;
       assert.equal(h.owner, "me", "never in the original project");
       state.branches[at(h)] = sha;
     },
-    fastForwardBranch: async (h: { owner: string; branch: string }, sha: string) => void (state.branches[at(h)] = sha),
+    fastForwardBranch: async (h: { owner: string; branch: string }, sha: string) => {
+      if (state.moveFails) throw state.moveFails;
+      state.branches[at(h)] = sha;
+    },
     deleteBranch: async (h: { owner: string; branch: string }, sha: string) => state.branches[at(h)] === sha && delete state.branches[at(h)],
     getFile: async () => `${state.outdated ? "" : `# ${WORKFLOW_VERSION}\n`}git switch -c "prpocket/fix-\${{ inputs.request_id }}"\n          persist-credentials: false\n`,
     getWorkflowState: async () => "active",
@@ -131,6 +138,26 @@ test("an unused branch follows the project, a used one is left where it is", asy
   state.branches["up:dev"] = "d3";
   await start();
   assert.equal(state.branches[`me:${NAME}`], "own:d2:c1");
+});
+
+test("a branch that can't be brought up to date is used as it is", async () => {
+  const { state, issue, start } = world();
+  state.startFails = new GitHubError("busy", 500);
+  await assert.rejects(start(), code("github_error"));
+  state.startFails = null;
+  state.branches["up:dev"] = "rewritten";
+  state.moveFails = new GitHubError("Update is not a fast forward", 422);
+  const run = await start();
+  assert.equal(run.state, "queued");
+  assert.deepEqual([state.branches[`me:${NAME}`], issue.branch!.baseSha], ["d1", "d1"]);
+});
+
+test("two starts at the same moment share one branch", async () => {
+  const { state, issue, start } = world();
+  state.createFails = new GitHubError("Reference already exists", 422);
+  state.madeMeanwhile = true;
+  assert.equal((await start()).state, "queued");
+  assert.deepEqual(issue.branch, { owner: "me", repo: "app", branch: NAME, baseSha: "d1" });
 });
 
 test("a question or a refused start never moves a branch that a finished change waits on", async () => {

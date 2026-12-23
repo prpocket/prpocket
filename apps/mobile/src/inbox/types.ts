@@ -125,7 +125,7 @@ export interface OneCommit {
 export interface PrFiles {
   /** The commit these files are from. Sent back with the review. */
   headSha: string;
-  files: { path: string; patch?: string; additions: number; deletions: number }[];
+  files: { path: string; patch?: string; additions: number; deletions: number; note?: string }[];
   truncated: boolean;
   url: string;
 }

@@ -22,6 +22,15 @@ export interface ChangedFile {
   patch?: string;
   status?: string;
   sha?: string;
+  /** Its name before, for a renamed or copied file. */
+  from?: string;
+}
+
+/** What the size and the patch of a file don't show. */
+export function noteFor({ from, status, note }: ChangedFile & { note?: string }): { note?: string } {
+  const moved = from === undefined ? undefined : `${status === "copied" ? "Copied" : "Renamed"} from ${from}.`;
+  const said = [moved, note].filter(Boolean).join(" ");
+  return said ? { note: said } : {};
 }
 
 const CREDIT = /^\s*(co-authored-by:.*(claude|anthropic)|.*generated with \[?claude code).*$/i;

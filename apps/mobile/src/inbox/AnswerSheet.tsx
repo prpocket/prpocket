@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useAuth } from "../auth/AuthProvider";
@@ -27,10 +27,14 @@ export function AnswerSheet({ issue, body, onBody, onClose, onDone }: Props) {
   const { signOut } = useAuth();
   const [busy, setBusy] = useState<CloseReason | "answer" | null>(null);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
+  // A double tap can open the question twice, and both can be answered with yes.
+  const sending = useRef(false);
   const words = body.trim();
   const claudes = issue.latestQuestion?.answer;
 
   const send = async (reason: CloseReason | null) => {
+    if (sending.current) return;
+    sending.current = true;
     setBusy(reason ?? "answer");
     setError(null);
     let posted = false;
@@ -48,6 +52,7 @@ export function AnswerSheet({ issue, body, onBody, onClose, onDone }: Props) {
       const message = e instanceof Error ? e.message : "Something went wrong.";
       setError({ code, message: posted ? `Your answer was posted, but the issue is still open. ${message}` : code === "network" ? `${message} It may have been posted all the same, so look on GitHub before you send it again.` : message });
       setBusy(null);
+      sending.current = false;
     }
   };
   const confirm = (reason: CloseReason | null) => {

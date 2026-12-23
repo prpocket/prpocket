@@ -45,6 +45,12 @@ test("a label the project doesn't have is never created", async () => {
   assert.deepEqual(state.calls, []);
 });
 
+test("a label called \".\" is refused before anything is written", async () => {
+  const { state, deps } = world();
+  await assert.rejects(changeLabels(deps, app, 12, { add: ["ui"], remove: ["."] }), code("invalid_request", /on GitHub/));
+  assert.deepEqual(state.calls, []);
+});
+
 test("private projects and unknown numbers are not found", async () => {
   const { state, deps } = world();
   assert.equal("isPrivate" in (await getLabels(deps, app, 12)), false);

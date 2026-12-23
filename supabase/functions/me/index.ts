@@ -12,7 +12,7 @@ serve(async (request) => {
   if (!userId) throw new AuthError("unauthenticated", "sign in again");
 
   if (new URL(request.url).pathname.endsWith("/push-token")) {
-    const { expoToken } = (await request.json().catch(() => ({}))) as { expoToken?: unknown };
+    const { expoToken } = ((await request.json().catch(() => null)) ?? {}) as { expoToken?: unknown };
     if (!isPushToken(expoToken)) throw new ApiError("invalid_request", "expoToken is not valid");
     if (request.method === "DELETE") {
       await removeDevice(db, userId, expoToken);

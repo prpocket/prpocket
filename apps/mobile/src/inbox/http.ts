@@ -21,26 +21,30 @@ export interface HttpOptions {
 
 /** Reading gives up after this, so a lost connection never looks like loading forever. A first sync is the slowest. */
 const READ_LIMIT_MS = 60_000;
+/** Longer than the server can work on anything, so by then the answer is lost, not late. */
+const WRITE_LIMIT_MS = 180_000;
 
 export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: HttpOptions): PrSource {
   async function call(path: string, method: "GET" | "POST" | "PUT" | "DELETE", payload?: unknown): Promise<unknown> {
     const token = await getToken();
     if (!token) throw new ApiError("unauthenticated", 401, "Please sign in again.");
     let response: Response;
-    // Anything that changes GitHub is left to finish: it may have worked, and must not be sent twice.
-    const limit = method === "GET" ? new AbortController() : null;
-    const timer = limit && setTimeout(() => limit.abort(), READ_LIMIT_MS);
+    const reading = method === "GET";
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), reading ? READ_LIMIT_MS : WRITE_LIMIT_MS);
     try {
       response = await send(`${supabaseUrl}/functions/v1${path}`, {
         method,
         headers: { Authorization: `Bearer ${token}`, ...(payload === undefined ? {} : { "Content-Type": "application/json" }) },
         ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
-        ...(limit ? { signal: limit.signal } : {}),
+        signal: limit.signal,
       });
     } catch {
-      throw new ApiError("network", 0, limit?.signal.aborted ? "PRPocket took too long to answer. Try again." : "Could not reach PRPocket. Check your connection.");
+      // Anything that changes GitHub may have worked, so it must not be sent again without looking.
+      const late = reading ? "PRPocket took too long to answer. Try again." : "PRPocket did not answer. Check what happened before you try again.";
+      throw new ApiError("network", 0, limit.signal.aborted ? late : "Could not reach PRPocket. Check your connection.");
     } finally {
-      if (timer) clearTimeout(timer);
+      clearTimeout(timer);
     }
     const body = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
     if (!response.ok) {

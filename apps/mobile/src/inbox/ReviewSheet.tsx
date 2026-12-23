@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useAuth } from "../auth/AuthProvider";
@@ -40,12 +40,16 @@ export function ReviewSheet({ pr, files, draft, onDraft, onClose, onReload, onPo
   const { signOut } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
+  // A double tap can open the question twice, and both can be answered with yes.
+  const sending = useRef(false);
   const { event } = draft;
   const body = draft.body.trim();
   const missing = event !== null && needsText(event) && !body;
   const moved = error?.code === "branch_moved";
 
   const post = async (chosen: ReviewEvent) => {
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -55,6 +59,7 @@ export function ReviewSheet({ pr, files, draft, onDraft, onClose, onReload, onPo
       if (code === "unauthenticated") void signOut();
       setError({ code, message: e instanceof Error ? e.message : "Something went wrong." });
       setBusy(false);
+      sending.current = false;
     }
   };
   const confirm = (chosen: ReviewEvent) => {

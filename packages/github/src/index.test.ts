@@ -263,6 +263,33 @@ test("fork files are decoded as UTF-8, and a missing one is null", async () => {
   assert.equal(await client.getFile("me", "app", "nope"), null);
 });
 
+test("an empty file is empty, and one too large to be sent is an error", async () => {
+  const read = (encoding: string) => fake(() => ({ json: { content: "", encoding } })).client.getFile("me", "app", "package.json");
+  assert.equal(await read("base64"), "");
+  await assert.rejects(() => read("none"), GitHubError);
+});
+
+test("a label that means a folder in an address never reaches GitHub", async () => {
+  const { calls, client } = fake(() => ({ json: [] }));
+  for (const label of [".", ".."]) await assert.rejects(() => client.removeLabel({ owner: "up", repo: "app", number: 1 }, label), GitHubError);
+  assert.equal(calls.length, 0);
+  await client.removeLabel({ owner: "up", repo: "app", number: 1 }, "area/ui #1");
+  assert.ok(calls[0].url.endsWith("/issues/1/labels/area%2Fui%20%231"));
+});
+
+test("hundreds of checks and statuses are all read", async () => {
+  const { client } = fake((c) => {
+    const page = Number(new URL(c.url).searchParams.get("page"));
+    const many = <T>(total: number, one: (n: number) => T) => Array.from({ length: Math.min(100, Math.max(0, total - (page - 1) * 100)) }, (_, i) => one((page - 1) * 100 + i));
+    if (c.url.includes("/check-runs")) return { json: { check_runs: many(410, (n) => ({ name: `c${n}`, status: "completed", conclusion: n === 409 ? "failure" : "success" })) } };
+    if (c.url.includes("/status")) return { json: { statuses: many(130, (n) => ({ context: `s${n}`, state: n === 129 ? "failure" : "success" })) } };
+    return { json: { workflow_runs: [] } };
+  });
+  const checks = await client.listChecks("up", "app", "abc");
+  assert.equal(checks.length, 540);
+  assert.deepEqual(checks.filter((c) => c.state === "failed").map((c) => c.name), ["c409", "s129"]);
+});
+
 test("workflow state and secret names are read; no permission means null", async () => {
   const ok = fake((c) =>
     c.url.includes("/secrets") ? { json: { secrets: [{ name: "A" }] } } : { json: { state: "active" } },
@@ -279,6 +306,7 @@ test("the agent's closing message is read from the run's annotations", async () 
   const notes = [{ title: "Node 20", message: "deprecated" }, { title: "PRPocket", message: " Nothing to do. " }];
   const { calls, client } = fake((c) => (c.url.endsWith("/jobs") ? { json: { jobs: [{ id: 9 }] } } : { json: notes }));
   assert.equal(await client.getRunNote("me", "app", 5), "Nothing to do.");
+  assert.match(calls[1].url, /per_page=100/);
   assert.deepEqual(calls.map((c) => new URL(c.url).pathname), ["/repos/me/app/actions/runs/5/jobs", "/repos/me/app/check-runs/9/annotations"]);
   assert.equal(await fake(() => ({ status: 403, json: { message: "no" } })).client.getRunNote("me", "app", 5), null);
 });

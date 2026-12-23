@@ -1,6 +1,7 @@
 // Reading and reviewing a pull request: conversations, the checkup, and what a review says before it is posted.
 import { type Attachment, buildInstruction, MAX_INSTRUCTION, plainText } from "./logic.ts";
 import type { CheckupItem, PrFiles, PrSummary, PrThread, ReviewEvent } from "./types.ts";
+import { showHidden } from "./visible.ts";
 
 /** Comments that belong together on one line of code, or a single general comment. */
 export interface Conversation {
@@ -96,7 +97,7 @@ export const isWorkflow = (path: string): boolean => path.startsWith(".github/wo
 
 /** What to know before approving. */
 export function approvalWarnings({ files, truncated }: Pick<PrFiles, "files" | "truncated">): string[] {
-  const workflows = files.filter((f) => isWorkflow(f.path)).map((f) => f.path.split("/").pop());
+  const workflows = files.filter((f) => isWorkflow(f.path)).map((f) => showHidden(f.path.split("/").pop() ?? ""));
   const more = workflows.length > 3 ? ` and ${workflows.length - 3} more` : "";
   return [
     ...(workflows.length > 0 ? [`This changes what runs automatically in the repository: ${workflows.slice(0, 3).join(", ")}${more}.`] : []),
@@ -116,6 +117,6 @@ export const REVIEW_ACTION: Record<ReviewEvent, { label: string; ask: string; do
 export function confirmReview(event: ReviewEvent, pr: Pick<PrSummary, "owner" | "repo" | "number" | "title">, files: Pick<PrFiles, "files" | "truncated">) {
   return {
     title: `${REVIEW_ACTION[event].ask} ${pr.owner}/${pr.repo} #${pr.number}?`,
-    message: [`"${pr.title}"`, ...(event === "approve" ? approvalWarnings(files) : []), "Your review is posted publicly on GitHub as you."].join("\n\n"),
+    message: [`"${showHidden(pr.title)}"`, ...(event === "approve" ? approvalWarnings(files) : []), "Your review is posted publicly on GitHub as you."].join("\n\n"),
   };
 }

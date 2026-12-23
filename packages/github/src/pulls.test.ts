@@ -88,6 +88,8 @@ test("a PR's files are read page by page, up to a limit", async () => {
   assert.deepEqual([three.files.length, three.truncated], [3, false]);
   const many = await pages(9).client.listFiles(pr);
   assert.deepEqual([many.files.length, many.truncated], [3, true]);
+  const moved = fake(() => ({ json: [{ ...file, status: "renamed", previous_filename: "old.ts" }] }));
+  assert.equal((await moved.client.listFiles(pr)).files[0].from, "old.ts");
 });
 
 test("a review names the commit, and is sent once even when GitHub fails", async () => {

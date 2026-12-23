@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { failureReason, type JobStep } from "../../../../packages/agents/src/stages.ts";
 import { buildInstruction, MAX_INSTRUCTION } from "./logic.ts";
 import { isQuestion, nextStep } from "./next.ts";
 import type { CheckupItem, PrCheck, PrDetail, PrThread, Reviewer, RunView } from "./types.ts";
@@ -17,6 +18,7 @@ const pr = (more: Partial<PrDetail> = {}): PrDetail => ({
 });
 const theirs = (more: Partial<PrDetail> = {}) => pr({ role: "reviewer", author: "ann", ...more });
 const one = { wanted: true, commits: 3, message: "" };
+const failedAt = (name: string): JobStep => ({ name, status: "completed", conclusion: "failure", startedAt: null, completedAt: null });
 
 type Row = [name: string, pr: PrDetail, run: RunView | null, title: string, action?: string, checkup?: CheckupItem[]];
 const rows: Row[] = [
@@ -24,6 +26,9 @@ const rows: Row[] = [
   ["staged beats all", pr({ badges: ["conflict", "needs_reply"] }), run("staged"), "Read Claude's change", "run"],
   ["bad token", pr(), run("failed", "save it again as CLAUDE_CODE_OAUTH_TOKEN."), "Replace the Claude token", "run"],
   ["hiccup", pr(), run("failed", "GitHub never started the run."), "Try Claude again", "ask"],
+  ["stopped", pr(), run("failed", failureReason("timed_out", [])), "Try Claude again", "ask"],
+  ["GitHub's problem", pr(), run("failed", failureReason("failure", [failedAt("Set up job")])), "Try Claude again", "ask"],
+  ["default branch", pr(), run("failed", failureReason("failure", [failedAt("Refuse the default branch")])), "Use another branch", "run"],
   ["Claude explained", pr(), run("failed", "Claude said: rate limit tests are flaky"), "Read why Claude changed nothing", "run"],
   ["failed, no reason", pr(), run("failed"), "Look at the failed run", "run"],
   ["old failure", pr(), run("failed", "x", { createdAt: ago(30) }), "Wait for a maintainer"],

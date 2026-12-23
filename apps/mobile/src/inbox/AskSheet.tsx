@@ -69,7 +69,8 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
   return (
     <Sheet
       title="Ask Claude"
-      onClose={onClose}
+      // Stays open while sending, so the answer is never missed.
+      onClose={() => !busy && onClose()}
       action={
         <Pressable
           accessibilityRole="button"
