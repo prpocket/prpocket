@@ -87,6 +87,7 @@ export const samplePrSource: PrSource = {
   openIssue: noDetails,
   listIssues: noDetails,
   getIssue: noDetails,
+  getPullDraft: noDetails,
   forgetIssue: noDetails,
   answerIssue: noDetails,
   closeIssue: noDetails,

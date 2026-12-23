@@ -348,6 +348,16 @@ export interface IssueView extends ProjectRef {
   latestQuestion?: RunView;
 }
 
+/** A start for the text of a pull request that is about to be opened. */
+export interface PullDraft {
+  title: string;
+  body: string;
+  /** Whether `body` is the project's own template. */
+  template: boolean;
+  /** GitHub's page for opening it, without the text. */
+  url: string;
+}
+
 /** An issue the user started on. */
 export interface StartedIssue extends ProjectRef {
   id: string;
@@ -426,6 +436,7 @@ export interface PrSource extends TicketSource {
   openPull(project: ProjectRef, number: number): Promise<{ id: string }>;
   openIssue(project: ProjectRef, number: number): Promise<{ id: string }>;
   getIssue(id: string): Promise<IssueView>;
+  getPullDraft(id: string): Promise<PullDraft>;
   /** Takes it off the user's list. Its branch is deleted only when nothing was pushed to it. */
   forgetIssue(id: string): Promise<void>;
   /** Posts it on GitHub as the user. */

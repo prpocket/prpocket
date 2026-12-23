@@ -16,6 +16,8 @@ import { isActive, plainText, runLabel, timeAgo } from "../../inbox/logic";
 import { LongText } from "../../inbox/LongText";
 import { ManageSheet } from "../../inbox/ManageSheet";
 import { PagePreview } from "../../inbox/PagePreview";
+import type { PullText } from "../../inbox/pull-text";
+import { PullSheet } from "../../inbox/PullSheet";
 import { knownNow } from "../../inbox/remember";
 import { prSource } from "../../inbox/source";
 import { TicketStatus } from "../../inbox/TicketsCard";
@@ -43,8 +45,9 @@ export default function IssueScreen() {
   const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
-  const [sheet, setSheet] = useState<"claude" | "answer" | "manage" | null>(null);
+  const [sheet, setSheet] = useState<"claude" | "answer" | "manage" | "pull" | null>(null);
   const [draft, setDraft] = useState("");
+  const [pullText, setPullText] = useState<PullText | null>(null);
   const [removing, setRemoving] = useState(false);
   const [opening, setOpening] = useState(false);
 
@@ -197,9 +200,9 @@ export default function IssueScreen() {
           <Card>
             <Text style={[text.strong, { color: theme.text }]}>Your change is pushed</Text>
             <Text style={[text.small, { color: theme.muted }]}>
-              It is on {issue.branch} in your fork. Open the pull request on GitHub, fill in what the project asks for, and {ticket ? `keep “${ticket.key}” at the start of the title` : `mention “Fixes #${issue.number}”`}. It then appears under My PRs.
+              It is on {issue.branch} in your fork. Write what the pull request says, then open it on GitHub. It then appears under My PRs.
             </Text>
-            <Button icon="git-pull-request" label="Open the pull request" onPress={() => openLink(issue.openUrl!)} />
+            <Button icon="git-pull-request" label="Write the pull request" onPress={() => setSheet("pull")} />
           </Card>
         )}
         {[latestRun, latestQuestion].map(
@@ -290,6 +293,18 @@ export default function IssueScreen() {
           onClose={(changed) => {
             setSheet(null);
             if (changed) void load();
+          }}
+        />
+      )}
+      {sheet === "pull" && (
+        <PullSheet
+          issue={issue}
+          words={pullText}
+          onWords={setPullText}
+          onClose={() => setSheet(null)}
+          onStarted={(run) => {
+            setSheet(null);
+            openRun(run);
           }}
         />
       )}

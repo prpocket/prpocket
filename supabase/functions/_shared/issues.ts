@@ -216,14 +216,15 @@ export async function prepareBranch(
   return head;
 }
 
-export type IssueRoute = { name: "detail" | "forget" | "startRun" | "setup" | "answer" | "close"; id: string };
+export type IssueRoute = { name: "detail" | "forget" | "startRun" | "setup" | "answer" | "close" | "pull"; id: string };
 
-/** `/issues/:id`, and `/runs`, `/setup`, `/comments` or `/close` after that. */
+/** `/issues/:id`, and `/runs`, `/setup`, `/comments`, `/close` or `/pull` after that. */
 export function issueRoute(method: string, url: string): IssueRoute {
   const parts = new URL(url).pathname.split("/").filter(Boolean);
   const [id, action, extra] = parts.slice(parts.indexOf("issues") + 1);
   if (id && !extra) {
     if (method === "GET" && !action) return { name: "detail", id };
+    if (method === "GET" && action === "pull") return { name: "pull", id };
     if (method === "DELETE" && !action) return { name: "forget", id };
     if (method === "POST" && action === "runs") return { name: "startRun", id };
     if (method === "POST" && action === "setup") return { name: "setup", id };

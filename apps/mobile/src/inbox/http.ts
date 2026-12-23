@@ -1,7 +1,7 @@
 // The real data source, following docs/API.md sections 4 and 5.
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
 import { ticketCalls } from "./ticketsHttp.ts";
-import type { Board, CheckupItem, IssuePage, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, ProjectRef, ProjectView, PrSource, RunDiff, RunHistory, RunView, StartedIssue } from "./types.ts";
+import type { Board, CheckupItem, IssuePage, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, PullDraft, ProjectRef, ProjectView, PrSource, RunDiff, RunHistory, RunView, StartedIssue } from "./types.ts";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -119,6 +119,11 @@ export function httpPrSource({ supabaseUrl, getToken, onWrite, onWritten, fetch:
       const issue = (await call(`/issues/${encodeURIComponent(id)}`, "GET")) as IssueView | null;
       if (!Array.isArray(issue?.comments) || typeof issue.setup?.ready !== "boolean") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return issue;
+    },
+    async getPullDraft(id) {
+      const draft = (await call(`/issues/${encodeURIComponent(id)}/pull`, "GET")) as PullDraft | null;
+      if (typeof draft?.body !== "string" || typeof draft.title !== "string" || typeof draft.url !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return draft;
     },
     async forgetIssue(id) {
       await call(`/issues/${encodeURIComponent(id)}`, "DELETE");

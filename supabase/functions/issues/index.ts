@@ -5,6 +5,7 @@ import { toApiError } from "../_shared/inbox.ts";
 import { forgetIssue, getIssue, type IssueDeps, issueRoute, storedWork } from "../_shared/issues.ts";
 import { issueStore } from "../_shared/issues-store.ts";
 import { publicJira } from "../_shared/jira.ts";
+import { draftPull } from "../_shared/pull-draft.ts";
 import { startIssueRun } from "../_shared/runs.ts";
 import { openSetupPull } from "../_shared/setup-pull.ts";
 import { answerIssue, closeIssue } from "../_shared/triage.ts";
@@ -21,6 +22,7 @@ serve(async (request) => {
   if (to.name === "detail") startGitHub(github);
   try {
     if (to.name === "detail") return json(await getIssue(deps, user, to.id));
+    if (to.name === "pull") return json(await draftPull(deps, user, to.id));
     if (to.name === "startRun") return json(await startIssueRun(runs, store, user.id, to.id, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "setup") {
       // Claude works in the user's own copy, as it does when they read someone else's pull request.
