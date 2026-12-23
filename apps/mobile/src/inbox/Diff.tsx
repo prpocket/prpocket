@@ -68,7 +68,7 @@ export function DiffFile({ file, wrap, closed = false }: { file: File; wrap: boo
 
 const SIGN: Record<DiffLine["kind"], string> = { add: "+", del: "−", context: " ", hunk: "", note: "" };
 
-export const Line = memo(function Line({ line, wrap = false }: { line: DiffLine; wrap?: boolean }) {
+export const Line = memo(function Line({ line, wrap = false, selectable = true }: { line: DiffLine; wrap?: boolean; selectable?: boolean }) {
   const { diff, text: plain, muted } = useTheme();
   const [background, color] =
     line.kind === "add" ? [diff.add, diff.addText]
@@ -79,7 +79,7 @@ export const Line = memo(function Line({ line, wrap = false }: { line: DiffLine;
     <View style={[styles.line, { backgroundColor: background }]}>
       <Text style={[styles.gutter, { color: muted }]}>{line.number ?? ""}</Text>
       <Text style={[styles.sign, { color }]}>{SIGN[line.kind]}</Text>
-      <Text selectable style={[styles.code, wrap && styles.grow, { color }]}>
+      <Text selectable={selectable} style={[styles.code, wrap && styles.grow, { color }]}>
         {line.text || " "}
       </Text>
     </View>

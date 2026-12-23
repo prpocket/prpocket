@@ -1,5 +1,5 @@
 // The frame of every screen: content scrolls under the glass bars at the top and the bottom.
-import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import { createContext, type ReactNode, type Ref, useContext, useMemo, useState } from "react";
 import { Platform, ScrollView, type ScrollViewProps, SectionList, type SectionListProps, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -42,7 +42,7 @@ export function PageScroll({ contentContainerStyle, ...props }: ScrollViewProps)
   return <ScrollView contentInsetAdjustmentBehavior="automatic" {...props} contentContainerStyle={[contentContainerStyle, { paddingBottom }]} />;
 }
 
-export function PageList<Item, Section>({ contentContainerStyle, ...props }: SectionListProps<Item, Section>) {
+export function PageList<Item, Section>({ contentContainerStyle, ...props }: SectionListProps<Item, Section> & { ref?: Ref<SectionList<Item, Section>> }) {
   const paddingBottom = useBottom(contentContainerStyle);
   return <SectionList contentInsetAdjustmentBehavior="automatic" {...props} contentContainerStyle={[contentContainerStyle, { paddingBottom }]} />;
 }

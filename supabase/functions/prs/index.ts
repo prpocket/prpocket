@@ -4,6 +4,7 @@ import { branchDeps, requireUser, userGitHub } from "../_shared/context.ts";
 import { getPr, listPrs, refresh, route, toApiError, type InboxDeps } from "../_shared/inbox.ts";
 import { inboxStore } from "../_shared/inbox-store.ts";
 import { getCheckup } from "../_shared/checkup.ts";
+import { replyToConversation, resolveConversation } from "../_shared/conversations.ts";
 import { getFiles, submitReview } from "../_shared/reviews.ts";
 import { squash } from "../_shared/one-commit.ts";
 import { startRun } from "../_shared/runs.ts";
@@ -23,6 +24,8 @@ serve(async (request) => {
     if (to.name === "refresh") return json(await refresh(inbox, user));
     if (to.name === "files") return json(await getFiles(inbox, user, to.id));
     if (to.name === "review") return json(await submitReview(inbox, user, to.id, (await request.json().catch(() => null)) ?? {}));
+    if (to.name === "reply") return json(await replyToConversation(inbox.store, github, user, to, (await request.json().catch(() => null)) ?? {}));
+    if (to.name === "resolve") return json(await resolveConversation(inbox.store, github, user, to, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "squash") return json(await squash(runs, user.id, to.id, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "checkup") return json(await getCheckup(inbox, user, to.id));
     if (to.name === "setup") return json(await openSetupPull({ pr: runs.anyPr, github }, user.id, to.id));

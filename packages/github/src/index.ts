@@ -7,7 +7,8 @@ import type {
 import type { ForkInspector } from "../../agents/src/setup.ts";
 import type { JobStep } from "../../agents/src/stages.ts";
 import { filterBy, type IssueFilter, type IssuePage, ISSUES_QUERY, toIssuePage, type Board, BOARD_QUERY, countsQuery, type ProjectCounts, toBoard, toCounts } from "./board.ts";
-import { type Conversation, CONVERSATIONS_QUERY, toConversation } from "./conversations.ts";
+import { type Conversation, CONVERSATIONS_QUERY, RESOLVE, THREAD_QUERY, toConversation, toThread, UNRESOLVE } from "./conversations.ts";
+import type { LineComment } from "./diff-lines.ts";
 import { canTriage, type Label, type LabelChoice, LABELS_QUERY, toLabelChoice } from "./labels.ts";
 import { MANAGE_QUERY, type ManagedItem, PEOPLE_QUERY, type Person, toManagedItem, toPeople, toWaitingRuns, type WaitingRun } from "./manage.ts";
 import { ISSUE_QUERY, type IssueDetail, toIssueDetail } from "./issues.ts";
@@ -120,6 +121,10 @@ export interface PullComment {
   resolved?: boolean;
   /** The code it was about has changed since. */
   outdated?: boolean;
+  /** Only for inline comments: the conversation's own id, and what the user may do in it. */
+  thread?: string;
+  canReply?: boolean;
+  canResolve?: boolean;
 }
 
 export interface PullCommit {
@@ -667,6 +672,31 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     return { conversations, complete: false, canTriage: onTeam };
   }
 
+  /** One review conversation. Null when it isn't on this pull request, or the user can't see it. */
+  async getThread(pr: PrRef, thread: string): Promise<Conversation | null> {
+    const variables = { owner: pr.owner, repo: pr.repo, number: pr.number, thread };
+    const { json, headers } = await this.send("POST", "/graphql", { query: THREAD_QUERY, variables }, true);
+    const { data, errors } = (json ?? {}) as { data?: unknown; errors?: GraphQLError[] };
+    const found = toThread(data);
+    if (found || (data && !errors?.length) || errors?.some((e) => e.type === "NOT_FOUND")) return found;
+    throw graphQLFailure(errors, headers);
+  }
+
+  /** Answers a review conversation, named by its first comment, as the user. */
+  async replyToComment(pr: PrRef, commentId: string, body: string): Promise<string> {
+    const data = await this.request("POST", `${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}/comments/${seg(commentId)}/replies`, { body });
+    return str(data, "html_url");
+  }
+
+  async setResolved(thread: string, resolved: boolean): Promise<void> {
+    const { json, headers } = await this.send("POST", "/graphql", { query: resolved ? RESOLVE : UNRESOLVE, variables: { thread } });
+    const { data, errors } = (json ?? {}) as { data?: unknown; errors?: GraphQLError[] };
+    if (data && !errors?.length) return;
+    const failure = graphQLFailure(errors, headers);
+    const refused = !failure.rateLimited && errors?.some((e) => e.type === "FORBIDDEN" || e.type === "NOT_FOUND");
+    throw refused ? new GitHubError(failure.message, 403) : failure;
+  }
+
   /** What is open in a project. Null when there is no such project, or the user can't see it. */
   async getBoard(owner: string, repo: string, after: string | null = null): Promise<Board | null> {
     // Two requests at once, because one for both takes GitHub about a second longer.
@@ -803,11 +833,13 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   }
 
   /** Posts a review as the user, on the commit they read. Answers its address. */
-  async createReview(pr: PrRef, review: { event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT"; body: string; commitId: string }): Promise<string> {
+  async createReview(pr: PrRef, review: { event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT"; body: string; commitId: string; comments?: LineComment[] }): Promise<string> {
+    const comments = review.comments ?? [];
     const data = await this.request("POST", `${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}/reviews`, {
       event: review.event,
       commit_id: review.commitId,
-      ...(review.body ? { body: review.body } : {}),
+      ...(review.body || comments.length > 0 ? { body: review.body } : {}),
+      ...(comments.length > 0 ? { comments } : {}),
     });
     return str(data, "html_url");
   }

@@ -4,6 +4,7 @@ import { GitHubError } from "../../../packages/github/src/index.ts";
 import { ApiError } from "./errors.ts";
 import type { InboxDeps, PrRow } from "./inbox.ts";
 import { getFiles, MAX_REVIEW, ownPrOnly, submitReview } from "./reviews.ts";
+import { MAX_COMMENTS, MAX_LINE_COMMENT } from "./line-comments.ts";
 import { getDiff, startRun, type RunDeps } from "./runs.ts";
 import { openSetupPull } from "./setup-pull.ts";
 import { updateBranch } from "./update-branch.ts";
@@ -39,7 +40,7 @@ function world(over: { role?: PrRow["role"]; heads?: string[]; files?: ReturnTyp
 
 test("the files come with the commit they belong to", async () => {
   assert.deepEqual(await getFiles(world().deps, me, PR), {
-    headSha: "sha1", files: [{ path: "a.ts", additions: 1, deletions: 0, patch: "@@" }], truncated: false, url: "https://github.com/up/app/pull/7/files",
+    headSha: "sha1", files: [{ path: "a.ts", additions: 1, deletions: 0, patch: "@@" }], truncated: false, url: "https://github.com/up/app/pull/7/files", lineComments: MAX_COMMENTS,
   });
   // A push while reading: read again, and give up when it keeps moving.
   assert.equal((await getFiles(world({ heads: ["a", "b", "b"] }).deps, me, PR)).headSha, "b");
@@ -97,6 +98,36 @@ test("a review that makes no sense, or is of an older version, is never sent", a
   const own = world({ role: "author" });
   await assert.rejects(submitReview(own.deps, me, PR, { event: "approve", headSha: "sha1" }), code("invalid_request", /your own/));
   assert.equal(own.built(), 0);
+});
+
+const PATCH = "@@ -3,2 +3,2 @@\n a\n-b\n+c";
+const on = (line: unknown, side: unknown = "RIGHT", body: unknown = "Why?", path: unknown = "a.ts") => ({ path, line, side, body });
+
+test("comments on lines go out in one request with the review", async () => {
+  const { deps, posted } = world({ files: [file("a.ts", PATCH)] });
+  await submitReview(deps, me, PR, { event: "comment", headSha: "sha1", comments: [on(4, "RIGHT", " Why? \n"), { ...on(4, "LEFT"), extra: 1 }, on(3)] });
+  assert.deepEqual(posted, [{ event: "COMMENT", body: "", commitId: "sha1", comments: [on(4), on(4, "LEFT"), on(3)] }]);
+});
+
+test("a comment that isn't on a line the user read is refused, and nothing is posted", async () => {
+  const send = async (comments: unknown, over: Parameters<typeof world>[0] = {}, event = "approve") => {
+    const { deps, posted } = world({ files: [file("a.ts", PATCH), file("big.ts")], ...over });
+    await assert.rejects(submitReview(deps, me, PR, { event, headSha: "sha1", comments }), (e) => {
+      assert.ok(e instanceof ApiError);
+      assert.equal(e.code, over.heads ? "branch_moved" : "invalid_request");
+      return true;
+    });
+    assert.deepEqual(posted, []);
+  };
+  for (const wrong of [on(5), on(2), on(3, "MIDDLE"), on("4"), on(0), on(4.5), on(4, "RIGHT", " "), on(4, "RIGHT", "x".repeat(MAX_LINE_COMMENT + 1)), on(4, "RIGHT", "?", "b.ts"), on(4, "RIGHT", "?", "big.ts"), null, "x"]) {
+    await send([on(4), wrong]);
+  }
+  await send("a.ts");
+  await send(Array.from({ length: MAX_COMMENTS + 1 }, () => on(4)));
+  await send([on(4)], { heads: ["sha2"] });
+  // GitHub needs words for this one, whatever the lines say.
+  await send([on(4)], {}, "request_changes");
+  await send([], {}, "comment");
 });
 
 test("GitHub's refusals say what to do, and nothing is sent twice", async () => {

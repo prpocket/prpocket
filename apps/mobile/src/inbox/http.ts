@@ -202,10 +202,16 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
       if (!Array.isArray(found?.files) || typeof found.headSha !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return found;
     },
-    async submitReview(prId, event, body, headSha) {
-      const review = (await call(`/prs/${encodeURIComponent(prId)}/review`, "POST", { event, body, headSha })) as { url: string } | null;
+    async submitReview(prId, event, body, headSha, comments = []) {
+      const review = (await call(`/prs/${encodeURIComponent(prId)}/review`, "POST", { event, body, headSha, ...(comments.length > 0 ? { comments } : {}) })) as { url: string } | null;
       if (typeof review?.url !== "string") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return review;
+    },
+    async replyTo(prId, thread, body) {
+      await call(`/prs/${encodeURIComponent(prId)}/conversations/${encodeURIComponent(thread)}/reply`, "POST", { body });
+    },
+    async setResolved(prId, thread, resolved) {
+      await call(`/prs/${encodeURIComponent(prId)}/conversations/${encodeURIComponent(thread)}/resolve`, "POST", { resolved });
     },
     async getCheckup(prId) {
       const checkup = (await call(`/prs/${encodeURIComponent(prId)}/checkup`, "GET")) as { items: CheckupItem[] } | null;

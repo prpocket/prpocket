@@ -406,7 +406,7 @@ async function conversationsFor(github: InboxGitHub, row: PrRow): Promise<{ conv
 
 const gone = () => new ApiError("not_found", "no such pull request");
 
-export async function storedPr(deps: InboxDeps, user: User, id: string): Promise<PrRow> {
+export async function storedPr(deps: { store: Pick<InboxStore, "getRow"> }, user: User, id: string): Promise<PrRow> {
   const row = UUID.test(id) ? await deps.store.getRow(user.id, id) : null;
   if (!row) throw gone();
   return row;
@@ -479,6 +479,7 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
 export type Route = { name: "list"; cursor: string | null; role: Role } | { name: "refresh" } | { name: "detail"; id: string }
   | { name: "files"; id: string }
   | { name: "review"; id: string }
+  | { name: "reply" | "resolve"; id: string; thread: string }
   | { name: "checkup"; id: string }
   | { name: "squash"; id: string }
   | { name: "startRun"; id: string }
@@ -503,6 +504,9 @@ export function route(method: string, url: string): Route {
     if (method === "POST" && rest.length === 2 && rest[1] === "review") return { name: "review", id: rest[0] };
     if (method === "POST" && rest.length === 2 && rest[1] === "squash") return { name: "squash", id: rest[0] };
     if (method === "GET" && rest.length === 2 && rest[1] === "checkup") return { name: "checkup", id: rest[0] };
+    if (method === "POST" && rest.length === 4 && rest[1] === "conversations" && (rest[3] === "reply" || rest[3] === "resolve")) {
+      return { name: rest[3], id: rest[0], thread: rest[2] };
+    }
     if (method === "GET" && rest.length === 1) return { name: "detail", id: rest[0] };
   }
   throw new ApiError("not_found", "no such endpoint");

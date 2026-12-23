@@ -97,6 +97,9 @@ test("a review names the commit, and is sent once even when GitHub fails", async
   assert.equal(await ok.client.createReview(pr, { event: "APPROVE", body: "", commitId: "abc" }), "https://github.com/up/app/pull/7#r1");
   assert.deepEqual(ok.sent, [{ method: "POST", body: { event: "APPROVE", commit_id: "abc" } }]);
   assert.equal(ok.urls[0], "https://api.github.com/repos/up/app/pulls/7/reviews");
+  const comments = [{ path: "a.ts", line: 4, side: "LEFT" as const, body: "Why?" }];
+  await ok.client.createReview(pr, { event: "COMMENT", body: "", commitId: "abc", comments });
+  assert.deepEqual(ok.sent[1].body, { event: "COMMENT", commit_id: "abc", body: "", comments });
   const down = fake(() => ({ status: 502 }));
   await assert.rejects(() => down.client.createReview(pr, { event: "COMMENT", body: "hi", commitId: "abc" }), GitHubError);
   assert.equal(down.sent.length, 1);

@@ -1,16 +1,20 @@
-import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { Redirect, router, Stack, useLocalSearchParams, usePreventRemove } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, type ListViewToken, Pressable, type SectionList, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
-import { FileHeader, Line, OPEN_LINES } from "../../../inbox/Diff";
 import { solidHeader } from "../../../header";
+import { FileHeader, OPEN_LINES } from "../../../inbox/Diff";
+import { DiffRow } from "../../../inbox/DiffRow";
 import { Dock, DockBar } from "../../../inbox/DockBar";
+import { commentOn, countComments, type DraftComment, isUnsent, NO_DRAFT, placeAgain, putComment, spotOf } from "../../../inbox/draft";
+import { FilesSheet } from "../../../inbox/FilesSheet";
 import { ApiError } from "../../../inbox/http";
+import { LineSheet } from "../../../inbox/LineComment";
 import { type DiffLine, parsePatch } from "../../../inbox/logic";
 import { REVIEW_ACTION } from "../../../inbox/review";
-import { type Draft, ReviewSheet } from "../../../inbox/ReviewSheet";
+import { ReviewSheet } from "../../../inbox/ReviewSheet";
 import { prSource } from "../../../inbox/source";
 import type { PrDetail, PrFiles, ReviewEvent } from "../../../inbox/types";
 import { PageList, Screen } from "../../../page";
@@ -19,7 +23,12 @@ import { Icon, openLink, text, TextButton } from "../../../ui";
 
 /** With more files than this, all start closed. */
 const HANDFUL = 5;
-const NO_DRAFT: Draft = { event: null, body: "" };
+type File = PrFiles["files"][number];
+interface Section {
+  key: string;
+  file: File;
+  data: DiffLine[];
+}
 
 /** The lines of every open file, by path. Closed files are not parsed. */
 function openAtFirst({ files }: PrFiles): Map<string, DiffLine[]> {
@@ -43,9 +52,33 @@ export default function FilesScreen() {
   const [files, setFiles] = useState<PrFiles | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Map<string, DiffLine[]>>(new Map());
+  /** What was in each file the user marked as viewed, so one that changes since is new again. */
+  const [viewed, setViewed] = useState<ReadonlyMap<string, string>>(new Map());
+  /** The list begins at this file. A new `turn` starts it over, even at the same file. */
+  const [start, setStart] = useState({ index: 0, turn: 0 });
+  const [choosing, setChoosing] = useState(false);
   const [draft, setDraft] = useState(NO_DRAFT);
+  /** The line whose comment is open. */
+  const [spot, setSpot] = useState<DraftComment | null>(null);
   const [writing, setWriting] = useState(false);
   const [posted, setPosted] = useState<{ event: ReviewEvent; url: string } | null>(null);
+
+  const list = useRef<SectionList<DiffLine, Section>>(null);
+  const top = useRef<ListViewToken | undefined>(undefined);
+
+  usePreventRemove(Boolean(session) && isUnsent(draft), ({ repeat }) => {
+    Alert.alert("Leave without posting?", draft.comments.length > 0 ? `Your review and its ${countComments(draft.comments.length)} are not on GitHub yet.` : "Your review is not on GitHub yet.", [
+      { text: "Stay", style: "cancel" },
+      {
+        text: "Discard",
+        style: "destructive",
+        onPress: () => {
+          setDraft(NO_DRAFT);
+          repeat();
+        },
+      },
+    ]);
+  });
 
   const explain = useCallback(
     (e: unknown): string => {
@@ -60,6 +93,8 @@ export default function FilesScreen() {
         (next) => {
           setFiles(next);
           setOpen(openAtFirst(next));
+          setStart((now) => ({ index: 0, turn: now.turn + 1 }));
+          setDraft((now) => ({ ...now, comments: placeAgain(now.comments, next.files) }));
           setError(null);
         },
         (e) => setError(explain(e)),
@@ -90,23 +125,100 @@ export default function FilesScreen() {
     void loadPr();
   };
 
-  const sections = useMemo(() => (files?.files ?? []).map((file) => ({ key: file.path, file, data: open.get(file.path) ?? [] })), [files, open]);
-  const toggle = (path: string, patch: string) =>
+  const reviewing = pr?.role === "reviewer";
+  /** 0 when comments on lines can't be written here. */
+  const maxComments = reviewing && !posted ? (files?.lineComments ?? 0) : 0;
+  const { comments } = draft;
+  const written = useMemo(() => new Map(comments.map((c) => [spotOf(c), c])), [comments]);
+  const perFile = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { path, lost } of comments) if (!lost) counts.set(path, (counts.get(path) ?? 0) + 1);
+    return counts;
+  }, [comments]);
+  const sections = useMemo(
+    () => (files?.files ?? []).slice(start.index).map((file): Section => ({ key: file.path, file, data: open.get(file.path) ?? [] })),
+    [files, open, start.index],
+  );
+
+  const pressLine = useCallback(
+    (path: string, line: DiffLine) => {
+      const empty = commentOn(path, line);
+      if (!empty) return;
+      const existing = written.get(spotOf(empty));
+      if (existing || comments.length < maxComments) setSpot(existing ?? empty);
+      else Alert.alert("That is a lot of comments", `A review can have up to ${maxComments} comments on lines. Post this review, then start another one.`);
+    },
+    [written, comments.length, maxComments],
+  );
+  const renderLine = useCallback(
+    ({ item, index, section }: { item: DiffLine; index: number; section: Section }) => {
+      const { path } = section.file;
+      const here = commentOn(path, item);
+      return (
+        <DiffRow
+          path={path}
+          line={item}
+          last={index === section.data.length - 1}
+          comment={here ? written.get(spotOf(here))?.body : undefined}
+          onPress={maxComments > 0 ? pressLine : undefined}
+        />
+      );
+    },
+    [written, maxComments, pressLine],
+  );
+  const noteTop = useCallback(({ viewableItems }: { viewableItems: ListViewToken[] }) => {
+    top.current = viewableItems[0];
+  }, []);
+
+  const openFile = ({ path, patch }: File) => setOpen((now) => (!patch || now.has(path) ? now : new Map(now).set(path, parsePatch(patch))));
+  const closeFile = (path: string) => {
+    // In the middle of the file, its lines above the screen go too. Its start is the place to be then.
+    const first = top.current;
+    if ((first?.section as Section | undefined)?.key === path && first?.index != null) {
+      const sectionIndex = sections.findIndex((s) => s.key === path);
+      if (sectionIndex >= 0) list.current?.scrollToLocation({ sectionIndex, itemIndex: 0, animated: false });
+    }
     setOpen((now) => {
       const next = new Map(now);
-      if (!next.delete(path)) next.set(path, parsePatch(patch));
+      next.delete(path);
       return next;
     });
+  };
+  const contentOf = (file: File) => file.patch ?? files?.headSha ?? "";
+  const isViewed = (file: File) => viewed.get(file.path) === contentOf(file);
+  const toggleViewed = (file: File) => {
+    const next = new Map(viewed);
+    if (isViewed(file)) next.delete(file.path);
+    else {
+      next.set(file.path, contentOf(file));
+      closeFile(file.path);
+    }
+    setViewed(next);
+  };
+  const startAt = (index: number) => setStart((now) => ({ index, turn: now.turn + 1 }));
 
   // This page isn't behind the guard in _layout.tsx.
   if (!session) return <Redirect href="/sign-in" />;
 
   const total = (key: "additions" | "deletions") => files?.files.reduce((sum, f) => sum + f[key], 0) ?? 0;
-  const reviewing = pr?.role === "reviewer";
+  const before = files?.files[start.index - 1];
 
   return (
     <Screen plain>
-      <Stack.Screen options={{ title: pr ? `Changes in #${pr.number}` : "Changes", ...solidHeader(theme) }} />
+      <Stack.Screen
+        options={{
+          ...solidHeader(theme),
+          title: pr ? `Changes in #${pr.number}` : "Changes",
+          headerRight:
+            files && files.files.length > 1
+              ? () => (
+                  <Pressable accessibilityRole="button" accessibilityLabel="Go to a file" hitSlop={12} onPress={() => setChoosing(true)} style={styles.headerIcon}>
+                    <Icon name="list-unordered" size={22} color={theme.accent} />
+                  </Pressable>
+                )
+              : undefined,
+        }}
+      />
       {!files ? (
         <View style={styles.center}>
           {error ? (
@@ -123,7 +235,12 @@ export default function FilesScreen() {
         </View>
       ) : (
         <PageList
+          key={start.turn}
+          ref={list}
           sections={sections}
+          onViewableItemsChanged={noteTop}
+          // Only files the user already reached are scrolled to, and those are measured.
+          onScrollToIndexFailed={() => undefined}
           keyExtractor={(_, index) => String(index)}
           stickySectionHeadersEnabled
           initialNumToRender={25}
@@ -136,6 +253,20 @@ export default function FilesScreen() {
                 {files.truncated ? "+" : ""} {files.files.length === 1 && !files.truncated ? "file" : "files"} changed{"  "}
                 <Text style={{ color: theme.success }}>+{total("additions")}</Text> <Text style={{ color: theme.danger }}>−{total("deletions")}</Text>
               </Text>
+              {maxComments > 0 && start.index === 0 && <Text style={[text.small, { color: theme.muted }]}>Tap a line to comment on it.</Text>}
+              {before && (
+                <View style={styles.before}>
+                  <TextButton
+                    icon="arrow-up"
+                    label={`Back to ${before.path.split("/").pop()}`}
+                    onPress={() => {
+                      openFile(before);
+                      startAt(start.index - 1);
+                    }}
+                  />
+                  <TextButton label="Show from the first file" onPress={() => startAt(0)} />
+                </View>
+              )}
               {files.truncated && (
                 <View style={[styles.notice, { backgroundColor: theme.notice }]}>
                   <Text style={[text.small, { color: theme.onNotice }]}>This pull request is too large to show in full. The rest is on GitHub.</Text>
@@ -147,11 +278,30 @@ export default function FilesScreen() {
           ListEmptyComponent={<Text style={[text.body, styles.middle, { color: theme.muted }]}>No files changed.</Text>}
           renderSectionHeader={({ section: { file, data } }) => {
             const { path, patch } = file;
+            const seen = isViewed(file);
+            const waiting = perFile.get(path) ?? 0;
             return (
               // The background hides the lines that scroll behind the rounded corners.
               <View style={[styles.headerSpace, { backgroundColor: theme.background }]}>
                 <View style={[styles.file, data.length > 0 && styles.fileOpen, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                  <FileHeader file={file} open={data.length > 0} onToggle={patch ? () => toggle(path, patch) : undefined} />
+                  <View style={styles.headerRow}>
+                    <View style={styles.grow}>
+                      <FileHeader file={file} open={data.length > 0} onToggle={patch ? () => (data.length > 0 ? closeFile(path) : openFile(file)) : undefined} />
+                    </View>
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: seen }}
+                      accessibilityLabel={`Viewed ${path}`}
+                      onPress={() => toggleViewed(file)}
+                      style={({ pressed }) => [styles.viewed, { opacity: pressed ? 0.5 : 1 }]}
+                    >
+                      <Icon name={seen ? "check-circle-fill" : "circle"} size={18} color={seen ? theme.success : theme.muted} />
+                      <Text style={[styles.viewedLabel, { color: theme.muted }]}>Viewed</Text>
+                    </Pressable>
+                  </View>
+                  {waiting > 0 && data.length === 0 && (
+                    <Text style={[text.small, styles.waiting, { color: theme.accent }]}>{countComments(waiting)} not posted yet</Text>
+                  )}
                   {!patch && (
                     <View style={styles.noPatch}>
                       <Text style={[text.small, { color: theme.muted }]}>Nothing to show here: the file is too large, not text, or only moved.</Text>
@@ -162,11 +312,7 @@ export default function FilesScreen() {
               </View>
             );
           }}
-          renderItem={({ item, index, section }) => (
-            <View style={[styles.line, index === section.data.length - 1 && styles.lastLine, { backgroundColor: theme.card, borderColor: theme.border }]}>
-              <Line line={item} wrap />
-            </View>
-          )}
+          renderItem={renderLine}
         />
       )}
 
@@ -183,7 +329,13 @@ export default function FilesScreen() {
           <Button label="Back to the pull request" onPress={() => (router.canGoBack() ? router.back() : router.replace({ pathname: "/pr/[id]", params: { id } }))} />
         </Dock>
       ) : files && reviewing ? (
-        <DockBar solid icon="code-review" label="Write your review" hint="Approve, request changes or comment" onPress={() => setWriting(true)} />
+        <DockBar
+          solid
+          icon="code-review"
+          label={comments.length > 0 ? `Finish your review (${comments.length})` : "Write your review"}
+          hint={comments.length > 0 ? `${countComments(comments.length)} on lines, not posted yet` : "Approve, request changes or comment"}
+          onPress={() => setWriting(true)}
+        />
       ) : files && prError && !pr ? (
         <Dock>
           <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
@@ -192,6 +344,28 @@ export default function FilesScreen() {
           <TextButton label="Try again" icon="sync" onPress={() => void loadPr()} />
         </Dock>
       ) : null}
+      {choosing && files && (
+        <FilesSheet
+          files={files.files}
+          isViewed={isViewed}
+          comments={perFile}
+          onClose={() => setChoosing(false)}
+          onPick={(index) => {
+            openFile(files.files[index]);
+            startAt(index);
+            setChoosing(false);
+          }}
+        />
+      )}
+      {spot && (
+        <LineSheet
+          comment={spot}
+          onClose={(body) => {
+            setDraft((now) => ({ ...now, comments: putComment(now.comments, { ...spot, body }) }));
+            setSpot(null);
+          }}
+        />
+      )}
       {writing && pr && files && (
         <ReviewSheet
           pr={pr}
@@ -221,8 +395,12 @@ const styles = StyleSheet.create({
   file: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, overflow: "hidden" },
   fileOpen: { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
   noPatch: { paddingHorizontal: 14, paddingBottom: 12, gap: 8 },
-  line: { borderLeftWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
-  lastLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomLeftRadius: 16, borderBottomRightRadius: 16, paddingBottom: 6 },
+  headerIcon: { paddingHorizontal: 8 },
+  before: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 12 },
+  headerRow: { flexDirection: "row", alignItems: "center" },
+  viewed: { alignItems: "center", justifyContent: "center", gap: 2, minWidth: 56, minHeight: 52, paddingRight: 6 },
+  viewedLabel: { fontSize: 11 },
+  waiting: { paddingHorizontal: 14, paddingBottom: 12 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   grow: { flex: 1 },
 });

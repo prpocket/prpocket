@@ -6,8 +6,19 @@ import { Glass } from "../glass";
 import { useTheme } from "../theme";
 import { Icon, text } from "../ui";
 
+interface Props {
+  title: string;
+  action?: ReactNode;
+  /** The word on the button that closes it. */
+  close?: string;
+  onClose: () => void;
+  /** The content is a list that scrolls by itself. */
+  list?: boolean;
+  children: ReactNode;
+}
+
 /** A page that slides up over the screen, for writing something. */
-export function Sheet({ title, action, close = "Cancel", onClose, children }: { title: string; action?: ReactNode; close?: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, action, close = "Cancel", onClose, list = false, children }: Props) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   // On iOS the sheet starts below the notch and the ScrollView makes room for the keyboard. On Android neither happens.
@@ -28,14 +39,18 @@ export function Sheet({ title, action, close = "Cancel", onClose, children }: { 
           </Text>
           <View style={[styles.side, styles.end]}>{action}</View>
         </View>
-        <ScrollView
-          automaticallyAdjustKeyboardInsets
-          keyboardDismissMode="interactive"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
-        >
-          {children}
-        </ScrollView>
+        {list ? (
+          children
+        ) : (
+          <ScrollView
+            automaticallyAdjustKeyboardInsets
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
+          >
+            {children}
+          </ScrollView>
+        )}
       </KeyboardAvoidingView>
     </Modal>
   );

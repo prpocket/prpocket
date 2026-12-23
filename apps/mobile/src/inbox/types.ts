@@ -118,6 +118,11 @@ export interface PrThread {
   resolved?: boolean;
   /** The code it was about has changed since. */
   outdated?: boolean;
+  /** The conversation's own id, to reply to it or resolve it. Missing from an older backend, like the next two. */
+  thread?: string;
+  canReply?: boolean;
+  /** Whether the user may resolve it, or open it again when it is resolved. */
+  canResolve?: boolean;
 }
 
 export interface PrCheck {
@@ -166,9 +171,19 @@ export interface PrFiles {
   files: { path: string; patch?: string; additions: number; deletions: number; note?: string }[];
   truncated: boolean;
   url: string;
+  /** How many comments on lines a review may have. Missing from an older backend, which would drop them. */
+  lineComments?: number;
 }
 
 export type ReviewEvent = "approve" | "request_changes" | "comment";
+
+export interface LineComment {
+  path: string;
+  /** In the new file for RIGHT, in the old one for LEFT. */
+  line: number;
+  side: "LEFT" | "RIGHT";
+  body: string;
+}
 
 /** One thing a project usually expects of a pull request. */
 export interface CheckupItem {
@@ -380,7 +395,10 @@ export interface PrSource {
   deleteRun(id: string): Promise<void>;
   getFiles(prId: string): Promise<PrFiles>;
   /** Posts a review on GitHub as the user. Refused when the PR moved past `headSha`. */
-  submitReview(prId: string, event: ReviewEvent, body: string, headSha: string): Promise<{ url: string }>;
+  submitReview(prId: string, event: ReviewEvent, body: string, headSha: string, comments?: LineComment[]): Promise<{ url: string }>;
+  /** Posts a reply in a review conversation as the user. */
+  replyTo(prId: string, thread: string, body: string): Promise<void>;
+  setResolved(prId: string, thread: string, resolved: boolean): Promise<void>;
   getCheckup(prId: string): Promise<{ items: CheckupItem[] }>;
   /** `issues` is missing from an older backend. */
   listProjects(): Promise<{ items: ProjectView[]; suggestions: ProjectRef[]; issues?: StartedIssue[] }>;

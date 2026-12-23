@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { MONO, useTheme } from "../theme";
-import { Avatar, Card, Icon, openLink, text, TextButton } from "../ui";
+import { Avatar, Card, Icon, text, TextButton } from "../ui";
+import { ConversationActions, type Talk } from "./ConversationActions";
 import { plainText, timeAgo } from "./logic";
 import { type Conversation, shortName } from "./review";
 import { LongText } from "./LongText";
@@ -14,18 +15,18 @@ const ALWAYS_SHOWN = 3;
 interface Props {
   conversation: Conversation;
   now: number;
+  talk: Talk;
   onAsk?: () => void;
   /** Set while the user is picking conversations. */
   pick?: { on: boolean; toggle: () => void };
 }
 
-export function ConversationCard({ conversation, now, onAsk, pick }: Props) {
+export function ConversationCard({ conversation, now, talk, onAsk, pick }: Props) {
   const theme = useTheme();
   const [expanded, setExpanded] = useState(false);
   const { path, line, comments, resolved, outdated } = conversation;
   const hidden = expanded ? 0 : Math.max(0, comments.length - ALWAYS_SHOWN);
   const state = [resolved && "Resolved", outdated && "Outdated"].filter(Boolean).join(" · ");
-  const last = comments[comments.length - 1];
 
   const card = (
     <Card style={pick?.on ? { borderColor: theme.accent, borderWidth: 1.5 } : undefined}>
@@ -61,10 +62,9 @@ export function ConversationCard({ conversation, now, onAsk, pick }: Props) {
         </View>
       ))}
       {!pick && (
-        <View style={[styles.row, styles.spread]}>
-          {onAsk ? <TextButton label="Ask Claude" icon="sparkle-fill" onPress={onAsk} /> : <View />}
-          <TextButton link label="Reply on GitHub" icon="reply" color={theme.muted} onPress={() => openLink(last.url)} />
-        </View>
+        <ConversationActions conversation={conversation} talk={talk}>
+          {onAsk && <TextButton label="Ask Claude" icon="sparkle-fill" onPress={onAsk} />}
+        </ConversationActions>
       )}
     </Card>
   );
@@ -98,7 +98,6 @@ function Comment({ thread, now, selectable }: { thread: PrThread; now: number; s
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   pick: { minHeight: 44, marginVertical: -6 },
-  spread: { justifyContent: "space-between" },
   grow: { flex: 1 },
   path: { fontFamily: MONO, fontSize: 13, lineHeight: 18, alignSelf: "flex-start", borderRadius: 6, overflow: "hidden", paddingHorizontal: 8, paddingVertical: 3 },
   reply: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 10 },

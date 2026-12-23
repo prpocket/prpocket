@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { markConversations } from "./conversations.ts";
+import { type Conversation, markConversations } from "./conversations.ts";
 import { GitHubError, GitHubRest } from "./index.ts";
 
 const pr = { owner: "up", repo: "app", number: 7 };
@@ -34,6 +34,39 @@ test("a failure inside a 200 is an error, a limit says how long to wait, and a b
   await assert.rejects(failed("FORBIDDEN"), (e: unknown) => e instanceof GitHubError && !e.rateLimited);
   await assert.rejects(failed("RATE_LIMITED", { "retry-after": "9" }), (e: unknown) => e instanceof GitHubError && e.rateLimited && e.retryAfter === 9);
   assert.equal((await fake({ status: 502, json: {} }, page([])).client.listConversations(pr)).complete, true);
+});
+
+test("what the user may do comes with each conversation, and reaches its comments", async () => {
+  const more = { id: "T1", viewerCanReply: true, viewerCanResolve: false, viewerCanUnresolve: true };
+  const { conversations } = await fake(page([{ ...node(1, true), ...more }, { ...node(2, false), ...more, id: "T2" }])).client.listConversations(pr);
+  assert.deepEqual(conversations.map((c) => [c.thread, c.canReply, c.canResolve]), [["T1", true, true], ["T2", true, false]]);
+  const [marked] = markConversations([{ id: "rc1", conversation: "rc1", author: "a", isBot: false, body: "b", url: "u", at: "t" }], conversations);
+  assert.deepEqual([marked.thread, marked.canReply, marked.canResolve, "comment" in marked], ["T1", true, true, false]);
+});
+
+test("a conversation is only found on its own pull request", async () => {
+  const thread = (pullRequest: string) => ({ ...node(5, false), id: "T1", viewerCanReply: true, pullRequest: { id: pullRequest } });
+  const get = (json: unknown) => fake({ json }).client.getThread(pr, "T1");
+  const repository = { pullRequest: { id: "P7" } };
+  assert.equal((await get({ data: { repository, node: thread("P7") } }) as Conversation).comment, "rc5");
+  assert.equal(await get({ data: { repository, node: thread("P8") } }), null);
+  assert.equal(await get({ data: { repository: { pullRequest: null }, node: thread("P8") }, errors: [{ type: "NOT_FOUND" }] }), null);
+  assert.equal(await get({ data: { repository, node: {} } }), null);
+  await assert.rejects(get({ data: null, errors: [{ type: "RATE_LIMITED" }] }), { rateLimited: true });
+});
+
+test("resolving is sent once, and a refusal can be told from an unclear failure", async () => {
+  const ok = fake({ json: { data: { resolveReviewThread: { clientMutationId: null } } } });
+  await ok.client.setResolved("T1", true);
+  assert.match(ok.bodies[0].query, /\bresolveReviewThread/);
+  assert.deepEqual(ok.bodies[0].variables, { thread: "T1" });
+  const undo = fake({ json: { data: {} } });
+  await undo.client.setResolved("T1", false);
+  assert.match(undo.bodies[0].query, /unresolveReviewThread/);
+  await assert.rejects(fake({ json: { data: { resolveReviewThread: null }, errors: [{ type: "FORBIDDEN", message: "no" }] } }).client.setResolved("T1", true), { status: 403 });
+  const down = fake({ status: 502, json: {} });
+  await assert.rejects(down.client.setResolved("T1", true), { status: 502 });
+  assert.equal(down.bodies.length, 1);
 });
 
 test("every comment of a conversation is marked, also when its first one was deleted", () => {

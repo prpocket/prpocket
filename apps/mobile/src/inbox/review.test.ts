@@ -57,6 +57,22 @@ test("says by how much a selection is too long", () => {
   assert.equal(overLimit("Fix it", [a, { ...a, id: "b", text: "12345" }]), 5);
 });
 
+test("a conversation says what the user may do in it", () => {
+  const [talk, plain] = groupComments([
+    inline("a", 1, { conversation: "x", thread: "T1", canReply: true, canResolve: false }), inline("b", 9, { conversation: "x" }), general("g", "maintainer"),
+  ]);
+  assert.deepEqual([talk.thread, talk.canReply, talk.canResolve], ["T1", true, false]);
+  assert.deepEqual([plain.thread, plain.canReply, plain.canResolve], [undefined, false, false]);
+});
+
+test("comments on lines are enough for a comment, and the confirmation counts them", () => {
+  assert.deepEqual([needsText("comment", 1), needsText("comment"), needsText("request_changes", 1), needsText("approve")], [false, true, true, false]);
+  const pr = { owner: "octocat", repo: "notes-app", number: 7, title: "Fix it" };
+  const files = { files: [], truncated: false };
+  assert.match(confirmReview("comment", pr, files, 2).message, /its 2 comments on lines are posted publicly/);
+  assert.match(confirmReview("comment", pr, files).message, /Your review is posted publicly/);
+});
+
 test("sums up the checkup without calling unchecked things ready", () => {
   const item = (status: CheckupItem["status"], ask?: string): CheckupItem => ({ id: status, status, title: status, detail: "", ask });
   assert.equal(checkupSummary([item("ok"), item("warn"), item("warn")]), "2 things to check");
