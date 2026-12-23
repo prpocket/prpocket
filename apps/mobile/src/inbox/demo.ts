@@ -212,6 +212,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     return run;
   };
   const finished = (run: DemoRun): DemoRun => Object.assign(run, run.outcome.report ? { report: run.outcome.report, stagedSha: SHA } : {}, run.outcome.answer ? { answer: run.outcome.answer } : {}, run.outcome.check ? { check: run.outcome.check } : {});
+  addRun({ id: "demo-run-0", prId: "demo-b", mode: "ask", state: "failed", reason: "It took too long and was stopped.", instruction: "Which files are in conflict, and why?", createdAt: at(28), outcome: {} });
   finished(addRun({ id: "demo-run-1", prId: "demo-a", mode: "ask", state: "answered", instruction: "Why does the check fail on Windows only?", createdAt: at(5), outcome: { answer: "Because of the path in `scripts/copy.js`, line 14.\n\nIt joins folders with `/`, so the check on line 21 never matches on Windows." } }));
   finished(addRun({ id: "demo-run-2", prId: "demo-a", mode: "change", state: "staged", instruction: "Do what hubot asked: rename the method and show an error.", createdAt: at(0.4), outcome: { report: REPORT, files: [SERVICE, DIALOG] } }));
 

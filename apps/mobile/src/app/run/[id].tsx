@@ -159,8 +159,10 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
   const answered = run !== null && onlyAnswered(run);
   // An older backend doesn't say which PR a run belongs to.
   const canReply = run?.prId !== undefined && (staged || run.state === "answered" || run.state === "confirmed" || run.state === "failed");
+  // Then "Run again" is the one way on: its box has the words and the model. An older backend doesn't offer it.
+  const repeats = canReply && run.state === "failed" && run.about !== undefined;
   const openRun = (to: string) => router.replace({ pathname: "/run/[id]", params: { id: to, branch } });
-  const stronger = run && canReply ? strongerTry(run) : null;
+  const stronger = run && canReply && !repeats ? strongerTry(run) : null;
   const model = run && modelLabel(run);
   const mustRead = diff?.truncated === true && !seenOnGitHub;
 
@@ -238,7 +240,7 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
         {run?.report && <ReportCard report={run.report} />}
         {run?.check && <CheckCard check={run.check} />}
         {run && <OtherTry run={run} onOpen={openRun} />}
-        {canReply && !ask && (
+        {canReply && !ask && !repeats && (
           <ChosenScope>
             <ReplyPill onPress={() => setReply({ mode: "change", words: "" })} />
           </ChosenScope>
@@ -246,6 +248,7 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
         {staged && !run.other && !diff?.merge && <TextButton icon="git-compare" label="Ask for another try and compare" onPress={() => void anotherTry(run)} />}
         {stronger && <TextButton icon="zap" label="Try again with a stronger model" onPress={() => setReply({ ...stronger, model: "stronger" })} />}
 
+        {repeats && !badKey(run) && !onSetupPage(run) && <Text style={[text.small, styles.hint, { color: theme.muted }]}>You can change the words or choose a stronger model before it starts again.</Text>}
         {run && (
           <RunExtras
             run={run}
@@ -332,7 +335,7 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
           {(!run.other || canCompare(run)) && <Button icon="check" label="Use this one" fill busy={busy} onPress={() => void act(() => prSource.keepRun(id))} />}
         </Dock>
       )}
-      {ask && canReply && (
+      {ask && canReply && !repeats && (
         <Dock row>
           <ChosenScope>
             <ReplyPill fill onPress={() => setReply({ mode: run.readSha ? "ask" : "change", words: "" })} />
@@ -371,6 +374,7 @@ const styles = StyleSheet.create({
   content: { padding: 14, gap: 12, paddingBottom: 28 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   grow: { flex: 1 },
+  hint: { paddingHorizontal: 4 },
   tall: { minHeight: 44 },
   numbers: { fontVariant: ["tabular-nums"] },
   summary: { paddingHorizontal: 4, paddingTop: 4 },
