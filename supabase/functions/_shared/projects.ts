@@ -115,14 +115,18 @@ export async function openPull(deps: ProjectDeps, user: User, project: ProjectRe
   // Projects are checked to be public when they are added.
   const known = (await deps.store.list(user.id)).find((p) => key(p) === key(project));
   if (!known || !Number.isInteger(number) || number < 1) throw new ApiError("not_found", "no such pull request");
-  const pull = await (await deps.github()).getPull({ ...known, number }).catch((error: unknown) => {
+  return { id: await visitPull(deps.store, await deps.github(), user, { ...known, number }) };
+}
+
+/** Stores an open pull request of a public project as one the user looked at, and answers its id. */
+export async function visitPull(store: Pick<ProjectStore, "visit">, github: Pick<GitHubRest, "getPull">, user: User, { owner, repo, number }: ProjectRef & { number: number }): Promise<string> {
+  const pull = await github.getPull({ owner, repo, number }).catch((error: unknown) => {
     if (error instanceof GitHubError && error.status === 404) return null;
     throw error;
   });
   if (!pull?.open) throw new ApiError("not_found", "This pull request is no longer open.");
   const role: Role = pull.author?.toLowerCase() === user.login.toLowerCase() ? "author" : "reviewer";
-  const found: FoundPull = { ...known, number, title: pull.title, url: pull.url, updatedAt: pull.updatedAt, ...(pull.author ? { author: pull.author } : {}) };
-  return { id: await deps.store.visit(user.id, role, found) };
+  return store.visit(user.id, role, { owner, repo, number, title: pull.title, url: pull.url, updatedAt: pull.updatedAt, ...(pull.author ? { author: pull.author } : {}) });
 }
 
 export type ProjectRoute = { name: "list" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "issues"; after: string | null; filter: string | null } & ProjectRef) | ({ name: "add" | "remove" } & ProjectRef) | ({ name: "open" | "openIssue" | "labels" | "changeLabels"; number: number } & ProjectRef);

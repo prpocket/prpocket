@@ -2,6 +2,7 @@ import { GitHubError } from "../../../packages/github/src/index.ts";
 import { AuthError } from "../_shared/auth.ts";
 import { requireUser, userGitHub } from "../_shared/context.ts";
 import { toApiError } from "../_shared/inbox.ts";
+import { manage, manageRoute } from "../_shared/manage.ts";
 import { addProject, getBoard, listIssues, listProjects, openPull, type ProjectDeps, projectRoute, removeProject } from "../_shared/projects.ts";
 import { openIssue } from "../_shared/issues.ts";
 import { issueStore } from "../_shared/issues-store.ts";
@@ -16,8 +17,10 @@ serve(async (request) => {
   const github = userGitHub(db, user.id);
   const issues = issueStore(db);
   const deps: ProjectDeps = { store: projectStore(db), github };
-  const to = projectRoute(request.method, request.url);
   try {
+    const managing = manageRoute(request.method, request.url);
+    if (managing) return json(await manage({ store: deps.store, github }, user, managing, async () => (await request.json().catch(() => null)) ?? {}));
+    const to = projectRoute(request.method, request.url);
     if (to.name === "list") {
       const [projects, started] = await Promise.all([listProjects(deps, user), issues.started(user.id)]);
       return json({ ...projects, issues: started.map(({ branch: _, ...issue }) => issue) });

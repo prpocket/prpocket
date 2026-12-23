@@ -55,15 +55,22 @@ test("a rate limit and a refused token stop it, and someone else's or a closed P
 test("the detail marks conversations, and still has them when GitHub won't say which are resolved", async () => {
   const comment = { id: "rc1", conversation: "rc1", author: "boss", isBot: false, body: "why?", url: "u", at: "2026-12-20T00:00:00Z" };
   const none = async () => [];
-  const threads = async (over = {}) => {
+  const detail = async (over = {}) => {
     const deps = world({
       getPull: async () => ({ open: true, title: "t", url: "u", updatedAt: "2026-12-20T00:00:00Z", headSha: "s", branch: "b", head: null, mergeable: true }),
       listIssueComments: none, listReviewComments: async () => [comment], listReviews: none, listCommits: none,
       ...over,
     }) as { store: Record<string, unknown> };
     deps.store.saveFacts = async () => {};
-    return (await getPr(deps as never, me, PR)).threads;
+    return getPr(deps as never, me, PR);
   };
+  const threads = async (over = {}) => (await detail(over)).threads;
+  const labels = [{ name: "bug", color: "ff0000" }];
+  const managed = await detail({
+    getPull: async () => ({ open: true, title: "t", url: "u", updatedAt: "2026-12-20T00:00:00Z", headSha: "s", branch: "b", head: null, mergeable: true, labels, assignees: ["ann"] }),
+    listConversations: async () => ({ conversations: [], complete: true, canTriage: true }),
+  });
+  assert.deepEqual([managed.labels, managed.assignees, managed.canTriage], [labels, ["ann"], true]);
   assert.deepEqual(await threads(), [{ ...comment, resolved: false, outdated: false }]);
   const quiet = console.error;
   console.error = () => {};

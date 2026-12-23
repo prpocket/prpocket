@@ -38,6 +38,8 @@ A refresh happens when the app asks, at most once a minute. While notifications 
 
 The Projects tab shows everything open in a project, whoever opened it. One GraphQL query per page reads it live (`packages/github/src/board.ts`), and the same file decides whose turn each pull request is. Don't add `reviewDecision` to that query: on busy projects GitHub then gives up after ten seconds.
 
+What a maintainer changes there goes through `_shared/triage.ts` (labels, answers) and `_shared/manage.ts` (assigning, asking for reviews, closing, reopening, checks that wait for approval). Both read the user's role from GitHub first, and `refusal` turns GitHub's answer into words. The app keeps it all in one sheet, `ManageSheet.tsx`.
+
 ## Issues
 
 An issue has no pull request yet, so PRPocket makes a branch in the user's fork (`issue-12-dark-mode`) at the project's latest commit (`_shared/issues.ts`). GitHub lets a fork's branch start there without syncing the fork. From then on a run works as below, with that branch in place of the pull request's. The user opens the pull request on GitHub, because PRPocket isn't installed on the project.

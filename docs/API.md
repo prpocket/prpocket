@@ -67,6 +67,8 @@ interface PrDetail extends PrSummary {
   baseBranch: string;
   behindBy: number;           // commits on the base branch that the PR lacks
   reviewers: { login: string; isBot: boolean; state: "requested" | "approved" | "changes_requested" | "commented" | "dismissed" }[];
+  labels: { name, color }[]; assignees: string[];
+  canTriage?: boolean;        // the user is on the project's team; missing when GitHub did not say
   latestRun?: RunView;        // the active change, or else the newest
   latestQuestion?: RunView;   // the same for questions
   home?: { owner: string; repo: string } | null; // only for "reviewer": where Claude reads this PR. null when the user has no fork
@@ -103,6 +105,24 @@ interface IssueView {         // read live
   branch?: string;            // in `home`, once Claude started
   openUrl?: string;           // GitHub's page for opening the pull request, once something was pushed
   latestRun?: RunView; latestQuestion?: RunView;
+}
+
+interface ManageView {        // read live, for an issue or a pull request
+  kind: "issue" | "pull"; author: string; state: "open" | "closed" | "merged";
+  canTriage: boolean; canClose: boolean; canReopen: boolean;
+  assignees: Person[];        // Person is { login, name? }
+  requested: Person[];        // asked to review; teams and bots are left out
+  suggested: Person[];        // who GitHub thinks knows this code
+}
+
+interface WaitingChecks {     // read live
+  headSha: string; author: string;
+  canApprove: boolean;        // the user can write to the project
+  runs: { id: number; name: string; url: string }[];
+  files: { path, patch?, additions, deletions, note? }[]; // changed files that decide what runs: workflows first, lock files last
+  others: number;             // other changed files
+  truncated: boolean;         // a patch above is missing, or GitHub did not list every file
+  url: string;
 }
 
 interface RunView {
@@ -157,6 +177,15 @@ A user can add up to 20 public projects and see everything open in each. Only th
 
 Opening a pull request from a project stores it like the others, so all of `/prs/:id` works, but it is on neither list. It is forgotten 30 days after it was last opened, unless GitHub puts it on a list first.
 
+### Looking after a project
+
+These need a role on the project, which the backend reads from GitHub each time. They also need PRPocket's GitHub App on the project; without it GitHub refuses, and the answer is `setup_incomplete`. Each works for any public project, added or not.
+
+- Closing a pull request never merges it. It is closed first and the message posted after, so a refusal leaves no message. `comment: "failed"` means it is closed but the message may be missing.
+- A closed pull request can't be read under `/prs/:id`. Reopening it answers the `id` to read it by, which can be a new one.
+- **Waiting checks.** GitHub holds back the workflows of new contributors until someone with write access allows them. Allowing them runs the pull request's code on the project's machines. So the app first shows `files` and says what else changed, and with `truncated` it asks the user to open GitHub first. The request names the commit and the runs that were shown: nothing else starts, and a pull request that moved is `branch_moved`. Only `pull_request` runs are offered. The other kinds can hold the project's secrets, so they are left to GitHub's page.
+- `files` is chosen by name (`packages/github/src/build-files.ts`). It is a help for reading, not a guarantee: tests and other code run too.
+
 ### Issues
 
 Starting a run on an issue makes a branch in the user's fork at the project's latest commit, and the run then works like one on a pull request. `confirm` pushes to that branch. Nothing is opened on the project: the user does that at `openUrl`. Until something is pushed, each new change first moves the branch to the project's latest commit, unless a finished change is waiting.
@@ -186,6 +215,13 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /projects/:owner/:repo/issues/:number` | | `{ id }`: makes the issue available under `/issues/:id`. Only for added projects |
 | `GET /projects/:owner/:repo/labels/:number` | | `{ canTriage, all: { name, color, description? }[], on: string[] }`: the project's labels, and the names of those this issue or pull request has |
 | `POST /projects/:owner/:repo/labels/:number` | `{ add?, remove? }`: names | `{ labels }`: what it has now. A name the project doesn't have is refused, never created |
+| `GET /projects/:owner/:repo/manage/:number` | | `ManageView` |
+| `GET /projects/:owner/:repo/people?q=` | | `{ people: Person[] }`: up to 20 who can be assigned, by login or name |
+| `POST /projects/:owner/:repo/assignees/:number` | `{ login, on }` | `{ people }`: who is assigned now |
+| `POST /projects/:owner/:repo/reviewers/:number` | `{ login, on }` | `{ people }`: who is asked to review now |
+| `POST /projects/:owner/:repo/state/:number` | `{ state: "open" }` or `{ state: "closed", body? }` | `{ state, id?, comment?: "posted" \| "failed" }`: reopens an issue or pull request, or closes a pull request without merging. Issues are closed with `/issues/:id/close` |
+| `GET /projects/:owner/:repo/waiting/:number` | | `WaitingChecks` |
+| `POST /projects/:owner/:repo/waiting/:number` | `{ headSha, runs: id[] }` | `{ started }`: starts those checks. `branch_moved` when the pull request is no longer at `headSha` |
 | `GET /issues/:id` | | `IssueView` |
 | `POST /issues/:id/comments` | `{ body }` | `{ url }`: posts an answer as the user |
 | `POST /issues/:id/close` | `{ reason: "completed" \| "not_planned" }` | `204` |

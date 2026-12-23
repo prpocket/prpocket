@@ -34,12 +34,15 @@ These values are public on purpose, so finding them is not a problem: the Supaba
 
 **Reading a stranger's pull request.** Explaining someone else's pull request uses a separate job. Its GitHub token can only read. It installs and runs nothing from the project. Claude gets tools to read and search files, but no commands, no editing and no web. Links become plain text files, and files that could configure or instruct Claude are removed first, though changes to them stay visible in the diff.
 
+**Starting a stranger's checks.** GitHub holds back the workflows of new contributors, because starting them runs their code. Before PRPocket starts them, it shows the changes to workflows and build files, says what it could not show, and asks. It starts only the runs you saw, for the commit you read. Runs that can hold the project's secrets are left to GitHub's own page.
+
 ## What we can't rule out
 
 - **Hidden instructions.** Text you send to Claude, or files in the project, may try to mislead it. The command list and your review reduce the harm but don't remove the risk. Anyone can write an issue, so read it before you let Claude work on it. Read the change before you push it, above all files under `.github/workflows/`.
 - **A misleading explanation.** A pull request can be written to make Claude overlook something. Treat an explanation as a guide to reading the change, never as the review itself.
 - **Code that runs in your fork.** When Claude changes code, the workflow installs the project's dependencies and runs its tests, on a machine that also holds your Claude token. Only run it on branches you trust.
 - **Tools that change under us.** The workflow uses `actions/checkout` and `anthropics/claude-code-action` by version tag, not by exact commit.
+- **Harmful code in checks you start.** The list of build files is chosen by file name. Tests and other code run too, so read the whole change first.
 - **Public logs.** In a public fork, anyone can read the run's log, your instruction and Claude's closing message.
 
 ## If you think your access was misused

@@ -8,7 +8,8 @@ import type { ForkInspector } from "../../agents/src/setup.ts";
 import type { JobStep } from "../../agents/src/stages.ts";
 import { filterBy, type IssueFilter, type IssuePage, ISSUES_QUERY, toIssuePage, type Board, BOARD_QUERY, countsQuery, type ProjectCounts, toBoard, toCounts } from "./board.ts";
 import { type Conversation, CONVERSATIONS_QUERY, toConversation } from "./conversations.ts";
-import { type LabelChoice, LABELS_QUERY, toLabelChoice } from "./labels.ts";
+import { canTriage, type Label, type LabelChoice, LABELS_QUERY, toLabelChoice } from "./labels.ts";
+import { MANAGE_QUERY, type ManagedItem, PEOPLE_QUERY, type Person, toManagedItem, toPeople, toWaitingRuns, type WaitingRun } from "./manage.ts";
 import { ISSUE_QUERY, type IssueDetail, toIssueDetail } from "./issues.ts";
 import { errorsIn, logBeforeError } from "./failures.ts";
 import { type BranchCommit, type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
@@ -66,6 +67,9 @@ export interface PullDetail {
   requestedReviewers?: string[];
   /** Only the teams among them. */
   requestedTeams?: string[];
+  labels?: Label[];
+  /** Logins. */
+  assignees?: string[];
 }
 
 export interface Comparison {
@@ -549,13 +553,15 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     const data = await this.request("GET", `${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}`);
     const head = obj(data, "head") as { ref?: unknown; repo?: { name?: unknown; owner?: { login?: unknown } } | null };
     const branch = str(head, "ref");
-    const { mergeable, body, base, user, requested_reviewers, requested_teams } = data as {
+    const { mergeable, body, base, user, requested_reviewers, requested_teams, labels, assignees } = data as {
       mergeable?: unknown;
       user?: { login?: unknown } | null;
       body?: unknown;
       base?: { ref?: unknown };
       requested_reviewers?: { login?: unknown }[];
       requested_teams?: { name?: unknown }[];
+      labels?: { name?: unknown; color?: unknown }[];
+      assignees?: { login?: unknown }[];
     };
     const names = (values: unknown[]) => values.filter((name): name is string => typeof name === "string");
     const teams = names((requested_teams ?? []).map((t) => t.name));
@@ -573,6 +579,8 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       baseBranch: typeof base?.ref === "string" ? base.ref : "",
       requestedReviewers: [...names((requested_reviewers ?? []).map((r) => r.login)), ...teams],
       requestedTeams: teams,
+      labels: (labels ?? []).map((l) => ({ name: String(l.name), color: String(l.color) })),
+      assignees: names((assignees ?? []).map((a) => a.login)),
     };
   }
 
@@ -628,19 +636,21 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     return Array.isArray(data) ? data.map((item) => str(item, "name")) : [];
   }
 
-  /** The PR's review conversations, oldest first. `complete` is false when there are more than were read. */
-  async listConversations(pr: PrRef, maxPages = 5): Promise<{ conversations: Conversation[]; complete: boolean }> {
+  /** The PR's review conversations, oldest first. `complete` is false when there are more than were read. Also says whether the user is on the project's team. */
+  async listConversations(pr: PrRef, maxPages = 5): Promise<{ conversations: Conversation[]; complete: boolean; canTriage?: boolean }> {
     const conversations: Conversation[] = [];
     let after: string | null = null;
+    let onTeam = false;
     for (let page = 1; page <= maxPages; page++) {
       const data = await this.query(CONVERSATIONS_QUERY, { owner: pr.owner, repo: pr.repo, number: pr.number, after });
+      onTeam = canTriage((obj(data, "repository") as { viewerPermission?: unknown }).viewerPermission);
       const threads = obj(obj(obj(data, "repository"), "pullRequest"), "reviewThreads");
       conversations.push(...list(threads, "nodes").map(toConversation).filter((c) => c !== null));
       const next = obj(threads, "pageInfo") as { hasNextPage?: unknown };
-      if (next.hasNextPage !== true) return { conversations, complete: true };
+      if (next.hasNextPage !== true) return { conversations, complete: true, canTriage: onTeam };
       after = str(next, "endCursor");
     }
-    return { conversations, complete: false };
+    return { conversations, complete: false, canTriage: onTeam };
   }
 
   /** What is open in a project. Null when there is no such project, or the user can't see it. */
@@ -695,6 +705,45 @@ export class GitHubRest implements GitHubClient, ForkInspector {
 
   async closeIssue(issue: PrRef, reason: "completed" | "not_planned"): Promise<void> {
     await this.request("PATCH", `${repoPath(issue.owner, issue.repo)}/issues/${issue.number}`, { state: "closed", state_reason: reason });
+  }
+
+  /** What a maintainer can set. Null when nothing has this number, or the user can't see it. */
+  async getManaged(owner: string, repo: string, number: number): Promise<ManagedItem | null> {
+    const repository = await this.repository(MANAGE_QUERY, { owner, repo, number });
+    return repository && toManagedItem(repository);
+  }
+
+  /** People who can be assigned, by login or name. Null when there is no such project. */
+  async findPeople(owner: string, repo: string, query: string): Promise<{ isPrivate: boolean; people: Person[] } | null> {
+    const repository = await this.repository(PEOPLE_QUERY, { owner, repo, query });
+    return repository && toPeople(repository);
+  }
+
+  /** Answers who is assigned afterwards: GitHub silently leaves out someone it doesn't accept. */
+  async setAssignee(item: PrRef, login: string, on: boolean): Promise<string[]> {
+    const data = await this.request(on ? "POST" : "DELETE", `${repoPath(item.owner, item.repo)}/issues/${item.number}/assignees`, { assignees: [login] });
+    return list(data, "assignees").map((a) => str(a, "login"));
+  }
+
+  /** Asks someone to review, or takes that back. Answers who is asked afterwards. */
+  async setReviewer(pr: PrRef, login: string, on: boolean): Promise<string[]> {
+    const data = await this.request(on ? "POST" : "DELETE", `${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}/requested_reviewers`, { reviewers: [login] });
+    return list(data, "requested_reviewers").map((r) => str(r, "login"));
+  }
+
+  /** Closing a pull request this way never merges it. */
+  async setState(item: PrRef, kind: "issue" | "pull", state: "open" | "closed"): Promise<void> {
+    await this.request("PATCH", `${repoPath(item.owner, item.repo)}/${kind === "pull" ? "pulls" : "issues"}/${item.number}`, { state });
+  }
+
+  /** Workflow runs for one commit that wait for a maintainer's approval. */
+  async listWaitingRuns(owner: string, repo: string, sha: string): Promise<WaitingRun[]> {
+    const data = await this.request("GET", `${repoPath(owner, repo)}/actions/runs?head_sha=${seg(sha)}&status=action_required&per_page=100`);
+    return toWaitingRuns(list(data, "workflow_runs"));
+  }
+
+  async approveRun(owner: string, repo: string, runId: number): Promise<void> {
+    await this.request("POST", `${repoPath(owner, repo)}/actions/runs/${runId}/approve`);
   }
 
   /** Null when there is no such issue, or the user can't see it. */
@@ -865,6 +914,15 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       }
       throw error;
     }
+  }
+
+  /** Reads one repository. Null when it, or what was asked for in it, doesn't exist. Parts the user may not see are left empty. */
+  private async repository(query: string, variables: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+    const { json, headers } = await this.send("POST", "/graphql", { query, variables }, true);
+    const { data, errors } = (json ?? {}) as { data?: { repository?: Record<string, unknown> | null } | null; errors?: GraphQLError[] };
+    if (data?.repository) return data.repository;
+    if (errors?.some((e) => e.type === "NOT_FOUND")) return null;
+    throw graphQLFailure(errors, headers);
   }
 
   /** A GraphQL read. GitHub reports most of its failures with status 200. */
