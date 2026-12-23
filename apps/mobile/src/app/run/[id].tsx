@@ -6,8 +6,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "../../Button";
 import { DiffFile } from "../../inbox/Diff";
 import { historyWarning, isActive, mergeNote, plainText, runLabel } from "../../inbox/logic";
+import { type ModelPick, modelLabel, strongerTry } from "../../inbox/models";
 import { ReplySheet } from "../../inbox/ReplySheet";
 import { ReportCard } from "../../inbox/ReportCard";
+import { SecondOpinion } from "../../inbox/SecondOpinion";
 import { prSource } from "../../inbox/source";
 import { CommitMessage } from "../../inbox/SquashBranch";
 import { Stages } from "../../inbox/Stages";
@@ -30,7 +32,7 @@ export default function RunScreen() {
   const [combine, setCombine] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [reply, setReply] = useState<{ mode: RunMode; words: string } | null>(null);
+  const [reply, setReply] = useState<{ to?: RunView; mode: RunMode; words: string; model?: ModelPick } | null>(null);
   useRun(run, setRun);
 
   const load = useCallback(() => prSource.getRun(id).then(setRun, (e) => setError(message(e))), [id]);
@@ -102,6 +104,8 @@ export default function RunScreen() {
   // An older backend doesn't say which PR a run belongs to.
   const canReply = run?.prId !== undefined && (staged || run.state === "answered" || run.state === "confirmed" || run.state === "failed");
   const openRun = (to: string) => router.replace({ pathname: "/run/[id]", params: { id: to, branch } });
+  const stronger = run && canReply ? strongerTry(run) : null;
+  const model = run && modelLabel(run);
   const mustRead = diff?.truncated === true && !seenOnGitHub;
 
   return (
@@ -145,6 +149,7 @@ export default function RunScreen() {
               <TextButton link label="Replace the token" icon="key" onPress={() => openLink(`${run.logUrl!.split("/actions/")[0]}/settings/secrets/actions`)} />
             )}
             <Instruction value={run.instruction} />
+            {model && <Text style={[text.small, { color: theme.muted }]}>Model: {model}</Text>}
             {run.logUrl && <TextButton link label="Run log on GitHub" icon="link-external" onPress={() => openLink(run.logUrl!)} />}
             {run.state === "failed" && run.replaces && <TextButton link label="Open Claude's earlier change" icon="history" onPress={() => openRun(run.replaces!)} />}
           </Card>
@@ -161,6 +166,7 @@ export default function RunScreen() {
         )}
         {run?.report && <ReportCard report={run.report} />}
         {canReply && !ask && <Button kind="quiet" icon="comment-discussion" label="Reply to Claude" onPress={() => setReply({ mode: "change", words: "" })} />}
+        {stronger && <TextButton icon="zap" label="Try again with a stronger model" onPress={() => setReply({ ...stronger, model: "stronger" })} />}
 
         {staged && !diff && !error && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading changes" />}
         {staged && diff && (
@@ -196,6 +202,20 @@ export default function RunScreen() {
             {diff.files.map((file) => (
               <DiffFile key={file.path} file={file} wrap={wrap} />
             ))}
+            {run.prId && (
+              <SecondOpinion
+                key={run.id}
+                run={run}
+                prId={run.prId}
+                onOpen={(question) => router.push({ pathname: "/run/[id]", params: { id: question.id, branch } })}
+                onFix={(question) => setReply({ to: question, mode: "change", words: "Fix the problems you found." })}
+              />
+            )}
+            {diff.message && !(combine && diff.oneCommit) && (
+              <Card>
+                <CommitMessage value={diff.message} />
+              </Card>
+            )}
             {diff.oneCommit && (
               <Card>
                 <View style={[styles.row, styles.tall]}>
@@ -226,7 +246,7 @@ export default function RunScreen() {
       )}
       {reply && run?.prId && (
         <ReplySheet
-          run={run}
+          run={reply.to ?? run}
           prId={run.prId}
           start={reply}
           onClose={() => setReply(null)}

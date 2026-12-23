@@ -6,6 +6,8 @@ import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { text } from "../ui";
 import { ModeChoice } from "./ModeChoice";
+import { ModelChoice, useModel } from "./ModelChoice";
+import { type ModelPick, withModel } from "./models";
 import { MAX_INSTRUCTION } from "./logic";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
@@ -14,7 +16,7 @@ import type { RunMode, RunView } from "./types";
 interface Props {
   run: RunView;
   prId: string;
-  start: { mode: RunMode; words: string };
+  start: { mode: RunMode; words: string; model?: ModelPick };
   onClose: () => void;
   onStarted: (run: RunView) => void;
 }
@@ -23,6 +25,7 @@ interface Props {
 export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
   const theme = useTheme();
   const [mode, setMode] = useState(start.mode);
+  const [model, setModel] = useModel(start.model);
   const [words, setWords] = useState(start.words);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,12 +34,12 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
 
   const send = async () => {
     const instruction = words.trim();
-    const same = `${mode} ${instruction}`;
+    const same = `${mode} ${model} ${instruction}`;
     if (request.current.text !== same) request.current = { text: same, key: Crypto.randomUUID() };
     setBusy(true);
     setError(null);
     try {
-      onStarted(await prSource.startRun(prId, instruction, request.current.key, { mode, follows: run.id, ...(run.issue ? { onIssue: true } : {}) }));
+      onStarted(await prSource.startRun(prId, instruction, request.current.key, { mode, ...withModel(model), follows: run.id, ...(run.issue ? { onIssue: true } : {}) }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
       setBusy(false);
@@ -63,6 +66,7 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
         onChangeText={setWords}
         style={[styles.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.accent }]}
       />
+      <ModelChoice model={model} onModel={setModel} disabled={busy} />
       <Text style={[text.small, { color: theme.muted }]}>{hint(run, mode)}</Text>
       <Button icon="arrow-up" label="Send" busy={busy} disabled={busy || words.trim() === "" || over > 0} onPress={() => void send()} />
     </Sheet>

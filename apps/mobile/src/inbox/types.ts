@@ -16,6 +16,9 @@ export interface RunStage {
 /** "ask" answers a question and changes nothing. */
 export type RunMode = "change" | "ask";
 
+/** How strong a model the user chose. Missing when it was left to Claude. */
+export type RunModel = "faster" | "stronger";
+
 /** What Claude says it did, item by item. */
 export interface RunReport {
   summary: string;
@@ -31,6 +34,9 @@ export interface RunView {
   prId?: string;
   state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded" | "answered" | "replaced";
   mode?: RunMode;
+  model?: RunModel;
+  /** The last question about a change that waits to be pushed. Only GET /runs/:id sends it. */
+  question?: RunView;
   report?: RunReport;
   /** Claude's answer to a question, as Markdown. */
   answer?: string;
@@ -107,6 +113,8 @@ export interface RunDiff {
   /** Set when Claude merged the project's code. `files` then has only those that needed a decision. */
   merge?: { from: string; otherFiles: number };
   truncated: boolean;
+  /** What the pushed commit will say. Missing from an older backend. */
+  message?: string;
   compareUrl: string;
   /** Set when pushing would leave the PR with more than one commit and they can be combined. */
   oneCommit?: OneCommit;
@@ -307,6 +315,7 @@ export interface StartOptions {
   /** Adds the failing checks' output. */
   includeFailures?: boolean;
   mode?: RunMode;
+  model?: RunModel;
   /** Id of the run this one replies to. */
   follows?: string;
   /** The id is an issue's, not a pull request's. */

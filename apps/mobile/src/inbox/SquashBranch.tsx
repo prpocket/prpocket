@@ -59,7 +59,7 @@ export function SquashBranch({ pr, onDone }: { pr: PrDetail; onDone: () => Promi
   );
 }
 
-/** What the combined commit will say. */
+/** What a commit will say. */
 export function CommitMessage({ value }: { value: string }) {
   const theme = useTheme();
   return (

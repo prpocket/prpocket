@@ -1,13 +1,12 @@
-import * as Crypto from "expo-crypto";
 import { router } from "expo-router";
-import { useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { Card, Icon, openLink, text, TextButton } from "../ui";
 import { EXPLAIN, isActive, plainText, runLabel } from "./logic";
-import { prSource } from "./source";
+import { StartSheet } from "./StartSheet";
 import type { PrDetail, RunView } from "./types";
 
 interface Props {
@@ -21,33 +20,12 @@ interface Props {
 /** For someone else's pull request: Claude explains it before the user reviews it. */
 export function ExplainCard({ pr, question, onStarted, onAsk }: Props) {
   const theme = useTheme();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Kept until a run starts, so a retry after a lost answer can't start Claude twice.
-  const key = useRef("");
+  const [starting, setStarting] = useState(false);
 
   const { home, setup } = pr;
   const asked = question && question.state !== "discarded" ? question : null;
   const older = asked?.readSha !== undefined && asked.readSha !== pr.headSha;
 
-  const start = async () => {
-    key.current ||= Crypto.randomUUID();
-    setBusy(true);
-    setError(null);
-    try {
-      const run = await prSource.startRun(pr.id, EXPLAIN, key.current, { mode: "ask" });
-      key.current = "";
-      onStarted(run);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
-    }
-    setBusy(false);
-  };
-  const confirm = () =>
-    Alert.alert("Explain this pull request?", `Claude reads it in ${home?.owner}/${home?.repo}, on your account. Anyone who can see that repository can read the answer in the run's log.`, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Explain", onPress: () => void start() },
-    ]);
   const openSetup = () => router.push({ pathname: "/setup/[id]", params: { id: pr.id } });
 
   return (
@@ -58,11 +36,6 @@ export function ExplainCard({ pr, question, onStarted, onAsk }: Props) {
           Before you review
         </Text>
       </View>
-      {error && (
-        <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
-          {error}
-        </Text>
-      )}
       {asked && (
         <Pressable
           accessibilityRole="button"
@@ -97,9 +70,24 @@ export function ExplainCard({ pr, question, onStarted, onAsk }: Props) {
         <Button kind="quiet" icon="tools" label={setup.ready ? "Update the Claude workflow" : "Set up Claude"} onPress={openSetup} />
       ) : asked && isActive(asked.state) ? null : (
         <View style={styles.row}>
-          {(!asked || older || asked.state === "failed") && <Button icon="sparkle-fill" label={asked ? "Again" : "Explain"} fill busy={busy} onPress={confirm} />}
-          <Button kind="quiet" icon="comment-discussion" label="Ask" fill disabled={busy} onPress={onAsk} />
+          {(!asked || older || asked.state === "failed") && <Button icon="sparkle-fill" label={asked ? "Again" : "Explain"} fill onPress={() => setStarting(true)} />}
+          <Button kind="quiet" icon="comment-discussion" label="Ask" fill onPress={onAsk} />
         </View>
+      )}
+      {starting && (
+        <StartSheet
+          title="Explain"
+          about={`Claude reads this pull request in ${home?.owner}/${home?.repo}, on your account. Anyone who can see that repository can read the answer in the run's log.`}
+          action="Explain this pull request"
+          prId={pr.id}
+          instruction={EXPLAIN}
+          options={{ mode: "ask" }}
+          onClose={() => setStarting(false)}
+          onStarted={(run) => {
+            setStarting(false);
+            onStarted(run);
+          }}
+        />
       )}
     </Card>
   );
