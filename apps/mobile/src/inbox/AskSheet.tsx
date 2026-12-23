@@ -5,13 +5,16 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { useTheme } from "../theme";
 import { Icon, SectionTitle, text, TextButton } from "../ui";
 import { type Attachment, attachChecks, buildInstruction, CONFLICT, plainText, timeAgo } from "./logic";
+import { IdeaRow } from "./IdeaRow";
+import { prIdeas } from "./ideas";
 import { ModeChoice } from "./ModeChoice";
 import { ModelChoice, useModel } from "./ModelChoice";
 import { withModel } from "./models";
-import { attachConversation, type Conversation, overLimit } from "./review";
+import { attachConversation, type Conversation, openConversations, overLimit } from "./review";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
 import type { PrDetail, RunMode, RunView } from "./types";
+import { useLogin } from "./useLogin";
 
 interface Props {
   pr: PrDetail;
@@ -37,6 +40,7 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
   const readOnly = pr.role === "reviewer";
   const [mode, setMode] = useState<RunMode>(readOnly ? "ask" : "change");
   const [model, setModel] = useModel();
+  const login = useLogin();
   const home = pr.home ?? pr.head;
   // Kept for the same text, so a retry after a lost answer can't start Claude twice.
   const request = useRef({ text: "", key: "" });
@@ -125,6 +129,15 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
           </View>
         )}
       </View>
+      {words === "" && attached.length === 0 && (
+        <IdeaRow
+          ideas={prIdeas(pr, openConversations(conversations, login), mode)}
+          onPick={(idea) => {
+            onWords(idea.words);
+            onAttached(idea.attach);
+          }}
+        />
+      )}
       {over > 0 && (
         <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
           Too long by {over} characters. Remove something you attached, and ask about it next.

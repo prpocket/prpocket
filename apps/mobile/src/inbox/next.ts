@@ -1,5 +1,5 @@
 // The one thing worth doing now on a pull request, decided by rules over what the app already knows.
-import { type Attachment, attachChecks, attachComment, buildInstruction, CONFLICT, MAX_INSTRUCTION, plainText } from "./logic.ts";
+import { type Attachment, attachChecks, attachComment, CONFLICT, fitting, plainText } from "./logic.ts";
 import type { CheckupItem, PrDetail, PrThread, RunView } from "./types.ts";
 
 /** What the page can carry out. `ask` only fills in the Ask Claude sheet: the user reads it and sends it. */
@@ -28,9 +28,9 @@ const MAX_COMMENTS = 6;
 const KEEP = "Keep the change small, follow the style of the code around it, and leave everything else as it is.";
 const FIX_CONFLICT =
   "Merge the project's latest code into this branch and resolve the conflicts. Keep what this pull request does and what the project changed; where both touched the same lines, combine them instead of picking a side. Change nothing outside the conflicts. Afterwards check that no conflict markers are left and that the tests pass.";
-const FIX_CHECKS =
+export const FIX_CHECKS =
   `Find out why the checks below fail and fix the cause in this branch. Do not weaken, skip or delete a test to make it pass. ${KEEP} Run the checks you can before committing. If this branch did not cause a failure, say so instead of working around it.`;
-const FIX_REVIEW =
+export const FIX_REVIEW =
   `Make the changes a maintainer asked for in the review comments below. Do what each comment asks and no more. ${KEEP} Update or add tests where behaviour changes, and run them. If a comment is unclear or looks wrong, leave that part alone and say why.`;
 const FIX_BOT =
   `An automated reviewer left the comments below. Check each one against the code first, and fix only those that are right. ${KEEP} Run the tests afterwards, and say which comments you did not follow and why.`;
@@ -70,11 +70,7 @@ const latest = (threads: readonly PrThread[]): PrThread | undefined =>
 /** Fills the Ask Claude sheet, or leads to setup when Claude can't run yet. Leaves out what would not fit. */
 function ask(pr: PrDetail, label: string, words: string, wanted: (Attachment | null)[]): NextAction {
   if (!pr.setup.ready) return { kind: "setup", label: "Set up Claude" };
-  const attachments: Attachment[] = [];
-  for (const a of wanted) {
-    if (a && !attachments.some((x) => x.id === a.id) && buildInstruction(words, [...attachments, a]).length <= MAX_INSTRUCTION) attachments.push(a);
-  }
-  return { kind: "ask", label, words, attachments };
+  return { kind: "ask", label, words, attachments: fitting(words, wanted) };
 }
 
 /** `run` is the latest one, `checkup` is null until it is loaded. */

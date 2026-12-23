@@ -163,6 +163,15 @@ export function buildInstruction(words: string, attachments: readonly Attachment
   return [task, ...attachments.map((a) => dropHidden(a.text))].filter(Boolean).join("\n\n");
 }
 
+/** Those that still fit in one instruction, each once. */
+export function fitting(words: string, wanted: readonly (Attachment | null)[]): Attachment[] {
+  const attachments: Attachment[] = [];
+  for (const a of wanted) {
+    if (a && !attachments.some((x) => x.id === a.id) && buildInstruction(words, [...attachments, a]).length <= MAX_INSTRUCTION) attachments.push(a);
+  }
+  return attachments;
+}
+
 export interface DiffLine {
   kind: "add" | "del" | "context" | "hunk" | "note";
   text: string;

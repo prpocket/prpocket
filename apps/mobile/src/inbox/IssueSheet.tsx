@@ -7,6 +7,8 @@ import { useTheme } from "../theme";
 import { Icon, SectionTitle, text } from "../ui";
 import { issueInstruction, tooLong } from "./issue";
 import { plainText } from "./logic";
+import { IdeaRow } from "./IdeaRow";
+import { issueIdeas } from "./ideas";
 import { ModeChoice } from "./ModeChoice";
 import { ModelChoice, useModel } from "./ModelChoice";
 import { withModel } from "./models";
@@ -76,6 +78,7 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
         onChangeText={setWords}
         style={[styles.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.accent }]}
       />
+      {words === "" && <IdeaRow ideas={issueIdeas(issue, mode)} onPick={(idea) => setWords(idea.words)} />}
       <ModelChoice model={model} onModel={setModel} disabled={busy} />
       <Button icon="sparkle-fill" label={mode === "ask" ? "Ask Claude" : "Solve with Claude"} busy={busy} disabled={missing || over > 0} onPress={() => void send()} />
       <Text style={[text.small, { color: theme.muted }]}>
