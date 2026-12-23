@@ -5,6 +5,8 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { useAgent, useSetup } from "../agent";
 import { Button } from "../Button";
 import { go } from "../go";
+import { useMode } from "../mode";
+import { fitsMode, worksFor } from "../modes";
 import { useTheme } from "../theme";
 import { Icon, text, TextButton } from "../ui";
 import { type Work, workIn, workLabel } from "./auto";
@@ -26,21 +28,22 @@ import { WORK_ICON, WorkSheet } from "./WorkSheet";
 
 const workOf = (kind: Work["kind"]) => ({ id, owner, repo, number, title }: PrSummary): Work => ({ kind, id, owner, repo, number, title });
 
-/** Everything Claude can be asked about, the most urgent first. */
+/** Everything Claude can be asked about, what the mode is about and the most urgent first. */
 function useWorks(): Work[] {
   const { lists } = useSharedInbox();
   const [known] = useState(knownNow);
+  const mode = useMode();
   const mine = lists.author.items;
   const review = lists.reviewer.items;
   const issues = known.saved.projects?.issues;
   return useMemo(() => {
     const first = planOf(mine ?? []);
-    return [
+    return worksFor(mode, [
       ...[...first, ...(mine ?? []).filter((pr) => !first.includes(pr))].map(workOf("mine")),
       ...(review ?? []).map(workOf("review")),
       ...(issues ?? []).map((i): Work => ({ kind: "issue", ...i })),
-    ];
-  }, [mine, review, issues]);
+    ]);
+  }, [mode, mine, review, issues]);
 }
 
 /** Ask Claude without looking for the page first. What it is about follows the words, until the user chooses. */
@@ -50,6 +53,7 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
   const theme = useTheme();
   const { open: openInbox } = useSharedInbox();
   const works = useWorks();
+  const userMode = useMode();
   const login = useLogin();
   const [turn, setTurn] = useState(0);
   const [words, setWords] = useState("");
@@ -68,7 +72,9 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
   );
 
   const byId = (id: string | null | undefined) => works.find((w) => w.id === id);
-  const work = byId(picked) ?? workIn(words, works) ?? byId(last) ?? byId(recent) ?? works[0] ?? null;
+  const newest = byId(recent);
+  const goesOn = newest && fitsMode(userMode, newest) ? newest : null;
+  const work = byId(picked) ?? workIn(words, works) ?? byId(last) ?? goesOn ?? works[0] ?? null;
   const workId = work?.id ?? null;
   const { pr, issue, problem, retry } = useWork(work, turn);
   const open = useMemo(() => (pr ? openConversations(groupComments(pr.threads), login) : []), [pr, login]);
@@ -86,8 +92,12 @@ export function AskBox({ recent, onStarted }: { /** What the newest chat is abou
   if (!work) {
     return (
       <View style={[styles.note, { backgroundColor: theme.agentSoft }]}>
-        <Text style={[text.small, { color: theme.text }]}>{ai} works on your pull requests and issues. Once you have one, you can ask about it here.</Text>
-        <TextButton icon="repo" color={theme.agent} label="Find something to work on" onPress={() => go("/projects")} />
+        <Text style={[text.small, { color: theme.text }]}>
+          {userMode === "maintaining"
+            ? `${ai} can explain a pull request before you review it. Once one waits for you, you can ask about it here.`
+            : `${ai} works on your pull requests and issues. Once you have one, you can ask about it here.`}
+        </Text>
+        <TextButton icon="repo" color={theme.agent} label={userMode === "maintaining" ? "Go to your projects" : "Find something to work on"} onPress={() => go("/projects")} />
       </View>
     );
   }

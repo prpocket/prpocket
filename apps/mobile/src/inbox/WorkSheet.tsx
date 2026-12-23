@@ -19,7 +19,7 @@ export function WorkSheet({ works, chosen, onChoose, onClose }: { works: Work[];
     <Sheet title="What is it about?" onClose={onClose}>
       <SearchBox value={query} onChange={setQuery} placeholder="Title, repository or number" />
       {found.length === 0 && <Text style={[text.body, styles.none, { color: theme.muted }]}>Nothing matches.</Text>}
-      {(["mine", "review", "issue"] as const).map((kind) => {
+      {[...new Set(works.map((w) => w.kind))].map((kind) => {
         const some = found.filter((w) => w.kind === kind);
         return (
           some.length > 0 && (

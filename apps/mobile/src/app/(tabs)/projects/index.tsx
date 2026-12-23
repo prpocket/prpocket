@@ -13,6 +13,9 @@ import { keep, knownNow } from "../../../inbox/remember";
 import { Skeleton } from "../../../inbox/Skeleton";
 import { prSource } from "../../../inbox/source";
 import type { ProjectRef } from "../../../inbox/types";
+import { useSharedInbox } from "../../../inbox/useInbox";
+import { useMode } from "../../../mode";
+import { byWaiting } from "../../../modes";
 import { PageScroll, Screen } from "../../../page";
 import { useTheme } from "../../../theme";
 import { Avatar, Card, Icon, SectionTitle, text } from "../../../ui";
@@ -22,9 +25,11 @@ type Found = Awaited<ReturnType<typeof prSource.listProjects>> & { at: number };
 
 const nameOf = (p: ProjectRef) => `${p.owner}/${p.repo}`;
 
-/** The projects the user looks after, each with everything open in it. */
+/** The user's projects, each with everything open in it. What the mode is about comes first. */
 export default function ProjectsScreen() {
   const theme = useTheme();
+  const contributing = useMode() === "contributing";
+  const reviews = useSharedInbox().lists.reviewer.items;
   const { signOut } = useAuth();
   const [known] = useState(knownNow);
   // Starts with the copy on the phone.
@@ -97,6 +102,32 @@ export default function ProjectsScreen() {
     setAdding(null);
   };
 
+  const projects = contributing ? found?.items.map((project) => ({ project, waiting: 0 })) : byWaiting(found?.items ?? [], reviews ?? []);
+  const started = found?.issues && found.issues.length > 0 && (
+    <>
+      <SectionTitle>Issues you started on</SectionTitle>
+      {found.issues.map((issue) => (
+        <Pressable
+          key={issue.id}
+          accessibilityRole="button"
+          onPress={() => go({ pathname: "/issue/[id]", params: { id: issue.id } })}
+          style={({ pressed }) => [styles.project, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: theme.border }]}
+        >
+          <Icon name="issue-opened" size={20} color={theme.accent} />
+          <View style={styles.grow}>
+            <Text numberOfLines={2} style={[text.strong, { color: theme.text }]}>
+              {issue.title}
+            </Text>
+            <Text numberOfLines={1} style={[text.small, { color: theme.muted }]}>
+              {issue.repo} {issue.ticket ?? `#${issue.number}`}
+            </Text>
+          </View>
+          <Icon name="chevron-right" color={theme.muted} />
+        </Pressable>
+      ))}
+    </>
+  );
+
   return (
     <Screen>
       <PageScroll
@@ -114,15 +145,17 @@ export default function ProjectsScreen() {
               Add your first project
             </Text>
             <Text style={[text.body, styles.middle, { color: theme.muted }]}>
-              Contributing? See which issues are free to take. Looking after a project? See every open pull request, sorted by whose turn it is.
+              {contributing ? "See which of its issues are free to take, and pick one to work on." : "See every open pull request sorted by whose turn it is, and the issues nobody has answered yet."}
             </Text>
           </View>
         )}
-        {found?.items.map((project) => (
+        {contributing && started}
+        {contributing && started && projects && projects.length > 0 && <SectionTitle>Your projects</SectionTitle>}
+        {projects?.map(({ project, waiting }) => (
           <Pressable
             key={nameOf(project)}
             accessibilityRole="button"
-            accessibilityLabel={[nameOf(project), project.openPulls !== undefined && `${countOf(project.openPulls, "open pull request")}, ${countOf(project.openIssues ?? 0, "open issue")}`].filter(Boolean).join(", ")}
+            accessibilityLabel={[nameOf(project), project.openPulls !== undefined && `${countOf(project.openPulls, "open pull request")}, ${countOf(project.openIssues ?? 0, "open issue")}`, waiting > 0 && `${waiting} waiting for your review`].filter(Boolean).join(", ")}
             onPress={() => go({ pathname: "/project/[owner]/[repo]", params: { owner: project.owner, repo: project.repo } })}
             style={({ pressed }) => [styles.project, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: theme.border }]}
           >
@@ -134,6 +167,7 @@ export default function ProjectsScreen() {
               <Text numberOfLines={1} style={[text.small, { color: theme.muted }]}>
                 {project.owner}
               </Text>
+              {waiting > 0 && <Text style={[text.small, styles.waiting, { color: theme.accent }]}>{waiting} waiting for your review</Text>}
             </View>
             {project.openPulls !== undefined && (
               <View style={styles.counts}>
@@ -147,30 +181,7 @@ export default function ProjectsScreen() {
           </Pressable>
         ))}
 
-        {found?.issues && found.issues.length > 0 && (
-          <>
-            <SectionTitle>Issues you started on</SectionTitle>
-            {found.issues.map((issue) => (
-              <Pressable
-                key={issue.id}
-                accessibilityRole="button"
-                onPress={() => go({ pathname: "/issue/[id]", params: { id: issue.id } })}
-                style={({ pressed }) => [styles.project, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: theme.border }]}
-              >
-                <Icon name="issue-opened" size={20} color={theme.accent} />
-                <View style={styles.grow}>
-                  <Text numberOfLines={2} style={[text.strong, { color: theme.text }]}>
-                    {issue.title}
-                  </Text>
-                  <Text numberOfLines={1} style={[text.small, { color: theme.muted }]}>
-                    {issue.repo} {issue.ticket ?? `#${issue.number}`}
-                  </Text>
-                </View>
-                <Icon name="chevron-right" color={theme.muted} />
-              </Pressable>
-            ))}
-          </>
-        )}
+        {!contributing && started}
 
         {found && (
           <>
@@ -227,6 +238,7 @@ const styles = StyleSheet.create({
   empty: { alignItems: "center", gap: 8, paddingHorizontal: 20, paddingVertical: 24 },
   middle: { textAlign: "center" },
   project: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, padding: 14 },
+  waiting: { fontWeight: "600" },
   counts: { flexDirection: "row", alignItems: "center", gap: 6 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   grow: { flex: 1 },

@@ -19,6 +19,8 @@ import { prSource } from "../../../inbox/source";
 import { TicketList } from "../../../inbox/TicketList";
 import type { Board, BoardIssue, BoardPull, IssueFilter, IssuePage } from "../../../inbox/types";
 import { useTickets } from "../../../inbox/useTickets";
+import { useMode } from "../../../mode";
+import { firstPart } from "../../../modes";
 import { PageList, PageScroll, Screen } from "../../../page";
 import { Chip, Segmented } from "../../../Segmented";
 import { useTheme } from "../../../theme";
@@ -26,7 +28,7 @@ import { Icon, openLink, SectionTitle, text, TextButton } from "../../../ui";
 
 type Row = { kind: "pull"; pull: BoardPull } | { kind: "issue"; issue: BoardIssue };
 
-/** Everything open in one project, by whose turn it is. */
+/** Everything open in one project, by whose turn it is. Starts with what the user's mode is about. */
 export default function ProjectScreen() {
   const theme = useTheme();
   const { signOut } = useAuth();
@@ -40,7 +42,8 @@ export default function ProjectScreen() {
   const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState<"refresh" | "more" | "filter" | "remove" | null>(null);
-  const [chosenTab, setTab] = useState<"pulls" | "issues" | "tickets">("pulls");
+  const mode = useMode();
+  const [pickedTab, setTab] = useState<"pulls" | "issues" | "tickets" | null>(null);
   const [query, setQuery] = useState("");
   const tickets = useTickets({ owner, repo });
   const [connecting, setConnecting] = useState(false);
@@ -172,6 +175,7 @@ export default function ProjectScreen() {
 
   // With nothing in GitHub's issues, the Jira takes their place.
   const onlyJira = tickets.hasJira && board?.totalIssues === 0;
+  const chosenTab = pickedTab ?? firstPart(mode, board?.totalIssues ?? 0, tickets.hasJira);
   const tab = chosenTab === "issues" && onlyJira ? "tickets" : chosenTab === "tickets" && !tickets.hasJira ? "issues" : chosenTab;
   const filters = usefulFilters(board?.pulls ?? []);
   const filter = chosen && filters.includes(chosen) ? chosen : null;
