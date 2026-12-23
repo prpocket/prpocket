@@ -26,6 +26,8 @@ export interface AgentTask {
   start?: { branch: string; sha: string };
   /** Leaves the model to the agent when missing. */
   model?: RunModel;
+  /** How many pictures the backend holds for this run. */
+  references?: number;
 }
 
 export type RunMode = "change" | "ask";
@@ -148,7 +150,7 @@ export class WorkflowAdapter implements AgentAdapter {
     return this.agent === "claude" ? {} : { agent: this.agent };
   }
 
-  async dispatch({ head, instruction, mode = "change", start, model }: AgentTask): Promise<RunHandle> {
+  async dispatch({ head, instruction, mode = "change", start, model, references }: AgentTask): Promise<RunHandle> {
     const text = cleanInstruction(instruction);
     const { owner, repo, branch } = head;
     const defaultBranch = await this.github.getDefaultBranch(owner, repo);
@@ -173,6 +175,7 @@ export class WorkflowAdapter implements AgentAdapter {
         ...(start ? { start: start.branch } : {}),
         ...(model ? { model } : {}),
         ...this.chosen,
+        ...(references ? { references: String(references) } : {}),
       },
     });
     return {

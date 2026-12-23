@@ -18,7 +18,7 @@ export interface Stage {
 
 const STAGES: [label: string, step: RegExp][] = [
   ["Starting a machine", /^set up job$/i],
-  ["Getting your code", /checkout|starting commit|original project|pull request's code|write down/i],
+  ["Getting your code", /checkout|starting commit|original project|pull request's code|references|write down/i],
   ["Preparing the project", /setup-(node|java)|^install/i],
   ["Making the change", /claude-code-action|codex-action|run gemini/i],
   ["Checking the result", /closing message|collect the change|save the change|reached the staging/i],
@@ -36,6 +36,9 @@ export function failureReason(conclusion: string | null, steps: readonly JobStep
   if (!failed) return "The run failed, and GitHub did not say at which step. Its log on GitHub may say why.";
   if (/default branch/i.test(failed.name)) {
     return `This pull request comes from your fork's default branch, and ${agent} doesn't work on that one. Open it from another branch.`;
+  }
+  if (/references/i.test(failed.name)) {
+    return `The pictures you added could not be fetched, so ${agent} did not start and nothing was changed. PRPocket has deleted them. Add them again and try once more.`;
   }
   const [making, checking] = STAGES.slice(-2).map(([, pattern]) => pattern);
   if (making.test(failed.name)) return `${agent} stopped with an error while making the change. The log on GitHub may say why.`;

@@ -4,7 +4,7 @@ import { AGENT_IDS, AGENTS, explainFailure, isAgent } from "./agents.ts";
 import { WorkflowAdapter, type GitHubClient } from "./index.ts";
 import { checkForkSetup, missingFor, readyFor } from "./setup.ts";
 import { failureReason, type JobStep, stagesOf } from "./stages.ts";
-import { detectTools, fixWorkflow } from "./workflow.ts";
+import { detectTools, fixWorkflow, WORKFLOW_VERSION } from "./workflow.ts";
 
 const npm = detectTools(["package-lock.json"], JSON.stringify({ scripts: { test: "jest" } }));
 const file = fixWorkflow(npm);
@@ -27,7 +27,7 @@ test("each agent is ready with its own key, and only on a workflow that knows it
   assert.deepEqual(AGENT_IDS.map((id) => readyFor(codex, id)), [false, true, false]);
   assert.equal(missingFor(codex, "gemini"), "Save GEMINI_API_KEY as an Actions secret on your fork.");
 
-  const old = await setupWith(["OPENAI_API_KEY", "ANTHROPIC_API_KEY"], file.replace("prpocket-workflow: 8", "prpocket-workflow: 7"));
+  const old = await setupWith(["OPENAI_API_KEY", "ANTHROPIC_API_KEY"], file.replace(WORKFLOW_VERSION, "prpocket-workflow: 7"));
   assert.deepEqual(AGENT_IDS.map((id) => readyFor(old, id)), [true, false, false]);
   assert.match(missingFor(old, "codex"), /newer PRPocket workflow/);
 
@@ -57,10 +57,23 @@ test("the agent is only named when it is not Claude, because older workflows ref
 
 test("in the workflow, the job with the AI can't write and the job that writes has no AI and no key", () => {
   assert.match(job("work"), /permissions:\n {6}contents: read\n/);
-  assert.doesNotMatch(job("work"), /id-token|contents: write/);
+  assert.doesNotMatch(job("work"), /contents: write/);
   assert.match(job("save"), /contents: write/);
   assert.doesNotMatch(job("save"), /secrets\.|codex-action|gemini-cli|npm /);
   assert.doesNotMatch(job("fix"), /OPENAI|GEMINI/);
+});
+
+test("only the step that fetches pictures can prove which run this is, and reading someone else's PR never can", () => {
+  const projects = [detectTools(["mvnw", "pom.xml"], null), detectTools(["yarn.lock"], '{"scripts":{"test":"jest"}}')];
+  for (const tools of projects) {
+    const work = /^  work:$([\s\S]*?)^  save:$/m.exec(fixWorkflow(tools))![1];
+    // Installing runs the project's own scripts, and an AI may run commands. The action for Codex takes these away itself.
+    const running = work.split("\n      - ").filter((s) => /^name: (Install dependencies|Run Gemini)\r?\n/.test(s));
+    assert.equal(running.length, 2);
+    for (const step of running) assert.match(step, /run: \|\n\s+unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL\n/);
+  }
+  assert.doesNotMatch(job("read"), /references|id-token/);
+  assert.doesNotMatch(job("save"), /references|id-token/);
 });
 
 test("nobody can change a pull request of someone else's by asking for a change", () => {
