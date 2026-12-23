@@ -3,26 +3,12 @@ import { AuthError } from "../_shared/auth.ts";
 import { requireUser, userGitHub } from "../_shared/context.ts";
 import { ApiError } from "../_shared/errors.ts";
 import { toApiError } from "../_shared/inbox.ts";
-import { addReference, handOver, MAX_DATA } from "../_shared/references.ts";
+import { addReference, bodyOf, handOver } from "../_shared/references.ts";
 import { referenceStore } from "../_shared/references-store.ts";
 import { githubKeys, verifyJobToken } from "../_shared/references-token.ts";
 import { admin, json, serve } from "../_shared/server.ts";
 
 const key = githubKeys({ fetch: (input, init) => fetch(input, init), now: Date.now });
-
-/** A picture and a little around it. Read only when it is not longer than that. */
-async function bodyOf(request: Request): Promise<Record<string, unknown>> {
-  const tooLarge = () => new ApiError("invalid_request", "This picture is too large.");
-  const limit = MAX_DATA + 1_000;
-  if (Number(request.headers.get("Content-Length")) > limit) throw tooLarge();
-  const text = await request.text();
-  if (text.length > limit) throw tooLarge();
-  try {
-    return JSON.parse(text) ?? {};
-  } catch {
-    return {};
-  }
-}
 
 // POST /references by the app, and POST /references/fetch by a workflow run, which has no session but GitHub's token.
 serve(async (request) => {

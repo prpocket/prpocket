@@ -47,6 +47,26 @@ export function checkedReferences(ids: unknown): string[] {
   return ids;
 }
 
+/** A picture and a little around it. Stops reading at more than that, whatever length the request claims: anyone can send one. */
+export async function bodyOf(request: Request): Promise<Record<string, unknown>> {
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  const reader = request.body?.getReader();
+  for (let part = await reader?.read(); part?.value; part = await reader?.read()) {
+    size += part.value.length;
+    if (size > MAX_DATA + 1_000) {
+      await reader?.cancel();
+      throw new ApiError("invalid_request", "This picture is too large.");
+    }
+    chunks.push(part.value);
+  }
+  try {
+    return JSON.parse(await new Blob(chunks).text()) ?? {};
+  } catch {
+    return {};
+  }
+}
+
 export async function addReference(store: Pick<ReferenceStore, "add">, userId: string, body: { data?: unknown; frame?: unknown }): Promise<{ id: string }> {
   const { data, frame } = body;
   if (typeof data !== "string" || !data) throw new ApiError("invalid_request", "data must be a picture as base64");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addReference, handOver, type HandOverDeps, MAX_DATA } from "./references.ts";
+import { bodyOf, addReference, handOver, type HandOverDeps, MAX_DATA } from "./references.ts";
 import { githubKeys, type JobClaims, verifyJobToken } from "./references-token.ts";
 
 const RUN = "33333333-3333-4333-8333-333333333333";
@@ -113,4 +113,14 @@ test("only a JPEG of a sensible size is kept", async () => {
     await assert.rejects(addReference(store, "u", bad), { code: "invalid_request" });
   }
   assert.equal(added.length, 1);
+});
+
+test("a request without an honest length is not read to its end", async () => {
+  let sent = 0;
+  const endless = new ReadableStream({ pull: (to) => (sent++ > 1_000 ? to.close() : to.enqueue(new Uint8Array(100_000).fill(97))) });
+  const post = (body: BodyInit) => new Request("https://x.test/references/fetch", { method: "POST", body, duplex: "half" } as RequestInit);
+  await assert.rejects(() => bodyOf(post(endless)), /too large/);
+  assert.ok(sent < 30, `${sent} pieces were read`);
+  assert.deepEqual(await bodyOf(post('{"run":"\u00e9"}')), { run: "\u00e9" });
+  for (const nothing of ["", "null", "{"]) assert.deepEqual(await bodyOf(post(nothing)), {});
 });
