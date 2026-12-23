@@ -1,4 +1,6 @@
 import { GitHubError } from "../../../packages/github/src/index.ts";
+import { listAssigned, listJiraPeople, setJiraPerson } from "../_shared/assigned.ts";
+import { assignedStore } from "../_shared/assigned-store.ts";
 import { AuthError } from "../_shared/auth.ts";
 import { requireUser, startGitHub, userGitHub } from "../_shared/context.ts";
 import { toApiError } from "../_shared/inbox.ts";
@@ -21,16 +23,21 @@ serve(async (request) => {
   const issues = issueStore(db);
   const deps: ProjectDeps = { store: projectStore(db), github };
   const tickets = { store: ticketStore(db), jira: publicJira(), github, issues };
+  // A slow Jira must not hold up what the others have.
+  const assigned = { store: assignedStore(db), issues, github, jira: publicJira(fetch, 5_000) };
   const managing = manageRoute(request.method, request.url);
   // projectRoute refuses what it doesn't know, so it only gets the rest.
   const to = managing ?? projectRoute(request.method, request.url);
-  if (to.name !== "remove" && to.name !== "disconnectJira") startGitHub(github);
+  if (!["remove", "disconnectJira", "jiraPeople", "setJiraPerson"].includes(to.name)) startGitHub(github);
   try {
     if (managing) return json(await manage({ store: deps.store, github }, user, managing, async () => (await request.json().catch(() => null)) ?? {}));
     if (to.name === "list") {
       const [projects, started] = await Promise.all([listProjects(deps, user), issues.started(user.id)]);
       return json({ ...projects, issues: started.map(startedView) });
     }
+    if (to.name === "assigned") return json(await listAssigned(assigned, user));
+    if (to.name === "jiraPeople") return json(await listJiraPeople(assigned, user, to));
+    if (to.name === "setJiraPerson") return json(await setJiraPerson(assigned, user, to, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "board") return json(await getBoard(deps, to, to.after));
     if (to.name === "issues") return json(await listIssues(deps, to, to.after, to.filter));
     if (to.name === "add") return json(await addProject(deps, user, to));

@@ -47,6 +47,24 @@ export interface Jira {
   listOpen(project: JiraRef, options: { after: string | null; free: boolean }): Promise<TicketPage | null>;
 }
 
+/** Someone in one Jira. `id` is what searches there know them by. */
+export interface JiraPerson {
+  id: string;
+  name: string;
+}
+
+export type AssignedTicket = Omit<TicketCard, "assignee"> & { updatedAt: string };
+
+/** Who has what. Null means the same as in `Jira`. */
+export interface JiraPeople {
+  /** Who has a ticket in the project, those with the newest activity. */
+  listPeople(project: JiraRef): Promise<JiraPerson[] | null>;
+  /** Everyone in that Jira who has a ticket and goes by exactly this name, username or id. */
+  findPeople(project: JiraRef, who: string): Promise<JiraPerson[] | null>;
+  /** Their tickets that aren't done in these projects of one Jira, newest activity first. */
+  listAssigned(projects: readonly JiraRef[], id: string): Promise<{ tickets: AssignedTicket[]; more: boolean } | null>;
+}
+
 const APACHE = "issues.apache.org";
 const CLOUD = /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.(?:atlassian\.net|jira\.com)$/;
 const TICKET = /^[A-Z][A-Z0-9_]{1,19}-\d{1,9}$/;
@@ -103,6 +121,13 @@ export function ticketLinks(markdown: string): JiraRef[] {
 /** Words in a title that look like tickets. "UTF-8" does too, so check them against known projects. */
 export const keysIn = (title: string): string[] => [...new Set(title.match(/(?<![\w-])[A-Z][A-Z0-9_]{1,19}-\d{1,9}(?![\w-])/g) ?? [])];
 
+/** A value in a search. Between the quotes nothing is a word of the search, once these two signs are escaped. */
+export function quoted(value: string): string {
+  if (!isValue(value)) throw new Error("not a value to search for");
+  return `"${value.replace(/[\\"]/g, "\\$&")}"`;
+}
+export const isValue = (value: string): boolean => value !== "" && value.length <= 200 && !/[\p{Cc}\u2028\u2029]/u.test(value);
+
 const TIMEOUT_MS = 8_000;
 const MAX_BYTES = 2_000_000;
 const PAGE = 30;
@@ -153,7 +178,17 @@ function toCard(host: string, issue: Raw): TicketCard {
   };
 }
 
-export function publicJira(fetcher: typeof fetch = fetch): Jira {
+function peopleIn(page: Raw): JiraPerson[] {
+  const found = new Map<string, JiraPerson>();
+  for (const { fields } of (page.issues ?? []) as Raw[]) {
+    // Atlassian's own Jiras know people by an id, servers by a username.
+    const id: unknown = fields?.assignee?.accountId ?? fields?.assignee?.name;
+    if (typeof id === "string" && isValue(id)) found.set(id, { id, name: nameOf(fields.assignee) });
+  }
+  return [...found.values()];
+}
+
+export function publicJira(fetcher: typeof fetch = fetch, timeoutMs = TIMEOUT_MS): Jira & JiraPeople {
   async function read(ref: JiraRef, path: string, query: Record<string, string> = {}): Promise<Raw | null> {
     const url = `${base(ref)}/rest/api/2/${path}?${new URLSearchParams(query)}`;
     let response: Response;
@@ -164,7 +199,7 @@ export function publicJira(fetcher: typeof fetch = fetch): Jira {
         redirect: "manual",
         // Otherwise Jira guesses a language from where the backend is.
         headers: { Accept: "application/json", "Accept-Language": "en", "X-Force-Accept-Language": "true" },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       text = await readSmall(response);
     } catch (error) {
@@ -182,8 +217,33 @@ export function publicJira(fetcher: typeof fetch = fetch): Jira {
     console.error(`${ref.host} answered ${response.status}`);
     throw unavailable();
   }
+  const search = (project: JiraRef, jql: string, fields: string, most: number) =>
+    read(project, project.host === APACHE ? "search" : "search/jql", { jql, fields, maxResults: String(most) });
 
   return {
+    async listPeople(project) {
+      const page = await search(project, `project = ${quoted(project.key)} AND assignee IS NOT EMPTY ORDER BY updated DESC`, "assignee", 100);
+      return page && peopleIn(page);
+    },
+    async findPeople(project, who) {
+      const page = await search(project, `assignee = ${quoted(who)} ORDER BY updated DESC`, "assignee", 50);
+      return page && peopleIn(page);
+    },
+    async listAssigned(projects, id) {
+      const [first] = projects;
+      if (projects.some((p) => p.host !== first.host || !PROJECT.test(p.key))) throw new Error("these projects are not in one Jira");
+      const keys = projects.map((p) => quoted(p.key)).join(", ");
+      const page = await search(first, `project in (${keys}) AND assignee = ${quoted(id)} AND statusCategory != Done ORDER BY updated DESC`, `${CARD},updated`, PAGE);
+      if (!page) return null;
+      const issues = (page.issues ?? []) as Raw[];
+      return {
+        tickets: issues.map((issue) => {
+          const { assignee: _, ...card } = toCard(first.host, issue);
+          return { ...card, updatedAt: timeOf(issue.fields.updated) };
+        }),
+        more: Boolean(page.nextPageToken) || Number(page.total ?? 0) > issues.length,
+      };
+    },
     async findProject(project) {
       const key = (await read(project, `project/${project.key}`))?.key;
       return typeof key === "string" && PROJECT.test(key) ? key : null;

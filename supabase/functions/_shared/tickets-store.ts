@@ -19,7 +19,10 @@ export function ticketStore(db: ReturnType<typeof admin>): TicketStore {
     },
     async setJira(userId, project, jira) {
       const row = await find(userId, project);
-      if (row) must(await rows().update({ jira }).eq("user_id", userId).eq("owner", row.owner).eq("repo", row.repo));
+      if (!row) return;
+      // Who the user is there belongs to that one Jira.
+      const moved = row.jira?.split("/")[0] !== jira.split("/")[0];
+      must(await rows().update({ jira, ...(moved ? { jira_person: null } : {}) }).eq("user_id", userId).eq("owner", row.owner).eq("repo", row.repo));
     },
   };
 }
