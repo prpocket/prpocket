@@ -3,7 +3,7 @@ import type { AgentId } from "../agents.ts";
 import { editCalls } from "./edit.ts";
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
 import { ticketCalls } from "./ticketsHttp.ts";
-import type { Board, CheckupItem, Choices, IssuePage, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, PullDraft, ProjectRef, ProjectView, PrSource, RunDiff, RunHistory, RunLine, RunView, StartedIssue } from "./types.ts";
+import type { Board, CheckupItem, Choices, IssuePage, IssueView, Label, LabelChoice, Me, NewsPage, PrDetail, PrFiles, PrPage, PullDraft, ProjectRef, ProjectView, PrSource, RunDiff, RunHistory, RunLine, RunView, StartedIssue } from "./types.ts";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -296,6 +296,17 @@ export function httpPrSource({ supabaseUrl, region, agent, getToken, onWrite, on
     async setMuted(prId, muted) {
       const answer = (await call(`/prs/${encodeURIComponent(prId)}/mute`, "PUT", { muted })) as { muted?: boolean } | null;
       if (answer?.muted !== muted) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+    },
+    async listNews({ before, unread }) {
+      const query = [before && `before=${encodeURIComponent(before)}`, unread && "filter=unread"].filter(Boolean).join("&");
+      // An older backend answers this as it does GET /me.
+      const page = (await call(`/me/news${query && `?${query}`}`, "GET")) as NewsPage | null;
+      if (!Array.isArray(page?.items)) throw new ApiError("unknown", 200, "PRPocket's server doesn't keep an inbox yet.");
+      return page;
+    },
+    async markNews(mark) {
+      // Never DELETE: an older backend takes that on any path under /me as deleting the account.
+      await call("/me/news", "PUT", mark);
     },
     async list(cursor, role) {
       const params = [role === "reviewer" ? "role=reviewer" : "", cursor ? `cursor=${encodeURIComponent(cursor)}` : ""].filter(Boolean).join("&");

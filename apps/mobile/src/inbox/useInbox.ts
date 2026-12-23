@@ -7,6 +7,7 @@ import { isStale, mergePage, ofRole, sortInbox } from "./logic";
 import { keep, knownNow } from "./remember";
 import type { SavedList } from "./saved";
 import type { PrSource, PrSummary, Role } from "./types";
+import { loadFoundNews } from "./useNews";
 
 interface List {
   /** null until the first load succeeds, unless a copy was kept on the phone. */
@@ -87,11 +88,11 @@ export function useInbox(source: PrSource, onSignedOut: () => void) {
     setSyncs((n) => n + 1);
     let error: string | null = null;
     await source.refresh().catch((e) => (error = fail(e)));
-    await Promise.all([...opened.current].map(load));
+    await Promise.all([loadFoundNews(known), ...[...opened.current].map(load)]);
     setSyncFailed(error !== null);
     setSyncs((n) => n - 1);
     return error;
-  }, [source, fail, load]);
+  }, [source, known, fail, load]);
 
   /** Shows what is stored at once, and asks GitHub in the background when that is old. */
   const show = useCallback(

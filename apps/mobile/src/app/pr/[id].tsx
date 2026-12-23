@@ -40,6 +40,7 @@ import { SquashBranch } from "../../inbox/SquashBranch";
 import { UpdateBranch } from "../../inbox/UpdateBranch";
 import { type Checkup, useCheckup } from "../../inbox/useCheckup";
 import { useLogin } from "../../inbox/useLogin";
+import { useSeenNews } from "../../inbox/useNews";
 import { settled } from "../../inbox/soon";
 import { useSoon } from "../../inbox/useSoon";
 import { useGone } from "../../inbox/gone";
@@ -108,6 +109,7 @@ function PullRequest({ opened }: { opened: string }) {
   const checkup = useCheckup(parsePending(id) ? null : id, pr?.detail);
   useRun(run, setRun);
   useRun(question, setQuestion);
+  useSeenNews("prId", pr?.detail.id, pr?.at);
 
   // Only the newest load may change the page, so an answer from before a write never hides what it did.
   const turn = useRef(0);

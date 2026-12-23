@@ -142,6 +142,14 @@ test("reads the history page by page, and deletes from it", async () => {
   await assert.rejects(source(() => Response.json({})).prs.listRuns({}), /unexpected/);
 });
 
+test("reads and marks the inbox, never with a method that an older backend takes for deleting the account", async () => {
+  const { prs, calls } = source(() => Response.json({ items: [], unread: 0 }));
+  assert.deepEqual(await prs.listNews({ before: "a=", unread: true }), { items: [], unread: 0 });
+  await prs.markNews({ ids: ["n1"], as: "done" });
+  assert.deepEqual(calls.map((c) => [c.init?.method, c.url.split("/v1")[1]]), [["GET", "/me/news?before=a%3D&filter=unread"], ["PUT", "/me/news"]]);
+  await assert.rejects(source(() => Response.json({ login: "octocat", installations: [] })).prs.listNews({}), /doesn't keep an inbox yet/);
+});
+
 test("reads and saves what to be notified about, and notices a backend without choices", async () => {
   const kinds = { checks: false };
   const { prs, calls } = source(() => Response.json({ kinds, muted: true }));

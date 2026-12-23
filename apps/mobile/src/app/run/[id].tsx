@@ -23,6 +23,7 @@ import { CommitMessage } from "../../inbox/SquashBranch";
 import { Stages } from "../../inbox/Stages";
 import type { RunDiff, RunMode, RunView } from "../../inbox/types";
 import { canCompare } from "../../inbox/tries";
+import { useSeenNews } from "../../inbox/useNews";
 import { useElapsed, useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
 import { showHidden } from "../../inbox/visible";
@@ -95,6 +96,7 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
 
   const working = run !== null && isActive(run.state) && !staged;
   const elapsed = useElapsed(run?.createdAt, working);
+  useSeenNews("runId", working ? undefined : run?.id);
 
   const act = async (work: () => Promise<RunView>, then?: () => void) => {
     setBusy(true);

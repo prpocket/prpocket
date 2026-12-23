@@ -419,6 +419,36 @@ export interface PrPage {
   syncedAt: string;
 }
 
+/** Something that happened, in the user's inbox. */
+export interface NewsItem {
+  id: string;
+  /** A newer server may send kinds this app doesn't know. */
+  kind: string;
+  /** What happened, in one line. */
+  text: string;
+  /** For a run on an issue, the issue's. */
+  prId: string;
+  /** Set when it is about a run. */
+  runId?: string;
+  /** Who did it. Missing for Claude. */
+  agent?: AgentId;
+  about?: RunAbout;
+  at: string;
+  read: boolean;
+  /** False when the server has no page for the pull request any more. */
+  open?: boolean;
+}
+
+export interface NewsPage {
+  items: NewsItem[];
+  /** All that are unread, not only on this page. */
+  unread: number;
+  next?: string;
+}
+
+/** `prId`: news about the pull request itself, not about runs on it. `until`: everything up to then. */
+export type NewsMark = ({ ids: string[] } | { prId: string } | { runId: string } | { until: string }) & { as: "read" | "unread" | "done" };
+
 export interface StartOptions {
   /** Adds the failing checks' output. */
   includeFailures?: boolean;
@@ -509,4 +539,7 @@ export interface PrSource extends TicketSource, EditSource {
   getChoices(): Promise<Choices | null>;
   setChoice(kind: string, on: boolean): Promise<void>;
   setMuted(prId: string, muted: boolean): Promise<void>;
+  /** The user's inbox, newest first. */
+  listNews(options: { before?: string; unread?: boolean }): Promise<NewsPage>;
+  markNews(mark: NewsMark): Promise<void>;
 }

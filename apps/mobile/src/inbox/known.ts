@@ -1,6 +1,7 @@
 // What the app has seen since it was opened, so a page can show at once and be brought up to
 // date behind it. In memory only. A new one is made for each user, so nothing passes between them.
 import type { ManageView } from "./manage.ts";
+import { News } from "./news.ts";
 import type { Saved } from "./saved.ts";
 import type { LinkedTicket } from "./tickets.ts";
 import type { Badge, Board, CheckupItem, Choices, IssueView, Me, PrDetail, ProjectRef } from "./types.ts";
@@ -77,6 +78,8 @@ export class Known {
   /** By `boardKey`. */
   readonly boards = new Recent<Board>();
   readonly glimpses = new Recent<Glimpse>(300);
+  /** The user's inbox. */
+  readonly news: News;
   /** The real id of a page that was opened by `pendingId`. */
   readonly ids = new Map<string, string>();
   /** The user's account, once it was read. */
@@ -91,6 +94,7 @@ export class Known {
   constructor(user?: string, saved: Saved = {}) {
     this.user = user;
     this.saved = saved;
+    this.news = new News(saved.news);
     for (const pr of [...(saved.author?.items ?? []), ...(saved.reviewer?.items ?? [])]) this.glimpses.set(pr.id, pr, 0);
     for (const issue of saved.projects?.issues ?? []) this.glimpses.set(issue.id, issue, 0);
   }
