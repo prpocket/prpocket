@@ -145,7 +145,7 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
         <Choice key={a.id} title={a.title} detail={a.id === "checks" ? `${a.text}. Claude also gets the error output.` : a.text} on={has(a.id)} onPress={() => toggle(a)} />
       ))}
       {comments.map(({ attachment: a, last }) => (
-        <Choice key={a.id} title={a.title} when={timeAgo(last.at, now)} detail={a.title.startsWith(last.author) ? plainText(last.body) : `${last.author}: ${plainText(last.body)}`} on={has(a.id)} onPress={() => toggle(a)} />
+        <Choice key={a.id} title={a.title} when={timeAgo(last.at, now)} detail={a.title.startsWith(last.author.replace(/\[bot\]$/, "")) ? plainText(last.body) : `${last.author}: ${plainText(last.body)}`} on={has(a.id)} onPress={() => toggle(a)} />
       ))}
 
       {attached.length > 0 && (
