@@ -213,10 +213,10 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1, padding: 14, gap: 10, paddingBottom: 28 },
   empty: { alignItems: "center", gap: 8, paddingHorizontal: 20, paddingVertical: 24 },
   middle: { textAlign: "center" },
-  project: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 14 },
+  project: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, padding: 14 },
   counts: { flexDirection: "row", alignItems: "center", gap: 6 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   grow: { flex: 1 },
-  input: { flex: 1, minHeight: 50, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 0, fontSize: 16 },
+  input: { flex: 1, minHeight: 50, borderWidth: 1, borderRadius: 25, paddingHorizontal: 14, paddingVertical: 0, fontSize: 16 },
   suggestion: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
 });

@@ -189,5 +189,5 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
 }
 
 const styles = StyleSheet.create({
-  input: { minHeight: 110, fontSize: 17, lineHeight: 24, textAlignVertical: "top", padding: 14, borderWidth: 1, borderRadius: 18 },
+  input: { minHeight: 110, fontSize: 17, lineHeight: 24, textAlignVertical: "top", padding: 14, borderWidth: 1, borderRadius: 22 },
 });

@@ -62,6 +62,6 @@ export const DiffRow = memo(function DiffRow({ path, line, last, comment, onPres
 const styles = StyleSheet.create({
   row: { borderLeftWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   last: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomLeftRadius: 16, borderBottomRightRadius: 16, paddingBottom: 6 },
-  comment: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, margin: 8, paddingHorizontal: 12, paddingVertical: 8, borderLeftWidth: 3, borderRadius: 10 },
+  comment: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, margin: 8, paddingHorizontal: 12, paddingVertical: 8, borderLeftWidth: 3, borderRadius: 14 },
   grow: { flex: 1 },
 });

@@ -308,6 +308,6 @@ const styles = StyleSheet.create({
   tall: { minHeight: 44 },
   numbers: { fontVariant: ["tabular-nums"] },
   summary: { paddingHorizontal: 4, paddingTop: 4 },
-  notice: { borderRadius: 14, padding: 14, gap: 8 },
-  quote: { borderRadius: 12, padding: 12, gap: 3 },
+  notice: { borderRadius: 22, padding: 14, gap: 8 },
+  quote: { borderRadius: 18, padding: 12, gap: 3 },
 });

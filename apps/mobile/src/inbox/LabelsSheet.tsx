@@ -122,7 +122,7 @@ export function LabelsSheet({ item, onClose, onSaved }: Props) {
 
 const styles = StyleSheet.create({
   grow: { flex: 1 },
-  search: { minHeight: 48, fontSize: 17, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14 },
-  label: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 8 },
+  search: { minHeight: 48, fontSize: 17, borderWidth: 1, borderRadius: 24, paddingHorizontal: 14 },
+  label: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, borderWidth: 1, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8 },
   dot: { width: 14, height: 14, borderRadius: 7, borderWidth: 1 },
 });

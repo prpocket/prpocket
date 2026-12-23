@@ -5,8 +5,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "../auth/AuthProvider";
 import { Button } from "../Button";
+import { Screen } from "../page";
 import { useTheme } from "../theme";
-import { Icon, type IconName, text, TextButton } from "../ui";
+import { Card, Icon, type IconName, text, TextButton } from "../ui";
 import { noteWelcomed } from "../welcome";
 
 const CARDS: { icon: IconName; title: string; points: [IconName, string, string][] }[] = [
@@ -52,42 +53,46 @@ export default function WelcomeScreen() {
   const card = CARDS[step];
   const last = step === CARDS.length - 1;
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]}>
-      <View style={styles.top}>
-        {step > 0 ? <TextButton icon="chevron-left" label="Back" onPress={() => setStep(step - 1)} /> : <View />}
-        <TextButton label={last ? "Close" : "Skip"} onPress={() => router.back()} />
-      </View>
-      <ScrollView key={step} contentContainerStyle={styles.card}>
-        <View style={[styles.badge, { backgroundColor: theme.accentSoft }]}>
-          <Icon name={card.icon} size={30} color={theme.accent} />
+    <Screen>
+      <SafeAreaView style={styles.screen}>
+        <View style={styles.top}>
+          {step > 0 ? <TextButton icon="chevron-left" label="Back" onPress={() => setStep(step - 1)} /> : <View />}
+          <TextButton label={last ? "Close" : "Skip"} onPress={() => router.back()} />
         </View>
-        <Text accessibilityRole="header" accessibilityLabel={`${card.title}. Card ${step + 1} of ${CARDS.length}`} style={[styles.title, { color: theme.text }]}>
-          {card.title}
-        </Text>
-        {card.points.map(([icon, name, explained]) => (
-          <View key={name} accessible style={styles.point}>
-            <Icon name={icon} size={20} color={theme.accent} />
-            <View style={styles.grow}>
-              <Text style={[text.strong, { color: theme.text }]}>{name}</Text>
-              <Text style={[text.body, { color: theme.muted }]}>{explained}</Text>
-            </View>
+        <ScrollView key={step} contentContainerStyle={styles.card}>
+          <View style={[styles.badge, { backgroundColor: theme.accentSoft }]}>
+            <Icon name={card.icon} size={30} color={theme.accent} />
           </View>
-        ))}
-      </ScrollView>
-      <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.dots}>
-        {CARDS.map(({ title }, i) => (
-          <View key={title} style={[styles.dot, { backgroundColor: i === step ? theme.accent : theme.border }]} />
-        ))}
-      </View>
-      {last ? (
-        <>
-          <Button icon="repo" label="Add a project" onPress={() => router.dismissTo("/projects")} />
-          <Button kind="quiet" label="Go to my pull requests" onPress={() => router.dismissTo("/")} />
-        </>
-      ) : (
-        <Button label="Next" onPress={() => setStep(step + 1)} />
-      )}
-    </SafeAreaView>
+          <Text accessibilityRole="header" accessibilityLabel={`${card.title}. Card ${step + 1} of ${CARDS.length}`} style={[styles.title, { color: theme.text }]}>
+            {card.title}
+          </Text>
+          <Card>
+            {card.points.map(([icon, name, explained]) => (
+              <View key={name} accessible style={styles.point}>
+                <Icon name={icon} size={20} color={theme.accent} />
+                <View style={styles.grow}>
+                  <Text style={[text.strong, { color: theme.text }]}>{name}</Text>
+                  <Text style={[text.body, { color: theme.muted }]}>{explained}</Text>
+                </View>
+              </View>
+            ))}
+          </Card>
+        </ScrollView>
+        <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.dots}>
+          {CARDS.map(({ title }, i) => (
+            <View key={title} style={[styles.dot, i === step && styles.here, { backgroundColor: i === step ? theme.accent : theme.border }]} />
+          ))}
+        </View>
+        {last ? (
+          <>
+            <Button icon="repo" label="Add a project" onPress={() => router.dismissTo("/projects")} />
+            <Button kind="quiet" label="Go to my pull requests" onPress={() => router.dismissTo("/")} />
+          </>
+        ) : (
+          <Button label="Next" onPress={() => setStep(step + 1)} />
+        )}
+      </SafeAreaView>
+    </Screen>
   );
 }
 
@@ -95,10 +100,11 @@ const styles = StyleSheet.create({
   screen: { flex: 1, padding: 20, gap: 12 },
   top: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: 44 },
   card: { flexGrow: 1, justifyContent: "center", gap: 20, paddingVertical: 12 },
-  badge: { width: 60, height: 60, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  badge: { width: 60, height: 60, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   title: { fontSize: 28, fontWeight: "800", lineHeight: 34 },
-  point: { flexDirection: "row", gap: 14 },
+  point: { flexDirection: "row", gap: 14, paddingVertical: 4 },
   grow: { flex: 1, gap: 2 },
   dots: { flexDirection: "row", justifyContent: "center", gap: 8, paddingBottom: 4 },
   dot: { width: 8, height: 8, borderRadius: 4 },
+  here: { width: 22 },
 });

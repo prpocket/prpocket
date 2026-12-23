@@ -76,5 +76,5 @@ export function CommitMessage({ value }: { value: string }) {
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   grow: { flex: 1 },
-  quote: { borderRadius: 12, padding: 12, gap: 3 },
+  quote: { borderRadius: 18, padding: 12, gap: 3 },
 });

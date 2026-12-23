@@ -104,6 +104,6 @@ export function AnswerSheet({ issue, body, onBody, onClose, onDone }: Props) {
 }
 
 const styles = StyleSheet.create({
-  input: { minHeight: 140, fontSize: 17, lineHeight: 24, textAlignVertical: "top", padding: 14, borderWidth: 1, borderRadius: 18 },
+  input: { minHeight: 140, fontSize: 17, lineHeight: 24, textAlignVertical: "top", padding: 14, borderWidth: 1, borderRadius: 22 },
   row: { flexDirection: "row", gap: 10 },
 });

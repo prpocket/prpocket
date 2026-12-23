@@ -208,12 +208,12 @@ export function ReviewSheet({ pr, files, draft, onDraft, onClose, onReload, onPo
 
 const styles = StyleSheet.create({
   grow: { flex: 1 },
-  notice: { borderRadius: 14, padding: 14, gap: 8 },
+  notice: { borderRadius: 22, padding: 14, gap: 8 },
   warning: { flexDirection: "row", alignItems: "center" },
   choices: { gap: 8 },
-  choice: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 14, padding: 12, minHeight: 60 },
-  onLine: { gap: 6, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 12 },
+  choice: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 20, padding: 12, minHeight: 60 },
+  onLine: { gap: 6, borderWidth: StyleSheet.hairlineWidth, borderRadius: 20, padding: 12 },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8 },
-  box: { borderWidth: 1, borderRadius: 18, padding: 14 },
+  box: { borderWidth: 1, borderRadius: 22, padding: 14 },
   input: { minHeight: 120, fontSize: 17, lineHeight: 24, textAlignVertical: "top", padding: 0 },
 });

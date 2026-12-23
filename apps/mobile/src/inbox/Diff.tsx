@@ -87,7 +87,7 @@ export const Line = memo(function Line({ line, wrap = false, selectable = true }
 });
 
 const styles = StyleSheet.create({
-  file: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, overflow: "hidden" },
+  file: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 22, overflow: "hidden" },
   header: { flexDirection: "row", alignItems: "center", gap: 10, padding: 14, minHeight: 52 },
   grow: { flex: 1 },
   folder: { fontSize: 13 },

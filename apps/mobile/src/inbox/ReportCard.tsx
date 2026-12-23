@@ -62,5 +62,5 @@ const styles = StyleSheet.create({
   line: { flexDirection: "row", gap: 10 },
   icon: { paddingTop: 2 },
   grow: { flex: 1 },
-  notice: { borderRadius: 12, padding: 12, gap: 4 },
+  notice: { borderRadius: 18, padding: 12, gap: 4 },
 });

@@ -61,5 +61,5 @@ export function JiraSheet({ project, connected, onClose, onChanged }: { project:
 }
 
 const styles = StyleSheet.create({
-  input: { minHeight: 50, borderWidth: 1.5, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 0, fontSize: 16 },
+  input: { minHeight: 50, borderWidth: 1.5, borderRadius: 25, paddingHorizontal: 14, paddingVertical: 0, fontSize: 16 },
 });

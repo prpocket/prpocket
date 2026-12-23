@@ -193,14 +193,14 @@ function Choice(props: { title: string; detail: string; when?: string; on: boole
 
 const styles = StyleSheet.create({
   send: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  box: { borderWidth: 1.5, borderRadius: 18, padding: 14, gap: 12 },
+  box: { borderWidth: 1.5, borderRadius: 24, padding: 14, gap: 12 },
   input: { minHeight: 110, fontSize: 18, lineHeight: 25, textAlignVertical: "top", padding: 0 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingHorizontal: 12, minHeight: 34, maxWidth: "100%" },
   shrink: { flexShrink: 1 },
   hint: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 },
   grow: { flex: 1 },
-  choice: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 14, padding: 12 },
+  choice: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 20, padding: 12 },
   choiceTop: { flexDirection: "row", gap: 8 },
-  preview: { borderRadius: 12, padding: 12, overflow: "hidden" },
+  preview: { borderRadius: 18, padding: 12, overflow: "hidden" },
 });

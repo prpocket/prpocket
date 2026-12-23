@@ -147,5 +147,5 @@ export function WaitingSheet({ item, onClose, onStarted }: Props) {
 }
 
 const styles = StyleSheet.create({
-  notice: { borderRadius: 14, padding: 14 },
+  notice: { borderRadius: 22, padding: 14 },
 });

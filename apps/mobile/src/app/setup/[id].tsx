@@ -193,6 +193,6 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   number: { width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   body: { gap: 10, paddingLeft: 36 },
-  code: { fontFamily: MONO, fontSize: 14, borderRadius: 8, overflow: "hidden", paddingHorizontal: 10, paddingVertical: 8 },
-  tip: { flexDirection: "row", gap: 12, borderRadius: 16, padding: 14 },
+  code: { fontFamily: MONO, fontSize: 14, borderRadius: 12, overflow: "hidden", paddingHorizontal: 10, paddingVertical: 8 },
+  tip: { flexDirection: "row", gap: 12, borderRadius: 22, padding: 14 },
 });

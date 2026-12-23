@@ -80,6 +80,6 @@ export function PeoplePicker({ project: { owner, repo }, first, taken, hint, dis
 
 const styles = StyleSheet.create({
   all: { gap: 8 },
-  row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 6 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6 },
   grow: { flex: 1 },
 });

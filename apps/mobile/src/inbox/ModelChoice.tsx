@@ -1,8 +1,9 @@
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../auth/AuthProvider";
+import { Segmented } from "../Segmented";
 import { useTheme } from "../theme";
 import { text } from "../ui";
 import { type ModelPick, MODELS, readModel } from "./models";
@@ -44,24 +45,7 @@ export function ModelChoice({ model, onModel, disabled = false }: { model: Model
   const theme = useTheme();
   return (
     <View style={styles.all}>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Claude's model" style={[styles.bar, { backgroundColor: theme.raised }]}>
-        {MODELS.map((m) => {
-          const on = m.model === model;
-          return (
-            <Pressable
-              key={m.model}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: on, disabled }}
-              accessibilityHint={m.hint}
-              disabled={disabled}
-              onPress={() => onModel(m.model)}
-              style={[styles.option, on && { backgroundColor: theme.card }]}
-            >
-              <Text style={[text.small, { color: on ? theme.text : theme.muted, fontWeight: "600" }]}>{m.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <Segmented role="radio" label="Claude's model" options={MODELS.map(({ model: key, label, hint }) => ({ key, label, hint }))} value={model} onChange={onModel} disabled={disabled} />
       <Text style={[text.small, styles.hint, { color: theme.muted }]}>Model: {MODELS.find((m) => m.model === model)?.hint}</Text>
     </View>
   );
@@ -69,7 +53,5 @@ export function ModelChoice({ model, onModel, disabled = false }: { model: Model
 
 const styles = StyleSheet.create({
   all: { gap: 6 },
-  bar: { flexDirection: "row", borderRadius: 12, padding: 3 },
-  option: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 10 },
   hint: { paddingHorizontal: 4 },
 });

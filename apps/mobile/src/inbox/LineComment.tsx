@@ -95,8 +95,8 @@ export function LineSheet({ comment, onClose }: SheetProps) {
 }
 
 const styles = StyleSheet.create({
-  input: { minHeight: 110, fontSize: 17, lineHeight: 24, textAlignVertical: "top", padding: 14, borderWidth: 1, borderRadius: 18 },
+  input: { minHeight: 110, fontSize: 17, lineHeight: 24, textAlignVertical: "top", padding: 14, borderWidth: 1, borderRadius: 22 },
   path: { fontFamily: MONO, fontSize: 13, lineHeight: 18 },
-  code: { fontFamily: MONO, fontSize: 13, lineHeight: 20, borderRadius: 10, overflow: "hidden", paddingHorizontal: 10, paddingVertical: 8 },
+  code: { fontFamily: MONO, fontSize: 13, lineHeight: 20, borderRadius: 14, overflow: "hidden", paddingHorizontal: 10, paddingVertical: 8 },
   remove: { alignItems: "center", paddingTop: 8 },
 });

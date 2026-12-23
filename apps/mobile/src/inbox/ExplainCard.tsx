@@ -96,5 +96,5 @@ export function ExplainCard({ pr, question, onStarted, onAsk }: Props) {
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   grow: { flex: 1 },
-  answer: { borderRadius: 12, padding: 12, gap: 6 },
+  answer: { borderRadius: 18, padding: 12, gap: 6 },
 });

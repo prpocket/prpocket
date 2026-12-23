@@ -312,7 +312,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   grow: { flex: 1 },
   headerIcon: { paddingHorizontal: 8 },
-  notice: { flexDirection: "row", gap: 12, borderRadius: 14, padding: 14 },
-  run: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 14 },
+  notice: { flexDirection: "row", gap: 12, borderRadius: 22, padding: 14 },
+  run: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, padding: 14 },
   stop: { alignItems: "center", paddingTop: 14 },
 });

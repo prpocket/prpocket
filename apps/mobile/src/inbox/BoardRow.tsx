@@ -64,7 +64,7 @@ export function BoardRow({ number, title, author, facts, labels, when, hint, onP
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 14, gap: 8 },
+  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, padding: 14, gap: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   grow: { flex: 1 },
   facts: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 6 },

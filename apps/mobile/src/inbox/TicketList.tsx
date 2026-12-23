@@ -116,7 +116,7 @@ const styles = StyleSheet.create({
   chips: { flexDirection: "row" },
   middle: { textAlign: "center" },
   none: { paddingVertical: 40 },
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 14, gap: 8 },
+  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, padding: 14, gap: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   grow: { flex: 1 },
   source: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", columnGap: 24, minHeight: 44 },

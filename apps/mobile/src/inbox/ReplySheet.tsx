@@ -100,5 +100,5 @@ function hint(run: RunView, mode: RunMode): string {
 }
 
 const styles = StyleSheet.create({
-  input: { minHeight: 110, fontSize: 18, lineHeight: 25, textAlignVertical: "top", padding: 14, borderWidth: 1.5, borderRadius: 18 },
+  input: { minHeight: 110, fontSize: 18, lineHeight: 25, textAlignVertical: "top", padding: 14, borderWidth: 1.5, borderRadius: 22 },
 });

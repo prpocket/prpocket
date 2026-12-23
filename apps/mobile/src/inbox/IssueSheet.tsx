@@ -115,8 +115,8 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
 }
 
 const styles = StyleSheet.create({
-  input: { minHeight: 90, fontSize: 17, lineHeight: 24, textAlignVertical: "top", padding: 14, borderWidth: 1.5, borderRadius: 18 },
+  input: { minHeight: 90, fontSize: 17, lineHeight: 24, textAlignVertical: "top", padding: 14, borderWidth: 1.5, borderRadius: 22 },
   grow: { flex: 1 },
-  comment: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 14, padding: 12 },
-  quote: { borderRadius: 12, padding: 12, gap: 6 },
+  comment: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: 20, padding: 12 },
+  quote: { borderRadius: 18, padding: 12, gap: 6 },
 });

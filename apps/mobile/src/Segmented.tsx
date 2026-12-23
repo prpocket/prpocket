@@ -9,20 +9,34 @@ interface Option<Key extends string> {
   icon?: IconName;
   /** Something is wrong there. */
   alert?: boolean;
+  hint?: string;
 }
 
-/** One choice out of a few that always show. `role` is what a screen reader calls it. */
-export function Segmented<Key extends string>({ options, value, onChange, role = "tab" }: { options: Option<Key>[]; value: Key; onChange: (key: Key) => void; role?: "tab" | "radio" }) {
+interface Props<Key extends string> {
+  options: Option<Key>[];
+  value: Key;
+  onChange: (key: Key) => void;
+  /** What a screen reader calls each one. */
+  role?: "tab" | "radio";
+  /** What the choice is about, for a screen reader. */
+  label?: string;
+  disabled?: boolean;
+}
+
+/** One choice out of a few that always show. */
+export function Segmented<Key extends string>({ options, value, onChange, role = "tab", label: about, disabled = false }: Props<Key>) {
   const theme = useTheme();
   return (
-    <View accessibilityRole={role === "tab" ? "tablist" : "radiogroup"} style={[styles.track, { backgroundColor: theme.raised }]}>
-      {options.map(({ key, label, icon, alert }) => {
+    <View accessibilityRole={role === "tab" ? "tablist" : "radiogroup"} accessibilityLabel={about} style={[styles.track, { backgroundColor: theme.raised }]}>
+      {options.map(({ key, label, icon, alert, hint }) => {
         const on = key === value;
         return (
           <Pressable
             key={key}
             accessibilityRole={role}
-            accessibilityState={role === "tab" ? { selected: on } : { checked: on }}
+            accessibilityState={role === "tab" ? { selected: on, disabled } : { checked: on, disabled }}
+            accessibilityHint={hint}
+            disabled={disabled}
             onPress={() => onChange(key)}
             style={[styles.option, on && { backgroundColor: theme.thumb, boxShadow: "0 1px 5px rgba(10,10,40,0.16)" }]}
           >

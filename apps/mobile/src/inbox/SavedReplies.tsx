@@ -80,6 +80,6 @@ export function SavedReplies({ body, onBody, disabled }: Props) {
 const styles = StyleSheet.create({
   all: { gap: 8 },
   bar: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 4 },
-  reply: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  reply: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, borderWidth: StyleSheet.hairlineWidth, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 8 },
   grow: { flex: 1 },
 });

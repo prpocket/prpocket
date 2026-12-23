@@ -53,7 +53,7 @@ export function ActivityRow({ run, when }: { run: RunLine & Pick<RunView, "stage
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 14, gap: 6 },
+  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, padding: 14, gap: 6 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   grow: { flex: 1 },
 });

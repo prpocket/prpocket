@@ -347,7 +347,7 @@ const styles = StyleSheet.create({
   none: { paddingVertical: 40 },
   list: { flexGrow: 1, padding: 14, gap: 10, paddingBottom: 28 },
   header: { gap: 8 },
-  late: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 18, padding: 14 },
+  late: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 22, padding: 14 },
   grow: { flex: 1 },
   waiting: { height: 52, borderRadius: 26 },
   chips: { gap: 6 },
