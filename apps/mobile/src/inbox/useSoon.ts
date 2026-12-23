@@ -4,7 +4,8 @@ import { Alert, Share } from "react-native";
 import { useAuth } from "../auth/AuthProvider";
 import { openLink } from "../ui";
 import { ApiError } from "./http";
-import { replyOf, type Soon, withSoon } from "./soon";
+import type { Item } from "./manage";
+import { commentOf, replyOf, type Soon, withSoon } from "./soon";
 import { prSource } from "./source";
 import type { PrThread } from "./types";
 
@@ -16,8 +17,8 @@ interface Page {
   onDone: (one: Soon) => void;
   /** Loads the page again. */
   reload: () => Promise<void>;
-  /** Puts back the words of a reply that was not posted. */
-  onUnsent: (conversation: string, words: string) => void;
+  /** Puts back the words of a reply that was not posted. Null for a comment in no conversation. */
+  onUnsent: (conversation: string | null, words: string) => void;
 }
 
 /** Shows replies and settled conversations at once, and takes them back when GitHub refuses. */
@@ -58,6 +59,12 @@ export function useSoon({ id, threads, login, onDone, reload, onUnsent }: Page) 
     async resolve(thread: string, resolved: boolean, url: string) {
       const problem = await send({ key: String(count.current++), thread, resolved }, () => prSource.setResolved(id, thread, resolved));
       if (problem) failed(problem, resolved ? "It could not be resolved" : "It could not be opened again", url);
+    },
+    async comment(item: Item & { url: string }, words: string) {
+      const problem = await send(commentOf(String(count.current++), login ?? "", words, new Date().toISOString(), item.url), () => prSource.postComment(item, item.number, words));
+      if (!problem) return void reload();
+      onUnsent(null, words);
+      failed(problem, "Your comment was not posted", item.url, words);
     },
     async reply(conversation: string, thread: string, words: string, url: string) {
       const one = replyOf(threads, thread, String(count.current++), login ?? "", words, new Date().toISOString());

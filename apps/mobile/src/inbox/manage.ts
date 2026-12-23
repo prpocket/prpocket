@@ -60,6 +60,8 @@ export interface WaitingChecks {
 }
 
 export type Item = ProjectRef & { number: number };
+export const manageKey = ({ owner, repo, number }: Item): string => `${owner}/${repo}#${number}`.toLowerCase();
+
 export interface Question {
   title: string;
   message: string;
@@ -83,10 +85,10 @@ export function personQuestion(which: "assignees" | "reviewers", login: string, 
     : { title: `Take ${who} off #${number}?`, message: `${same(login, me) ? "You are" : `${login} is`} no longer assigned in ${where}.`, action: "Take off" };
 }
 
-export function stateQuestion(kind: ManageView["kind"], state: "open" | "closed", message: string, { owner, repo, number }: Item): Question {
+export function stateQuestion(kind: ManageView["kind"], state: "open" | "closed", message: string, { owner, repo, number }: Item, own: boolean): Question {
   const where = `${owner}/${repo}`;
   if (state === "open") return { title: `Reopen #${number}?`, message: `Everyone can see this in ${where}.`, action: "Reopen" };
-  const words = message.trim() ? `Everyone can read your message in ${where}.` : `This is in ${where}. You didn't write a message. A few words help the person who opened it.`;
+  const words = message.trim() ? `Everyone can read your message in ${where}.` : own ? `Everyone can see this in ${where}.` : `This is in ${where}. You didn't write a message. A few words help the person who opened it.`;
   return { title: kind === "pull" ? `Close #${number} without merging?` : `Close #${number}?`, message: `${words} You can reopen it.`, action: "Close" };
 }
 

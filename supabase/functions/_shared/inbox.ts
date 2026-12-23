@@ -243,7 +243,7 @@ const reviewFacts = (row: PrRow, pull: PullDetail, login: string, reviews: PullC
 });
 
 /** For a read that starts before it is certain to be used, so that its failure is only seen where it is awaited. */
-function early<T>(read: Promise<T>): Promise<T> {
+export function early<T>(read: Promise<T>): Promise<T> {
   read.catch(() => undefined);
   return read;
 }

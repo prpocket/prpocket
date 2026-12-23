@@ -15,6 +15,9 @@ export function replyOf(threads: readonly PrThread[], thread: string, key: strin
   return last ? { key, thread, reply: { ...last, id: `${SENDING}${key}`, author, isBot: false, body, at } } : null;
 }
 
+/** A new comment that is in no conversation. */
+export const commentOf = (key: string, author: string, body: string, at: string, url: string): Soon => ({ key, thread: "", reply: { id: `${SENDING}${key}`, author, isBot: false, body, url, at } });
+
 export function withSoon(threads: readonly PrThread[], soon: readonly Soon[]): PrThread[] {
   return soon.reduce<PrThread[]>(
     (all, one) => ("reply" in one ? [...all, one.reply] : all.map((t) => (t.thread === one.thread ? { ...t, resolved: one.resolved } : t))),
@@ -38,8 +41,11 @@ export class InOrder {
   done: Promise<boolean> = Promise.resolve(true);
   /** How many are not done, the one being sent included. */
   waiting = 0;
+  /** How many there ever were. */
+  added = 0;
   add(work: () => Promise<void>, onRefused: (error: unknown) => void): void {
     this.waiting++;
+    this.added++;
     this.done = this.done.then(async (all) => {
       try {
         await work();

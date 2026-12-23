@@ -27,6 +27,7 @@ import { TicketStatus } from "../../inbox/TicketsCard";
 import { workName } from "../../inbox/tickets";
 import type { IssueView, RunView } from "../../inbox/types";
 import { useLogin } from "../../inbox/useLogin";
+import { useManageAhead } from "../../inbox/useManageAhead";
 import { useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
 import { useTheme } from "../../theme";
@@ -109,6 +110,8 @@ function Issue({ opened }: { opened: string }) {
   );
   useRun(issue?.latestRun ?? null, follow);
   useRun(issue?.latestQuestion ?? null, follow);
+  const canManage = issue !== null && (issue.canTriage || (issue.canClose && !issue.open));
+  useManageAhead(canManage && !loading ? issue : undefined);
   // Also on the way back from Claude's run or from the setup.
   useFocusEffect(
     useCallback(() => {
@@ -206,7 +209,7 @@ function Issue({ opened }: { opened: string }) {
         {!ticket && (
           <View style={styles.row}>
             <Button kind="quiet" fill icon="comment" label="Answer" onPress={() => setSheet("answer")} />
-            {(issue.canTriage || (issue.canClose && !issue.open)) && <Button kind="quiet" fill icon="tools" label="Manage" onPress={() => setSheet("manage")} />}
+            {canManage && <Button kind="quiet" fill icon="tools" label="Manage" onPress={() => setSheet("manage")} />}
           </View>
         )}
 

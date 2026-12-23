@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { groupComments, openConversations } from "./review.ts";
-import { InOrder, isSending, replyOf, settled, type Soon, withPerson, withSoon } from "./soon.ts";
+import { commentOf, InOrder, isSending, replyOf, settled, type Soon, withPerson, withSoon } from "./soon.ts";
 import type { PrThread } from "./types.ts";
 
 const at = "2026-12-23T10:00:00Z";
@@ -26,6 +26,12 @@ test("a reply stands last in its own conversation, and says that it is on its wa
   const sent = groupComments(settled(threads, soon))[0].comments[2];
   assert.deepEqual([sent.author, sent.body, isSending(sent)], ["me", "Done", false]);
   assert.equal(replyOf(threads, "gone", "k", "me", "Done", at), null);
+});
+
+test("a new comment stands on its own, and holds up no conversation", () => {
+  const all = groupComments(withSoon(threads, [commentOf("k", "me", "Hello", at, "u")]));
+  assert.deepEqual(all.map((c) => c.comments.length), [1, 2, 1]);
+  assert.deepEqual([all[0].thread, all[0].comments[0].body, isSending(all[0].comments[0])], [undefined, "Hello", true]);
 });
 
 test("two things on their way don't undo each other", () => {

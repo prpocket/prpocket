@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createDemo } from "./demo.ts";
-import { draftQuestion, isComment, isOwn, lockQuestion, quote, withReaction } from "./edit.ts";
+import { draftQuestion, isComment, isOwn, lockQuestion, quote, sameText, wholeText, withReaction } from "./edit.ts";
 import { ApiError, httpPrSource } from "./http.ts";
 import { readable } from "./logic.ts";
 import type { PrThread } from "./types.ts";
@@ -25,6 +25,14 @@ test("a reaction changes one comment, and never goes below nothing", () => {
   const list = [say("c1", "a", { reactions: { heart: 1 } }), say("c2", "b")];
   assert.deepEqual(withReaction(list, "c1", "heart", 1)[0].reactions, { heart: 2 });
   assert.deepEqual(withReaction(list, "c2", "+1", -1).map((t) => t.reactions), [{ heart: 1 }, { "+1": 0 }]);
+});
+
+test("a description that reached the page cut off is not taken for the whole", () => {
+  assert.deepEqual(wholeText({ title: "A", body: "" }), { title: "A", body: "" });
+  assert.equal(wholeText({ title: "A", body: "x".repeat(10_000) }), null);
+  assert.equal(wholeText({ title: "A" }), null);
+  assert.equal(sameText({ title: "A", body: "1\r\n2" }, { title: "A", body: "1\n2" }), true);
+  assert.equal(sameText({ title: "A", body: "1" }, { title: "B", body: "1" }), false);
 });
 
 test("every question names the number and the project", () => {

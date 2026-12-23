@@ -411,8 +411,9 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
     async getManage(project, number): Promise<ManageView> {
       const found = item(project, number);
       const isPull = "headSha" in found;
+      const open = isPull || found.open;
       return {
-        kind: isPull ? "pull" : "issue", author: found.author ?? ME, state: isPull || found.open ? "open" : "closed", canTriage: true, canClose: true, canReopen: true, canEdit: true, canLock: true, locked: locked.has(found.id),
+        kind: isPull ? "pull" : "issue", author: found.author ?? ME, state: open ? "open" : "closed", canTriage: true, canClose: open, canReopen: !open, canEdit: true, canLock: true, locked: locked.has(found.id),
         ...("headSha" in found ? { canDraft: true, draft: found.draft === true } : {}), ...(milestones.has(found.id) ? { milestone: milestones.get(found.id) } : {}),
         assignees: (found.assignees ?? []).map(person), requested: requested.get(found.id) ?? [], suggested: PEOPLE.filter((p) => p.login !== found.author),
       };

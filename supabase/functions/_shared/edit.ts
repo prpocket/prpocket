@@ -3,9 +3,9 @@
 import type { GitHubRest } from "../../../packages/github/src/index.ts";
 import { type ItemText, type Milestone, type Reaction, REACTIONS } from "../../../packages/github/src/manage.ts";
 import { ApiError } from "./errors.ts";
-import type { User } from "./inbox.ts";
+import { early, type User } from "./inbox.ts";
 import { type Item, read, teamOnly } from "./item.ts";
-import type { ProjectRef } from "./projects.ts";
+import { checked, type ProjectRef } from "./projects.ts";
 import { MAX_ANSWER, refusal } from "./triage.ts";
 
 export type EditGitHub = Pick<
@@ -41,13 +41,13 @@ async function sent<T>(item: Item, what: string, work: Promise<T>): Promise<T> {
   }
 }
 
-async function readText(github: EditGitHub, item: Item): Promise<ItemText> {
+async function readText(item: Item, text: Promise<ItemText>): Promise<ItemText> {
   if (!item.canEdit) throw new ApiError("invalid_request", "Only its author and the project's team can change this.");
-  return github.getText(item);
+  return text;
 }
 
 /** Sends only what is different. `was` is what the user started from: a change somebody made meanwhile is never overwritten. */
-async function writeText(github: EditGitHub, item: Item, { title, body, was }: Input): Promise<ItemText> {
+async function writeText(github: EditGitHub, item: Item, text: Promise<ItemText>, { title, body, was }: Input): Promise<ItemText> {
   const before = was as Partial<ItemText> | undefined;
   if (typeof title !== "string" || typeof body !== "string" || typeof before?.title !== "string" || typeof before.body !== "string") {
     throw new ApiError("invalid_request", "title, body and was are required");
@@ -55,7 +55,7 @@ async function writeText(github: EditGitHub, item: Item, { title, body, was }: I
   if (!title.trim()) throw new ApiError("invalid_request", "Write a title first.");
   if (title.trim().length > MAX_TITLE) throw new ApiError("invalid_request", `Keep the title under ${MAX_TITLE} characters.`);
   if (body.length > MAX_BODY) throw new ApiError("invalid_request", `Keep the description under ${MAX_BODY} characters.`);
-  const now = await readText(github, item);
+  const now = await readText(item, text);
   if (now.title !== before.title || lines(now.body) !== lines(before.body)) {
     throw new ApiError("branch_moved", "Someone changed this while you were writing. Copy your text, then open it again to see the new version.");
   }
@@ -86,18 +86,23 @@ async function postComment(github: EditGitHub, item: Item, { body }: Input): Pro
   return { url };
 }
 
+interface FoundComment {
+  id: string;
+  author: string;
+  body: string;
+}
 /** The comment, only when it is on this issue or pull request. */
-async function find(github: EditGitHub, { owner, repo, number }: Item, id: unknown): Promise<{ id: string; author: string; body: string }> {
+async function find(github: EditGitHub, { owner, repo, number }: ProjectRef & { number: number }, id: unknown): Promise<FoundComment> {
   const found = typeof id === "string" ? await github.getComment(owner, repo, id) : null;
   if (found?.number !== number) throw new ApiError("not_found", "This comment is not there anymore.");
   return { ...found, id: id as string };
 }
 
 /** Rewrites or deletes one of the user's own comments. */
-async function changeComment(github: EditGitHub, user: User, item: Item, input: Input): Promise<{ deleted: boolean }> {
+async function changeComment(github: EditGitHub, user: User, item: Item, found: Promise<FoundComment>, input: Input): Promise<{ deleted: boolean }> {
   const deleting = input.delete === true;
   const text = deleting ? "" : words(input.body);
-  const { id, author, body } = await find(github, item, input.comment);
+  const { id, author, body } = await found;
   if (author.toLowerCase() !== user.login.toLowerCase()) throw new ApiError("invalid_request", "You can only change your own comments here.");
   // The app was given only the first part of a longer one, so saving that would cut off the rest.
   if (!deleting && body.length > MAX_ANSWER) throw new ApiError("invalid_request", "This comment is too long to change here. Do it on GitHub.");
@@ -106,10 +111,10 @@ async function changeComment(github: EditGitHub, user: User, item: Item, input: 
   return { deleted: deleting };
 }
 
-async function react(github: EditGitHub, item: Item, { comment, content, on }: Input): Promise<{ on: boolean }> {
+async function react(github: EditGitHub, item: Item, found: Promise<FoundComment>, { content, on }: Input): Promise<{ on: boolean }> {
   const wanted = flag(on, "on");
   if (!REACTIONS.includes(content as Reaction)) throw new ApiError("invalid_request", `content must be one of ${REACTIONS.join(", ")}`);
-  const { id } = await find(github, item, comment);
+  const { id } = await found;
   await sent(item, "react", github.react(item.owner, item.repo, id, content as Reaction, wanted));
   return { on: wanted };
 }
@@ -134,15 +139,25 @@ async function setMilestone(github: EditGitHub, item: Item, { milestone }: Input
 
 export async function changeItem(deps: EditDeps, user: User, project: ProjectRef, number: number, name: EditName, body: () => Promise<Input>): Promise<unknown> {
   const github = await deps.github();
-  const item = await read(github, project, number);
-  if (name === "readText") return readText(github, item);
+  const at = { ...checked(project), number };
+  const input = name === "readText" || name === "milestones" ? {} : await body();
+  // Read at the same time as the item. Only used once that says the user may see and change it.
+  const item = early(read(github, project, number));
+  if (name === "readText" || name === "writeText") {
+    const text = early(github.getText(at));
+    return name === "readText" ? readText(await item, text) : writeText(github, await item, text, input);
+  }
+  if (name === "changeComment" || name === "react") {
+    const found = early(find(github, at, input.comment));
+    return name === "react" ? react(github, await item, found, input) : changeComment(github, user, await item, found, input);
+  }
+  return changeOther(github, await item, name, input);
+}
+
+async function changeOther(github: EditGitHub, item: Item, name: Exclude<EditName, "readText" | "writeText" | "changeComment" | "react">, input: Input): Promise<unknown> {
   if (name === "milestones") return { milestones: await github.listMilestones(item.owner, item.repo) };
-  const input = await body();
-  if (name === "writeText") return writeText(github, item, input);
   if (name === "draft") return setDraft(github, item, input);
   if (name === "comment") return postComment(github, item, input);
-  if (name === "changeComment") return changeComment(github, user, item, input);
-  if (name === "react") return react(github, item, input);
   if (name === "lock") return setLocked(github, item, input);
   return setMilestone(github, item, input);
 }

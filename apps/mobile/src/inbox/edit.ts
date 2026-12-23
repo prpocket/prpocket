@@ -85,6 +85,12 @@ export const isComment = ({ id }: Pick<PrThread, "id">): boolean => /^(rc|c)\d+$
 /** Whether the user wrote it and can rewrite or delete it here. */
 export const isOwn = (comment: PrThread, login: string | null): boolean => login !== null && isComment(comment) && comment.author.toLowerCase() === login.toLowerCase();
 
+/** The text a page has, when that is all of it. A longer description reaches the page cut off. */
+export const wholeText = ({ title, body }: Partial<ItemText>): ItemText | null => (title !== undefined && body !== undefined && body.length < MAX_COMMENT ? { title, body } : null);
+
+const lines = (text: string) => text.replace(/\r\n/g, "\n");
+export const sameText = (a: ItemText, b: ItemText): boolean => a.title === b.title && lines(a.body) === lines(b.body);
+
 const MAX_QUOTE = 600;
 /** Starts an answer to a general comment, which GitHub has no other way to point at. */
 export function quote({ author, body }: Pick<PrThread, "author" | "body">, words: string): string {

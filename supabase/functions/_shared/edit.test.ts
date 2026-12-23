@@ -52,6 +52,8 @@ test("only what is different is sent, and a change someone else made is never ov
   for (const input of [{}, { title: "A", body: "B" }, { title: " ", body: "", was }, { title: "x".repeat(300), body: "", was }, { title: "A", body: "x".repeat(70_000), was }]) await assert.rejects(go("writeText", input), code("invalid_request"));
   assert.equal(calls.length, 2);
   await assert.rejects(world({ canEdit: false }).go("readText"), code("invalid_request"));
+  await assert.rejects(world({ isPrivate: true }).go("readText"), code("not_found"));
+  await assert.rejects(world({ isPrivate: true }).go("writeText", { title: "New", body: "x", was }), code("not_found"));
 });
 
 test("a draft is only changed when it has to be, by someone who may, on an open pull request", async () => {

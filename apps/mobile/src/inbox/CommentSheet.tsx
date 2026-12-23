@@ -21,11 +21,14 @@ interface Props {
   body: string;
   onBody: (body: string) => void;
   onClose: () => void;
+  /** Posts a new comment. The page shows it, and says when GitHub refuses. */
+  onSend: (words: string) => void;
+  /** A comment was rewritten. */
   onDone: () => void;
 }
 
-/** Writes a comment as the user. Where GitHub doesn't take it from here, the words can be carried over. */
-export function CommentSheet({ item, comment, body, onBody, onClose, onDone }: Props) {
+/** Writes a comment as the user, or rewrites one of theirs. Where GitHub doesn't take it from here, the words can be carried over. */
+export function CommentSheet({ item, comment, body, onBody, onClose, onSend, onDone }: Props) {
   const theme = useTheme();
   const { signOut } = useAuth();
   const { owner, repo, number, url } = item;
@@ -40,10 +43,11 @@ export function CommentSheet({ item, comment, body, onBody, onClose, onDone }: P
   const send = async () => {
     if (sending.current) return;
     sending.current = true;
+    if (!comment) return onSend(words);
     setBusy(true);
     setError(null);
     try {
-      await (comment ? prSource.editComment({ owner, repo }, number, comment, words) : prSource.postComment({ owner, repo }, number, words));
+      await prSource.editComment({ owner, repo }, number, comment, words);
       onDone();
     } catch (e) {
       if (e instanceof ApiError && e.code === "unauthenticated") void signOut();

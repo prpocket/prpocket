@@ -8,7 +8,7 @@ const item = { owner: "octocat", repo: "notes-app", number: 12 };
 test("every question names the number and the project", () => {
   const all = [
     ...(["assignees", "reviewers"] as const).flatMap((which) => [true, false].flatMap((on) => ["hubot", "octocat"].map((login) => personQuestion(which, login, on, item, "Octocat")))),
-    stateQuestion("pull", "closed", "", item), stateQuestion("pull", "closed", "Thank you", item), stateQuestion("issue", "open", "", item),
+    stateQuestion("pull", "closed", "", item, false), stateQuestion("pull", "closed", "Thank you", item, false), stateQuestion("issue", "open", "", item, false),
     startQuestion({ runs: [{ id: 1, name: "CI", url: "" }], author: "hubot", headSha: "abcdef0123" }, item),
   ];
   for (const { title, message } of all) {
@@ -18,6 +18,11 @@ test("every question names the number and the project", () => {
   assert.equal(all[1].title, "Assign yourself to #12?");
   assert.match(all[8].title, /without merging/);
   assert.match(all[11].message, /hubot's code, at commit abcdef0,/);
+});
+
+test("nobody is asked to be kind to themselves", () => {
+  assert.match(stateQuestion("pull", "closed", "", item, false).message, /help the person who opened it/);
+  assert.equal(stateQuestion("pull", "closed", "", item, true).message, "Everyone can see this in octocat/notes-app. You can reopen it.");
 });
 
 test("people are offered once, and not when they are on the list", () => {

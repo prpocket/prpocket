@@ -1,5 +1,6 @@
 // What the app has seen since it was opened, so a page can show at once and be brought up to
 // date behind it. In memory only. A new one is made for each user, so nothing passes between them.
+import type { ManageView } from "./manage.ts";
 import type { Saved } from "./saved.ts";
 import type { LinkedTicket } from "./tickets.ts";
 import type { Badge, Board, CheckupItem, Choices, IssueView, Me, PrDetail, ProjectRef } from "./types.ts";
@@ -67,6 +68,9 @@ export class Known {
   readonly prs = new Recent<PrDetail>();
   readonly pulls = new Asking<PrDetail>();
   readonly issues = new Recent<IssueView>();
+  /** What the user may do to an issue or pull request, by `manageKey`. */
+  readonly managed = new Recent<ManageView>();
+  readonly manages = new Asking<ManageView>();
   readonly checkups = new Recent<CheckupItem[]>();
   /** The tickets a pull request is about, by its id, and the version of it that was read. */
   readonly tickets = new Recent<{ list: LinkedTicket[]; version: string }>();

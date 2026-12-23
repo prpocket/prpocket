@@ -10,6 +10,7 @@ import { Badges } from "../../inbox/Badges";
 import { CommentSheet } from "../../inbox/CommentSheet";
 import { quote } from "../../inbox/edit";
 import { useInstalled } from "../../inbox/useInstalled";
+import { useManageAhead } from "../../inbox/useManageAhead";
 import { useTalk } from "../../inbox/useTalk";
 import { CheckupCard } from "../../inbox/CheckupCard";
 import { ClaudeBar } from "../../inbox/ClaudeBar";
@@ -162,16 +163,19 @@ function PullRequest({ opened }: { opened: string }) {
     onMoved: () => void load(),
     onProblem: setError,
   });
-  const { threads, pending, resolve, reply } = useSoon({
+  const { threads: said, pending, resolve, reply, comment: post } = useSoon({
     id: pr?.detail.id ?? id,
     threads: pr?.detail.threads ?? NONE,
     login,
     onDone: (one) => patch((all) => ({ ...all, threads: settled(all.threads, one) })),
     reload: load,
     // Words written since are newer.
-    onUnsent: (conversation, body) => setReplies((all) => ({ ...all, [conversation]: all[conversation] || body })),
+    onUnsent: (conversation, body) => conversation === null ? setComment((now) => now || body) : setReplies((all) => ({ ...all, [conversation]: all[conversation] || body })),
   });
-  const talking = useTalk(pr?.detail, (to) => patch((all) => ({ ...all, threads: to(all.threads) })), load);
+  const { threads, ...talking } = useTalk(pr?.detail, said, (to) => patch((all) => ({ ...all, threads: to(all.threads) })), load);
+  // An older backend doesn't say, and the sheet does.
+  const canManage = pr !== null && (pr.detail.role !== "reviewer" || (pr.detail.canTriage ?? true));
+  useManageAhead(canManage && !loading ? pr.detail : undefined);
   const conversations = useMemo(() => groupComments(threads), [threads]);
   const open = useMemo(() => openConversations(conversations, login), [conversations, login]);
 
@@ -196,8 +200,6 @@ function PullRequest({ opened }: { opened: string }) {
   const detail = { ...pr.detail, threads };
   const failed = detail.checks.filter((c) => c.state === "failed").length;
   const mine = detail.role !== "reviewer";
-  // An older backend doesn't say, and the sheet does.
-  const canManage = mine || (detail.canTriage ?? true);
   const waiting = detail.checks.some((c) => c.state === "waiting_approval");
   // One run at a time, so there is nothing to offer while one is going.
   const canAsk = mine && detail.setup.ready && !(run && isActive(run.state));
@@ -393,10 +395,10 @@ function PullRequest({ opened }: { opened: string }) {
             setClosed(isClosed);
             if (change?.id && change.id !== detail.id) router.replace({ pathname: "/pr/[id]", params: { id: change.id } });
             else if (changed && !isClosed) {
-              const { labels, assignees } = pr.detail;
+              const { labels, assignees, draft } = pr.detail;
               patch((all) => ({ ...all, ...shown }));
               void saved.then((all) => {
-                if (!all) patch((now) => ({ ...now, labels, assignees }));
+                if (!all) patch((now) => ({ ...now, labels, assignees, draft }));
                 return load();
               });
             }
@@ -413,12 +415,15 @@ function PullRequest({ opened }: { opened: string }) {
             if (!commenting.id) setComment(body);
           }}
           onClose={() => setCommenting(null)}
+          onSend={(body) => {
+            setComment("");
+            // The open ones leave out the user's own, which would look as if it was lost.
+            setShowAll(true);
+            setCommenting(null);
+            setTab("Comments");
+            void post(detail, body);
+          }}
           onDone={() => {
-            if (!commenting.id) {
-              setComment("");
-              // The open ones leave out the user's own, which would look as if it was lost.
-              setShowAll(true);
-            }
             setCommenting(null);
             setTab("Comments");
             void load();

@@ -5,7 +5,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { openLink, SectionTitle, text, TextButton } from "../ui";
-import type { ItemText } from "./edit";
+import { type ItemText, sameText } from "./edit";
 import { ApiError } from "./http";
 import { explain, type Item } from "./manage";
 import { Sheet } from "./Sheet";
@@ -13,17 +13,21 @@ import { prSource } from "./source";
 
 interface Props {
   item: Item & { url: string };
+  /** What the page has of it, to start with. Null when that isn't the whole text. */
+  start: ItemText | null;
   onClose: () => void;
   onSaved: (now: ItemText) => void;
 }
 
-/** Changes the title and description. Reads them whole first: a page only has the start of a long one. */
-export function TextSheet({ item, onClose, onSaved }: Props) {
+/** Changes the title and description. Reads them again meanwhile: the page may be old, or only have the start of a long one. */
+export function TextSheet({ item, start, onClose, onSaved }: Props) {
   const theme = useTheme();
   const { signOut } = useAuth();
   const { owner, repo, number } = item;
-  const [was, setWas] = useState<ItemText | null>(null);
-  const [now, setNow] = useState<ItemText | null>(null);
+  const [was, setWas] = useState<ItemText | null>(start);
+  const [now, setNow] = useState<ItemText | null>(start);
+  /** What is in the fields without the user having typed. */
+  const untouched = useRef<ItemText | null>(start);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
@@ -39,15 +43,24 @@ export function TextSheet({ item, onClose, onSaved }: Props) {
     () =>
       prSource.getText({ owner, repo }, number).then(
         (found) => {
+          const before = untouched.current;
+          // Never changes words under the user's fingers. If someone else changed them, saving is refused and says so.
+          if ((start && !before) || (before && sameText(before, found))) return;
+          untouched.current = found;
           setWas(found);
           setNow(found);
           setError(null);
         },
-        (e) => failed(e, false),
+        // With a start there is something to work on, and saving looks again.
+        (e) => !start && failed(e, false),
       ),
-    [owner, repo, number, failed],
+    [owner, repo, number, start, failed],
   );
   useEffect(() => void load(), [load]);
+  const type = (next: ItemText) => {
+    untouched.current = null;
+    setNow(next);
+  };
 
   const changed = was !== null && now !== null && (was.title !== now.title || was.body !== now.body);
   const save = async () => {
@@ -94,9 +107,9 @@ export function TextSheet({ item, onClose, onSaved }: Props) {
       {now && (
         <>
           <SectionTitle>Title</SectionTitle>
-          <TextInput accessibilityLabel="Title" multiline scrollEnabled={false} editable={!busy} value={now.title} onChangeText={(title) => setNow({ ...now, title: title.replace(/\n/g, " ") })} style={field} />
+          <TextInput accessibilityLabel="Title" multiline scrollEnabled={false} editable={!busy} value={now.title} onChangeText={(title) => type({ ...now, title: title.replace(/\n/g, " ") })} style={field} />
           <SectionTitle>Description</SectionTitle>
-          <TextInput accessibilityLabel="Description" multiline scrollEnabled={false} editable={!busy} value={now.body} onChangeText={(body) => setNow({ ...now, body })} style={[field, styles.body]} />
+          <TextInput accessibilityLabel="Description" multiline scrollEnabled={false} editable={!busy} value={now.body} onChangeText={(body) => type({ ...now, body })} style={[field, styles.body]} />
           <Button label="Save" busy={busy} disabled={!changed || !now.title.trim()} onPress={confirm} />
         </>
       )}

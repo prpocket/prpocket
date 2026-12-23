@@ -7,8 +7,10 @@ import { useTheme } from "../theme";
 import { openLink, SectionTitle, text, TextButton } from "../ui";
 import { ApiError } from "./http";
 import { LabelsSheet } from "./LabelsSheet";
-import { draftQuestion, type ItemText, lockQuestion } from "./edit";
-import { explain, type ManageView, type Milestone, personQuestion, type Question, type StateChange, stateQuestion } from "./manage";
+import { draftQuestion, type ItemText, lockQuestion, wholeText } from "./edit";
+import { readManage } from "./useManageAhead";
+import { knownNow } from "./remember";
+import { explain, manageKey, type ManageView, type Milestone, personQuestion, type Question, type StateChange, stateQuestion } from "./manage";
 import { OptionRow, Options } from "./OptionRow";
 import { PeoplePicker, PersonRow } from "./PeoplePicker";
 import { SavedReplies } from "./SavedReplies";
@@ -34,7 +36,7 @@ export interface Managed {
 }
 
 interface Props {
-  item: ProjectRef & { number: number; title: string; url: string };
+  item: ProjectRef & { number: number; title: string; body?: string; url: string };
   /** Only for pull requests: the words to close with. Kept by the screen, so closing the sheet doesn't lose them. */
   goodbye?: { words: string; onWords: (words: string) => void };
   onClose: (managed: Managed) => void;
@@ -52,7 +54,11 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
   const { signOut } = useAuth();
   const me = useLogin();
   const { owner, repo, number } = item;
-  const [view, setView] = useState<ManageView | null>(null);
+  const [known] = useState(knownNow);
+  const key = manageKey(item);
+  // What was read ahead shows until the newest is here.
+  const [view, setView] = useState<ManageView | null>(() => known.managed.get(key)?.value ?? null);
+  const wrote = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState<List | null>(null);
@@ -63,6 +69,7 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
   const [savingLabels, setSavingLabels] = useState(false);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState<ItemText | null>(null);
+  const [start, setStart] = useState<ItemText | null>(null);
   /** The project's milestones, while the user is choosing one. */
   const [milestones, setMilestones] = useState<Milestone[] | null>(null);
   // GitHub refuses every change from here where PRPocket isn't installed, so those lead to its own page.
@@ -78,20 +85,27 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
     },
     [signOut],
   );
-  const load = useCallback(
-    () =>
-      prSource.getManage({ owner, repo }, number).then(
-        (next) => {
-          setView(next);
-          setError(null);
-        },
-        (e) => failed(e, false),
-      ),
-    [owner, repo, number, failed],
-  );
+  const load = useCallback(() => {
+    // An answer from before the user changed something must not hide the change.
+    const changes = () => queue.added + wrote.current;
+    const before = changes();
+    return readManage(known, { owner, repo, number }).then(
+      (next) => {
+        if (changes() !== before) return;
+        setView(next);
+        setError(null);
+      },
+      (e) => changes() === before && failed(e, false),
+    );
+  }, [known, queue, owner, repo, number, failed]);
   useEffect(() => void load(), [load]);
+  // The next time it is opened it starts from here.
+  useEffect(() => {
+    if (view) known.managed.set(key, view, Date.now());
+  }, [known, key, view]);
 
   const write = async (work: () => Promise<void>) => {
+    wrote.current++;
     setBusy(true);
     setError(null);
     try {
@@ -144,14 +158,16 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
   const setState = (state: "open" | "closed") => {
     if (!view) return;
     const words = state === "closed" ? (goodbye?.words.trim() ?? "") : "";
-    confirm(stateQuestion(view.kind, state, words, item), async () => {
+    confirm(stateQuestion(view.kind, state, words, item, own), async () => {
       if (moving.current) return;
       moving.current = true;
       await write(async () => {
         await queue.done;
         const next = await prSource.setState(item, number, state, words);
         setChange(next);
-        setView({ ...view, state, canClose: state === "open", canReopen: state === "closed" });
+        setView((now) => now && { ...now, state, canClose: state === "open", canReopen: state === "closed" });
+        // What else is possible again, only GitHub knows.
+        if (state === "open") void load();
         if (next.comment === "posted") goodbye?.onWords("");
         if (next.comment === "failed") setError("It is closed, but your message may not have been posted. It is still below, so you can copy it to GitHub.");
       });
@@ -160,19 +176,21 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
   };
 
   const setDraft = (draft: boolean) =>
-    confirm(draftQuestion(draft, item), () =>
-      write(async () => {
-        await prSource.setDraft(item, number, draft);
-        setView((now) => now && { ...now, draft });
-      }),
-    );
+    confirm(draftQuestion(draft, item), () => {
+      const show = (as: boolean) => setView((now) => now && { ...now, draft: as });
+      show(draft);
+      send(draft ? "It could not be made a draft" : "It could not be marked as ready", () => prSource.setDraft(item, number, draft), () => show(!draft));
+    });
   const setLocked = (locked: boolean) =>
-    confirm(lockQuestion(locked, item), () =>
-      write(async () => {
-        await prSource.setLocked(item, number, locked);
-        setView((now) => now && { ...now, locked });
-      }),
-    );
+    confirm(lockQuestion(locked, item), () => {
+      const show = (as: boolean) => setView((now) => now && { ...now, locked: as });
+      show(locked);
+      send(locked ? "It could not be locked" : "It could not be unlocked", () => prSource.setLocked(item, number, locked), () => show(!locked));
+    });
+  const edit = () => {
+    setStart(saved ?? wholeText(item));
+    setEditing(true);
+  };
   const chooseMilestone = async () => {
     if (milestones) return setMilestones(null);
     setBusy(true);
@@ -219,6 +237,7 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
   };
 
   const pull = view?.kind === "pull";
+  const own = view !== null && me?.toLowerCase() === view.author.toLowerCase();
   const close = () => {
     if (busy) return;
     onClose({ changed, change, shown: { ...(labels ? { labels } : {}), ...(view ? { assignees: view.assignees.map((p) => p.login) } : {}), ...(view?.draft === undefined ? {} : { draft: view.draft }), ...saved }, saved: queue.done });
@@ -245,8 +264,8 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
         </Text>
       )}
       <Options>
-        {view?.canEdit && <OptionRow icon="pencil" label="Edit title and description" outside={outside} disabled={busy} onPress={outside ? onGitHub : () => setEditing(true)} />}
-        {view?.canDraft && (
+        {view?.canEdit && <OptionRow icon="pencil" label="Edit title and description" outside={outside} disabled={busy} onPress={outside ? onGitHub : edit} />}
+        {view?.canDraft && view.state === "open" && (
           <OptionRow
             icon={view.draft ? "git-pull-request" : "git-pull-request-draft"}
             label={view.draft ? "Ready for review" : "Turn into a draft"}
@@ -292,7 +311,7 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
           multiline
           scrollEnabled={false}
           editable={!busy}
-          placeholder={me?.toLowerCase() === view.author.toLowerCase() ? "Say why you close it, if you like" : `Thank ${view.author}, and say why you close it`}
+          placeholder={own ? "Say why you close it, if you like" : `Thank ${view.author}, and say why you close it`}
           placeholderTextColor={theme.muted}
           value={goodbye.words}
           onChangeText={goodbye.onWords}
@@ -309,6 +328,7 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
       {editing && (
         <TextSheet
           item={item}
+          start={start}
           onClose={() => setEditing(false)}
           onSaved={(now) => {
             setEditing(false);
