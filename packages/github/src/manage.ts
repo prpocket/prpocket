@@ -6,7 +6,27 @@ export interface Person {
   name?: string;
 }
 
+export interface Milestone {
+  number: number;
+  title: string;
+}
+
+/** The title and description of an issue or pull request, as they are on GitHub. */
+export interface ItemText {
+  title: string;
+  body: string;
+}
+
+/** What GitHub calls the reactions to a comment. */
+export const REACTIONS = ["+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes"] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
+export const TO_DRAFT = "mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { clientMutationId } }";
+export const TO_READY = "mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { clientMutationId } }";
+
 export interface ManagedItem {
+  /** GitHub's own id for it. */
+  id: string;
   isPrivate: boolean;
   kind: "issue" | "pull";
   author: string;
@@ -17,6 +37,15 @@ export interface ManagedItem {
   canApprove: boolean;
   canClose: boolean;
   canReopen: boolean;
+  /** Whether they may change the title and description. */
+  canEdit: boolean;
+  /** Whether they may make it a draft, or say that it is ready. */
+  canDraft: boolean;
+  /** Only for pull requests. */
+  draft?: boolean;
+  /** Only the project's team can comment on it. */
+  locked: boolean;
+  milestone?: Milestone;
   assignees: Person[];
   /** The rest is only for pull requests. People asked to review who haven't yet, without teams and bots. */
   requested: Person[];
@@ -38,8 +67,9 @@ export const MANAGE_QUERY = `query($owner: String!, $repo: String!, $number: Int
     isPrivate isArchived viewerPermission
     issueOrPullRequest(number: $number) {
       __typename
-      ... on Issue { state viewerDidAuthor viewerCanReopen author { login } assignees(first: 20) { ${PEOPLE} } }
+      ... on Issue { id locked viewerCanUpdate milestone { number title } state viewerDidAuthor viewerCanReopen author { login } assignees(first: 20) { ${PEOPLE} } }
       ... on PullRequest {
+        id locked isDraft viewerCanUpdate milestone { number title }
         state viewerDidAuthor viewerCanReopen headRefOid author { login } assignees(first: 20) { ${PEOPLE} }
         reviewRequests(first: 50) { nodes { requestedReviewer { ... on User { login name } } } }
         suggestedReviewers { reviewer { login name } }
@@ -64,16 +94,25 @@ export function toManagedItem(repository: Raw): ManagedItem | null {
   if (!item) return null;
   const team = canTriage(repository.viewerPermission) && repository.isArchived !== true;
   const state = item.state === "OPEN" ? "open" : item.state === "MERGED" ? "merged" : "closed";
+  const writes = team && repository.viewerPermission !== "TRIAGE";
+  const own = item.viewerDidAuthor === true && repository.isArchived !== true;
+  const { number, title } = item.milestone ?? {};
   return {
+    id: String(item.id ?? ""),
     isPrivate: repository.isPrivate !== false,
     kind: item.__typename === "PullRequest" ? "pull" : "issue",
     author: String(item.author?.login ?? "ghost"),
     state,
     canTriage: team,
-    canApprove: team && repository.viewerPermission !== "TRIAGE",
-    canClose: state === "open" && (team || (item.viewerDidAuthor === true && repository.isArchived !== true)),
+    canApprove: writes,
+    canClose: state === "open" && (team || own),
     // Whoever opened it can't reopen what a maintainer closed. GitHub knows who closed it.
     canReopen: state === "closed" && (team || item.viewerCanReopen === true),
+    canEdit: repository.isArchived !== true && (own || item.viewerCanUpdate === true),
+    canDraft: typeof item.isDraft === "boolean" && state === "open" && (own || writes),
+    ...(typeof item.isDraft === "boolean" ? { draft: item.isDraft } : {}),
+    locked: item.locked === true,
+    ...(typeof number === "number" && typeof title === "string" ? { milestone: { number, title } } : {}),
     assignees: people(list(item.assignees?.nodes)),
     requested: people(list(item.reviewRequests?.nodes).map((r) => r.requestedReviewer)),
     suggested: people(list(item.suggestedReviewers).map((s) => s.reviewer)),

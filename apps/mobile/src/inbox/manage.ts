@@ -8,6 +8,11 @@ export interface Person {
   name?: string;
 }
 
+export interface Milestone {
+  number: number;
+  title: string;
+}
+
 export interface ManageView {
   kind: "issue" | "pull";
   author: string;
@@ -16,6 +21,14 @@ export interface ManageView {
   canTriage: boolean;
   canClose: boolean;
   canReopen: boolean;
+  /** The next six are missing from an older backend. */
+  canEdit?: boolean;
+  canDraft?: boolean;
+  /** Only for pull requests. */
+  draft?: boolean;
+  canLock?: boolean;
+  locked?: boolean;
+  milestone?: Milestone;
   assignees: Person[];
   /** Asked to review. */
   requested: Person[];

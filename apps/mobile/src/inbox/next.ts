@@ -8,7 +8,7 @@ export type NextAction = { label: string } & (
   | { kind: "run"; runId: string }
   | { kind: "tab"; tab: "Comments" | "Checks" }
   | { kind: "url"; url: string }
-  | { kind: "update" | "squash" | "setup" | "review" | "rerun" }
+  | { kind: "update" | "squash" | "setup" | "review" | "rerun" | "manage" }
 );
 
 export interface NextStep {
@@ -212,6 +212,9 @@ function isSettled(pr: PrDetail, run: RunView): boolean {
   return !pr.checks.some((c) => c.state === "failed") || pr.failure?.outside !== undefined;
 }
 
+/** A run that changed nothing, about checks that all pass by now. */
+export const isOver = (pr: PrDetail, run: RunView): boolean => run.state === "failed" && isSettled(pr, run) && !pr.checks.some((c) => c.state === "failed");
+
 /** What Claude's own report says isn't finished. */
 function doubts({ report }: RunView): string | null {
   if (!report) return null;
@@ -301,6 +304,9 @@ function answer(pr: PrDetail, asker: PrThread | undefined, now: number): NextSte
 function waitForReview(pr: PrDetail, requested: string[], behind: number, now: number): NextStep {
   const asked = pr.reviewers.filter((r) => !r.isBot && r.state === "requested").map((r) => nameOf(r.login));
   const who = listed(requested.length > 0 ? requested : asked) || "a maintainer";
+  if (pr.draft) {
+    return { title: "Mark it as ready", why: "It is still a draft, so reviewers think you are working on it. When you are done, tell them under Manage.", tone: "act", action: { kind: "manage", label: "Open Manage" } };
+  }
   const quiet = Math.floor((now - Date.parse(pr.updatedAt)) / DAY);
   const story = requested.length > 0 ? `You have answered since ${who} asked for changes.` : pr.checks.length > 0 ? "The checks passed and nobody is waiting for you." : "Nobody is waiting for you.";
   if (quiet >= NUDGE_DAYS) {

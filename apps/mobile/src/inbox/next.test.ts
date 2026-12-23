@@ -50,6 +50,7 @@ const rows: Row[] = [
   ["silent request", pr({ badges: ["needs_reply"] }), null, "Answer the maintainer", "url"],
   ["bot review", pr({ badges: ["bot_review"], reviewers: [who("x[bot]", "changes_requested", true)], threads: [say("x[bot]", "Nit", { isBot: true })] }), null, "Go through the bot review", "ask"],
   ["approval to run", pr({ checks: checks("waiting_approval") }), null, "Wait for a maintainer to start the checks"],
+  ["draft", pr({ draft: true }), null, "Mark it as ready", "manage"],
   ["open conversation", pr({ threads: [say("bo", "x", { conversation: "1", resolved: false })] }), null, "Check 1 open conversation", "tab"],
   ["resolution unknown", pr({ threads: [say("bo", "x", { conversation: "1" })] }), null, "Wait for a maintainer"],
   ["answered", pr({ reviewers: [who("bo", "changes_requested")] }), null, "Wait for bo"],

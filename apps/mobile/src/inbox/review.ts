@@ -1,6 +1,6 @@
 // Reading and reviewing a pull request: conversations, the checkup, and what a review says before it is posted.
 import { countComments } from "./draft.ts";
-import { type Attachment, buildInstruction, MAX_INSTRUCTION, plainText } from "./logic.ts";
+import { type Attachment, buildInstruction, MAX_INSTRUCTION, readable } from "./logic.ts";
 import type { CheckupItem, PrFiles, PrSummary, PrThread, ReviewEvent } from "./types.ts";
 import { showHidden } from "./visible.ts";
 
@@ -62,7 +62,7 @@ const MAX_COMMENT = 4_000;
 export function attachConversation({ id, path, line, comments }: Conversation): Attachment | null {
   let shortened = false;
   const parts = comments.flatMap((c) => {
-    const body = plainText(c.body);
+    const body = readable(c.body);
     if (!body) return [];
     if (body.length <= MAX_COMMENT) return [{ author: shortName(c.author), body }];
     shortened = true;
@@ -95,7 +95,7 @@ export function checkupSummary(items: readonly CheckupItem[]): string {
   const warnings = items.filter((i) => i.status === "warn").length;
   if (warnings > 0) return `${warnings} ${warnings === 1 ? "thing" : "things"} to check`;
   const unknown = items.filter((i) => i.status !== "ok").length;
-  return unknown > 0 ? `No problems found, ${unknown} not checked` : "Looks ready";
+  return unknown > 0 ? `No problems found, ${unknown} not checked` : "Follows the project's rules";
 }
 
 export const attachCheckup = (item: CheckupItem): Attachment | null =>

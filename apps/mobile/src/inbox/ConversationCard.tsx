@@ -4,7 +4,9 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { MONO, useTheme } from "../theme";
 import { Avatar, Card, Icon, text, TextButton } from "../ui";
 import { ConversationActions, type Talk } from "./ConversationActions";
-import { plainText, timeAgo } from "./logic";
+import { isComment, isOwn, MAX_COMMENT } from "./edit";
+import { readable, timeAgo } from "./logic";
+import { Reactions } from "./Reactions";
 import { type Conversation, shortName } from "./review";
 import { LongText } from "./LongText";
 import { isSending } from "./soon";
@@ -55,11 +57,11 @@ export function ConversationCard({ conversation, now, talk, onAsk, pick }: Props
           <Text style={[text.small, { color: theme.muted }]}>{state}</Text>
         </View>
       )}
-      <Comment thread={comments[0]} now={now} selectable={!pick} />
+      <Comment thread={comments[0]} now={now} selectable={!pick} talk={talk} />
       {hidden > 0 && <TextButton label={`Show ${hidden} more ${hidden === 1 ? "reply" : "replies"}`} onPress={() => setExpanded(true)} />}
       {comments.slice(1 + hidden).map((c) => (
         <View key={c.id} style={[styles.reply, { borderColor: theme.border }]}>
-          <Comment thread={c} now={now} selectable={!pick} />
+          <Comment thread={c} now={now} selectable={!pick} talk={talk} />
         </View>
       ))}
       {!pick && (
@@ -79,7 +81,7 @@ export function ConversationCard({ conversation, now, talk, onAsk, pick }: Props
   );
 }
 
-function Comment({ thread, now, selectable }: { thread: PrThread; now: number; selectable: boolean }) {
+function Comment({ thread, now, selectable, talk }: { thread: PrThread; now: number; selectable: boolean; talk: Talk }) {
   const theme = useTheme();
   return (
     <>
@@ -91,7 +93,14 @@ function Comment({ thread, now, selectable }: { thread: PrThread; now: number; s
         </Text>
         <Text style={[text.small, { color: theme.muted }]}>{isSending(thread) ? "Sending…" : timeAgo(thread.at, now)}</Text>
       </View>
-      <LongText selectable={selectable} value={plainText(thread.body) || "(no readable text)"} />
+      <LongText selectable={selectable} value={readable(thread.body) || "(no readable text)"} />
+      {selectable && isComment(thread) && <Reactions comment={thread} given={talk.given(thread.id)} onReact={talk.outside ? undefined : (content) => talk.onReact(thread.id, content)} />}
+      {selectable && !talk.outside && isOwn(thread, talk.login) && (
+        <View style={styles.own}>
+          {thread.body.length < MAX_COMMENT && <TextButton label="Edit" icon="pencil" color={theme.muted} onPress={() => talk.onEdit(thread)} />}
+          <TextButton label="Delete" icon="trash" color={theme.muted} onPress={() => talk.onDelete(thread)} />
+        </View>
+      )}
     </>
   );
 }
@@ -100,6 +109,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   pick: { minHeight: 44, marginVertical: -6 },
   grow: { flex: 1 },
+  own: { flexDirection: "row", gap: 20 },
   path: { fontFamily: MONO, fontSize: 13, lineHeight: 18, alignSelf: "flex-start", borderRadius: 6, overflow: "hidden", paddingHorizontal: 8, paddingVertical: 3 },
   reply: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 10 },
 });

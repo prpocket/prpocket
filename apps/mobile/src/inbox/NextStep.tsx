@@ -19,7 +19,7 @@ const ICON: Record<NextAction["kind"], IconName> = {
   squash: "git-commit",
   setup: "tools",
   review: "code-review",
-  rerun: "sync",
+  rerun: "sync", manage: "tools",
 };
 
 /** The one thing worth doing now, and why. */

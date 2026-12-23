@@ -7,6 +7,10 @@ import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
 import { AskSheet } from "../../inbox/AskSheet";
 import { Badges } from "../../inbox/Badges";
+import { CommentSheet } from "../../inbox/CommentSheet";
+import { quote } from "../../inbox/edit";
+import { useInstalled } from "../../inbox/useInstalled";
+import { useTalk } from "../../inbox/useTalk";
 import { CheckupCard } from "../../inbox/CheckupCard";
 import { ClaudeBar } from "../../inbox/ClaudeBar";
 import type { Talk } from "../../inbox/ConversationActions";
@@ -16,12 +20,12 @@ import { ApiError } from "../../inbox/http";
 import { isFresh, parsePending } from "../../inbox/known";
 import { LoadNote } from "../../inbox/LoadNote";
 import { isWorking } from "../../inbox/history";
-import { type Attachment, canRerun, canUpdateBranch, CHECK_LABEL, isActive, onlyAnswered, plainText, rerunning, REVIEW_LABEL, runLabel, sortChecks, timeAgo } from "../../inbox/logic";
+import { type Attachment, canRerun, canUpdateBranch, CHECK_LABEL, isActive, onlyAnswered, plainText, readable, rerunning, REVIEW_LABEL, runLabel, sortChecks, timeAgo } from "../../inbox/logic";
 import { ItemFacts } from "../../inbox/ItemFacts";
 import { ManageSheet } from "../../inbox/ManageSheet";
 import { ExplainCard } from "../../inbox/ExplainCard";
 import { LongText } from "../../inbox/LongText";
-import { type NextAction, nextStep } from "../../inbox/next";
+import { isOver, type NextAction, nextStep } from "../../inbox/next";
 import { NextStep } from "../../inbox/NextStep";
 import { PagePreview } from "../../inbox/PagePreview";
 import { knownNow } from "../../inbox/remember";
@@ -92,6 +96,10 @@ function PullRequest({ opened }: { opened: string }) {
   /** Ids of the ticked conversations, or null when the user isn't picking. */
   const [picked, setPicked] = useState<string[] | null>(null);
   const login = useLogin();
+  const outside = useInstalled(pr?.detail.owner ?? "") === false;
+  /** The comment being written, with the id of the one it rewrites. */
+  const [commenting, setCommenting] = useState<{ id?: string; body: string } | null>(null);
+  const [comment, setComment] = useState("");
   const checkup = useCheckup(parsePending(id) ? null : id, pr?.detail);
   useRun(run, setRun);
   useRun(question, setQuestion);
@@ -163,6 +171,7 @@ function PullRequest({ opened }: { opened: string }) {
     // Words written since are newer.
     onUnsent: (conversation, body) => setReplies((all) => ({ ...all, [conversation]: all[conversation] || body })),
   });
+  const talking = useTalk(pr?.detail, (to) => patch((all) => ({ ...all, threads: to(all.threads) })), load);
   const conversations = useMemo(() => groupComments(threads), [threads]);
   const open = useMemo(() => openConversations(conversations, login), [conversations, login]);
 
@@ -188,7 +197,7 @@ function PullRequest({ opened }: { opened: string }) {
   const failed = detail.checks.filter((c) => c.state === "failed").length;
   const mine = detail.role !== "reviewer";
   // An older backend doesn't say, and the sheet does.
-  const canManage = detail.canTriage ?? !mine;
+  const canManage = mine || (detail.canTriage ?? true);
   const waiting = detail.checks.some((c) => c.state === "waiting_approval");
   // One run at a time, so there is nothing to offer while one is going.
   const canAsk = mine && detail.setup.ready && !(run && isActive(run.state));
@@ -219,6 +228,7 @@ function PullRequest({ opened }: { opened: string }) {
     else if (action.kind === "url") openLink(action.url);
     else if (action.kind === "setup") go({ pathname: "/setup/[id]", params: { id: detail.id } });
     else if (action.kind === "review") openFiles(detail.id);
+    else if (action.kind === "manage") setManaging(true);
     else if (action.kind === "rerun") void again.rerun(detail);
     else if (action.kind === "update") {
       Alert.alert("Update this branch?", `This merges the latest ${detail.baseBranch} into ${detail.head.branch} as you. Maintainers will see the new commit.`, [
@@ -292,7 +302,16 @@ function PullRequest({ opened }: { opened: string }) {
             }}
           />
         )}
-        {canManage && <Button kind="quiet" icon="tools" label="Manage" onPress={() => setManaging(true)} />}
+        {detail.draft && (
+          <View style={styles.row}>
+            <Icon name="git-pull-request-draft" color={theme.muted} />
+            <Text style={[text.small, styles.grow, { color: theme.muted }]}>Draft: not ready for review yet</Text>
+          </View>
+        )}
+        <View style={styles.row}>
+          {!closed && <Button kind="quiet" fill icon="comment" label="Comment" onPress={() => setCommenting({ body: comment })} />}
+          {canManage && <Button kind="quiet" fill icon="tools" label="Manage" onPress={() => setManaging(true)} />}
+        </View>
 
         <Segmented
           options={(["Overview", "Comments", "Checks"] as const).map((key) => {
@@ -336,7 +355,9 @@ function PullRequest({ opened }: { opened: string }) {
             all={conversations}
             open={open}
             now={now}
-            talk={{ pr: detail, replies, onReply: (conversation, body) => setReplies((all) => ({ ...all, [conversation]: body })), pending, onResolve: resolve, onSend: reply }}
+            talk={{ pr: detail, replies, onReply: (conversation, body) => setReplies((all) => ({ ...all, [conversation]: body })), pending, onResolve: resolve, onSend: reply, login, outside, ...talking,
+              onQuote: (one) => setCommenting({ body: quote({ author: one.author, body: readable(one.body) }, comment) }),
+              onEdit: (one) => setCommenting({ id: one.id, body: one.body }) }}
             showAll={showAll}
             onShowAll={setShowAll}
             picked={canAsk ? picked : null}
@@ -379,6 +400,28 @@ function PullRequest({ opened }: { opened: string }) {
                 return load();
               });
             }
+          }}
+        />
+      )}
+      {commenting && (
+        <CommentSheet
+          item={detail}
+          comment={commenting.id}
+          body={commenting.body}
+          onBody={(body) => {
+            setCommenting({ ...commenting, body });
+            if (!commenting.id) setComment(body);
+          }}
+          onClose={() => setCommenting(null)}
+          onDone={() => {
+            if (!commenting.id) {
+              setComment("");
+              // The open ones leave out the user's own, which would look as if it was lost.
+              setShowAll(true);
+            }
+            setCommenting(null);
+            setTab("Comments");
+            void load();
           }}
         />
       )}
@@ -430,7 +473,8 @@ const openRun = (id: string, pr: PrDetail) => go({ pathname: "/run/[id]", params
 function Overview({ pr, run, question, checkup, onAsk }: { pr: PrDetail; run: RunView | null; question: RunView | null; checkup: Checkup; onAsk?: (a: Attachment) => void }) {
   const theme = useTheme();
   const description = plainText(pr.body);
-  const finished = run && (run.state === "failed" || run.state === "confirmed") ? run : null;
+  // Once the checks it was about pass, why it changed nothing is history. The Claude tab still has it.
+  const finished = run && (run.state === "failed" || run.state === "confirmed") && !isOver(pr, run) ? run : null;
   const answered = finished !== null && onlyAnswered(finished);
   return (
     <>

@@ -11,7 +11,7 @@ import { type Conversation, CONVERSATIONS_QUERY, RESOLVE, THREAD_QUERY, toConver
 import type { LineComment } from "./diff-lines.ts";
 import { type Glance, glanceQuery, toGlance } from "./glance.ts";
 import { canTriage, type Label, type LabelChoice, LABELS_QUERY, toLabelChoice } from "./labels.ts";
-import { MANAGE_QUERY, type ManagedItem, PEOPLE_QUERY, type Person, toManagedItem, toPeople, toWaitingRuns, type WaitingRun } from "./manage.ts";
+import { type ItemText, MANAGE_QUERY, type ManagedItem, type Milestone, PEOPLE_QUERY, type Person, type Reaction, REACTIONS, TO_DRAFT, TO_READY, toManagedItem, toPeople, toWaitingRuns, type WaitingRun } from "./manage.ts";
 import { ISSUE_QUERY, type IssueDetail, toIssueDetail } from "./issues.ts";
 import { MENTIONS_QUERY, type Mention, toMentions } from "./mentions.ts";
 import { errorsIn, isPreparing, logBeforeError, outsideCause } from "./failures.ts";
@@ -76,6 +76,7 @@ export interface PullDetail {
   labels?: Label[];
   /** Logins. */
   assignees?: string[];
+  draft?: boolean;
 }
 
 export interface Comparison {
@@ -113,6 +114,8 @@ export interface PullComment {
   line?: number;
   url: string;
   at: string;
+  /** How often each reaction was given. Missing when there are none. */
+  reactions?: Partial<Record<Reaction, number>>;
   /** Only for reviews: "APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED". */
   reviewState?: string;
   /** Only for reviews: the commit that was reviewed. */
@@ -657,8 +660,9 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     const data = await this.request("GET", `${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}`);
     const head = obj(data, "head") as { ref?: unknown; repo?: { name?: unknown; owner?: { login?: unknown } } | null };
     const branch = str(head, "ref");
-    const { mergeable, body, base, user, requested_reviewers, requested_teams, labels, assignees } = data as {
+    const { mergeable, draft, body, base, user, requested_reviewers, requested_teams, labels, assignees } = data as {
       mergeable?: unknown;
+      draft?: unknown;
       user?: { login?: unknown } | null;
       body?: unknown;
       base?: { ref?: unknown };
@@ -679,6 +683,7 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       branch,
       head: head.repo ? { owner: str(obj(head.repo, "owner"), "login"), repo: str(head.repo, "name"), branch } : null,
       mergeable: typeof mergeable === "boolean" ? mergeable : null,
+      draft: draft === true,
       body: typeof body === "string" ? body : "",
       baseBranch: typeof base?.ref === "string" ? base.ref : "",
       requestedReviewers: [...names((requested_reviewers ?? []).map((r) => r.login)), ...teams],
@@ -773,8 +778,13 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     return str(data, "html_url");
   }
 
-  async setResolved(thread: string, resolved: boolean): Promise<void> {
-    const { json, headers } = await this.send("POST", "/graphql", { query: resolved ? RESOLVE : UNRESOLVE, variables: { thread } });
+  setResolved(thread: string, resolved: boolean): Promise<void> {
+    return this.mutate(resolved ? RESOLVE : UNRESOLVE, { thread });
+  }
+
+  /** A change through GraphQL. A refusal counts as 403, as it would elsewhere. */
+  private async mutate(query: string, variables: Record<string, unknown>): Promise<void> {
+    const { json, headers } = await this.send("POST", "/graphql", { query, variables });
     const { data, errors } = (json ?? {}) as { data?: unknown; errors?: GraphQLError[] };
     if (data && !errors?.length) return;
     const failure = graphQLFailure(errors, headers);
@@ -865,6 +875,63 @@ export class GitHubRest implements GitHubClient, ForkInspector {
   /** Closing a pull request this way never merges it. */
   async setState(item: PrRef, kind: "issue" | "pull", state: "open" | "closed"): Promise<void> {
     await this.request("PATCH", `${repoPath(item.owner, item.repo)}/${kind === "pull" ? "pulls" : "issues"}/${item.number}`, { state });
+  }
+
+  /** Makes a pull request a draft, or ready for review. `id` is GitHub's own, as in ManagedItem. */
+  setDraft(id: string, draft: boolean): Promise<void> {
+    return this.mutate(draft ? TO_DRAFT : TO_READY, { id });
+  }
+
+  /** The whole title and description, of an issue or a pull request. */
+  async getText(item: PrRef): Promise<ItemText> {
+    return textOf(await this.request("GET", `${repoPath(item.owner, item.repo)}/issues/${item.number}`));
+  }
+
+  async setText(item: PrRef, kind: "issue" | "pull", text: Partial<ItemText>): Promise<ItemText> {
+    return textOf(await this.request("PATCH", `${repoPath(item.owner, item.repo)}/${kind === "pull" ? "pulls" : "issues"}/${item.number}`, text));
+  }
+
+  /** A comment by its id in PullComment, and the number it is on. Null when it is gone, or isn't one that can be changed. */
+  async getComment(owner: string, repo: string, id: string): Promise<{ author: string; body: string; number: number } | null> {
+    const path = commentPath(owner, repo, id);
+    const data = path && (await this.orNull(path, [404]));
+    if (!data) return null;
+    const { issue_url, pull_request_url } = data as { issue_url?: unknown; pull_request_url?: unknown };
+    const { author, body } = comment("", data, "created_at");
+    return { author, body, number: Number(String(issue_url ?? pull_request_url).split("/").pop()) };
+  }
+
+  async editComment(owner: string, repo: string, id: string, body: string): Promise<void> {
+    await this.request("PATCH", commentPath(owner, repo, id) ?? "", { body });
+  }
+
+  async deleteComment(owner: string, repo: string, id: string): Promise<void> {
+    await this.request("DELETE", commentPath(owner, repo, id) ?? "");
+  }
+
+  /** Adds the user's reaction to a comment, or takes it back. Neither twice. */
+  async react(owner: string, repo: string, id: string, content: Reaction, on: boolean): Promise<void> {
+    const path = `${commentPath(owner, repo, id) ?? ""}/reactions`;
+    // GitHub answers with the one that is there when the user had given it already. That tells its id.
+    const given = await this.request("POST", path, { content });
+    if (!on) await this.request("DELETE", `${path}/${num(given, "id")}`);
+  }
+
+  async setLocked(item: PrRef, locked: boolean): Promise<void> {
+    await this.request(locked ? "PUT" : "DELETE", `${repoPath(item.owner, item.repo)}/issues/${item.number}/lock`);
+  }
+
+  /** The open ones, the next that is due first. */
+  async listMilestones(owner: string, repo: string): Promise<Milestone[]> {
+    const data = await this.request("GET", `${repoPath(owner, repo)}/milestones?state=open&sort=due_on&per_page=100`);
+    return (Array.isArray(data) ? data : []).map((m) => ({ number: num(m, "number"), title: str(m, "title") }));
+  }
+
+  /** Answers which one it has afterwards: GitHub silently ignores people who may not set it. */
+  async setMilestone(item: PrRef, milestone: number | null): Promise<number | null> {
+    const data = await this.request("PATCH", `${repoPath(item.owner, item.repo)}/issues/${item.number}`, { milestone });
+    const { milestone: now } = data as { milestone?: { number?: unknown } | null };
+    return typeof now?.number === "number" ? now.number : null;
   }
 
   /** Workflow runs for one commit that wait for a maintainer's approval. */
@@ -1236,6 +1303,23 @@ function checkState(run: unknown): Check["state"] {
   return "failed";
 }
 
+const textOf = (data: unknown): ItemText => {
+  const { body } = data as { body?: unknown };
+  return { title: str(data, "title"), body: typeof body === "string" ? body : "" };
+};
+
+/** Where a comment is, by its id in PullComment. Null for a review, which is no comment to GitHub. */
+function commentPath(owner: string, repo: string, id: string): string | null {
+  const [, kind, number] = /^(rc|c)(\d{1,20})$/.exec(id) ?? [];
+  return kind ? `${repoPath(owner, repo)}/${kind === "rc" ? "pulls" : "issues"}/comments/${number}` : null;
+}
+
+function reactionsOf(item: unknown): Pick<PullComment, "reactions"> {
+  const counts = (item as { reactions?: Record<string, unknown> | null }).reactions ?? {};
+  const given = REACTIONS.flatMap((name) => (typeof counts[name] === "number" && counts[name] > 0 ? [[name, counts[name]] as const] : []));
+  return given.length > 0 ? { reactions: Object.fromEntries(given) } : {};
+}
+
 function comment(prefix: string, item: unknown, timeKey: string): PullComment {
   const { id, user, body } = item as { id?: unknown; user?: { login?: unknown; type?: unknown } | null; body?: unknown };
   const author = typeof user?.login === "string" ? user.login : "";
@@ -1246,6 +1330,7 @@ function comment(prefix: string, item: unknown, timeKey: string): PullComment {
     body: typeof body === "string" ? body : "",
     url: str(item, "html_url"),
     at: str(item, timeKey),
+    ...reactionsOf(item),
   };
 }
 

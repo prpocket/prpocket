@@ -48,7 +48,7 @@ A pull request or issue opened from a project has no id yet. Its page opens with
 
 The Projects tab shows everything open in a project, whoever opened it. One GraphQL query per page reads it live (`packages/github/src/board.ts`), and the same file decides whose turn each pull request is. Don't add `reviewDecision` to that query: on busy projects GitHub then gives up after ten seconds.
 
-What a maintainer changes there goes through `_shared/triage.ts` (labels, answers) and `_shared/manage.ts` (assigning, asking for reviews, closing, reopening, checks that wait for approval). Both read the user's role from GitHub first, and `refusal` turns GitHub's answer into words. The app keeps it all in one sheet, `ManageSheet.tsx`.
+What a maintainer changes there goes through `_shared/triage.ts` (labels, answers) and `_shared/manage.ts` (assigning, asking for reviews, closing, reopening, checks that wait for approval). What a person writes there themselves goes through `_shared/edit.ts` (title, description, draft, comments, reactions, and also locking and milestones). All of them read the user's role from GitHub first, and `refusal` turns GitHub's answer into words. The app keeps it all in one sheet, `ManageSheet.tsx`.
 
 ## Issues
 

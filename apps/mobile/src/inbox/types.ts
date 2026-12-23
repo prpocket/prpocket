@@ -1,4 +1,5 @@
 // Copied from docs/API.md section 3.
+import type { EditSource, Reaction } from "./edit.ts";
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
 import type { TicketInfo, TicketSource } from "./tickets.ts";
 
@@ -138,6 +139,8 @@ export interface PrThread {
   canReply?: boolean;
   /** Whether the user may resolve it, or open it again when it is resolved. */
   canResolve?: boolean;
+  /** How often each was given. */
+  reactions?: Partial<Record<Reaction, number>>;
 }
 
 export interface PrCheck {
@@ -229,6 +232,8 @@ export interface PrDetail extends PrSummary {
   baseBranch: string;
   /** Commits on the base branch that this PR lacks. */
   behindBy?: number;
+  /** Not ready for review yet. Missing from an older backend. */
+  draft?: boolean;
   reviewers: Reviewer[];
   /** These three are missing from an older backend. */
   labels?: Label[];
@@ -419,7 +424,7 @@ export interface StartOptions {
   onIssue?: boolean;
 }
 
-export interface PrSource extends TicketSource {
+export interface PrSource extends TicketSource, EditSource {
   list(cursor?: string, role?: Role): Promise<PrPage>;
   get(id: string): Promise<PrDetail>;
   /** Asks the backend to fetch from GitHub again. */

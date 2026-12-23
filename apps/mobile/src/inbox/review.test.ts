@@ -77,7 +77,7 @@ test("sums up the checkup without calling unchecked things ready", () => {
   const item = (status: CheckupItem["status"], ask?: string): CheckupItem => ({ id: status, status, title: status, detail: "", ask });
   assert.equal(checkupSummary([item("ok"), item("warn"), item("warn")]), "2 things to check");
   assert.equal(checkupSummary([item("ok"), item("unknown")]), "No problems found, 1 not checked");
-  assert.equal(checkupSummary([item("ok")]), "Looks ready");
+  assert.equal(checkupSummary([item("ok")]), "Follows the project's rules");
   assert.deepEqual(ids(sortCheckup([item("ok"), item("unknown"), item("warn")])), ["warn", "unknown", "ok"]);
   assert.equal(attachCheckup(item("warn")), null);
   assert.equal(attachCheckup(item("warn", "Add a test"))?.text, "Add a test");

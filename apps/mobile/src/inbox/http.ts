@@ -1,4 +1,5 @@
 // The real data source, following docs/API.md sections 4 and 5.
+import { editCalls } from "./edit.ts";
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
 import { ticketCalls } from "./ticketsHttp.ts";
 import type { Board, CheckupItem, Choices, IssuePage, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, PullDraft, ProjectRef, ProjectView, PrSource, RunDiff, RunHistory, RunLine, RunView, StartedIssue } from "./types.ts";
@@ -94,6 +95,7 @@ export function httpPrSource({ supabaseUrl, region, getToken, onWrite, onWritten
   const projectPath = ({ owner, repo }: ProjectRef, rest = "") => `/projects/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${rest}`;
 
   return {
+    ...editCalls(call, projectPath, () => new ApiError("unknown", 200, "The server sent an unexpected answer.")),
     ...ticketCalls(call, projectPath, () => new ApiError("unknown", 200, "The server sent an unexpected answer.")),
     async listProjects() {
       const found = (await call("/projects", "GET")) as { items: ProjectView[]; suggestions: ProjectRef[]; issues?: StartedIssue[] } | null;

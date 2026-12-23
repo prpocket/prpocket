@@ -12,6 +12,7 @@ const code = (c: string, message = /./) => (e: unknown) => e instanceof ApiError
 
 function world(over: Partial<ManagedItem> = {}) {
   const item: ManagedItem = {
+    id: "PR_1", canEdit: true, canDraft: true, draft: false, locked: false,
     isPrivate: false, kind: "pull", author: "hubot", state: "open", canTriage: true, canApprove: true, canClose: true, canReopen: false,
     assignees: [{ login: "monalisa", name: "Mona" }], requested: [], suggested: [], headSha: SHA, ...over,
   };
@@ -57,7 +58,8 @@ test("private projects, unknown numbers and odd names are not read", async () =>
   await assert.rejects(findPeople(world({ isPrivate: true }).deps, app, "a"), code("not_found"));
   await assert.rejects(getManage(world().deps, { owner: "octocat", repo: "../x" }, 12), code("invalid_request"));
   const view = await getManage(world().deps, app, 12);
-  assert.equal("isPrivate" in view || "headSha" in view, false);
+  assert.equal("isPrivate" in view || "headSha" in view || "id" in view || "owner" in view, false);
+  assert.equal(view.canLock, true);
 });
 
 test("one person is put on or off a list, and nothing is sent when nothing changes", async () => {

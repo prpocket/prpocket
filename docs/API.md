@@ -118,6 +118,10 @@ interface IssueView {         // read live
 interface ManageView {        // read live, for an issue or a pull request
   kind: "issue" | "pull"; author: string; state: "open" | "closed" | "merged";
   canTriage: boolean; canClose: boolean; canReopen: boolean;
+  canEdit: boolean;           // the title and description
+  canDraft: boolean; draft?: boolean; // draft: only for a pull request
+  canLock: boolean; locked: boolean;
+  milestone?: { number, title };
   assignees: Person[];        // Person is { login, name? }
   requested: Person[];        // asked to review; teams and bots are left out
   suggested: Person[];        // who GitHub thinks knows this code
@@ -228,6 +232,8 @@ These need a role on the project, which the backend reads from GitHub each time.
 - Closing a pull request never merges it. It is closed first and the message posted after, so a refusal leaves no message. `comment: "failed"` means it is closed but the message may be missing.
 - A closed pull request can't be read under `/prs/:id`. Reopening it answers the `id` to read it by, which can be a new one.
 - **Waiting checks.** GitHub holds back the workflows of new contributors until someone with write access allows them. Allowing them runs the pull request's code on the project's machines. So the app first shows `files` and says what else changed, and with `truncated` it asks the user to open GitHub first. The request names the commit and the runs that were shown: nothing else starts, and a pull request that moved is `branch_moved`. Only `pull_request` runs are offered. The other kinds can hold the project's secrets, so they are left to GitHub's page.
+- **Who may do what.** The author of a pull request can edit its text, make it a draft and close it. Labels, people, milestones and locking are for the project's team. Everyone can comment and react.
+- **Without PRPocket's GitHub App on the project** none of this works from the app. `GET /me` lists the accounts that have it, so the app knows before it asks, and leads to GitHub's page instead.
 - `files` is chosen by name (`packages/github/src/build-files.ts`). It is a help for reading, not a guarantee: tests and other code run too.
 
 ### Issues
@@ -284,6 +290,15 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /projects/:owner/:repo/assignees/:number` | `{ login, on }` | `{ people }`: who is assigned now |
 | `POST /projects/:owner/:repo/reviewers/:number` | `{ login, on }` | `{ people }`: who is asked to review now |
 | `POST /projects/:owner/:repo/state/:number` | `{ state: "open" }` or `{ state: "closed", body? }` | `{ state, id?, comment?: "posted" \| "failed" }`: reopens an issue or pull request, or closes a pull request without merging. Issues are closed with `/issues/:id/close` |
+| `GET /projects/:owner/:repo/text/:number` | | `{ title, body }`: the whole text, for editing. `PrDetail.body` can be cut short |
+| `POST /projects/:owner/:repo/text/:number` | `{ title, body, was: { title, body } }` | `{ title, body }`. `branch_moved` when the text on GitHub is no longer `was` |
+| `POST /projects/:owner/:repo/draft/:number` | `{ draft: boolean }` | `{ draft }`: makes a pull request a draft, or marks it as ready for review |
+| `POST /projects/:owner/:repo/comments/:number` | `{ body }` | `{ url }`: posts a comment as the user |
+| `POST /projects/:owner/:repo/comment/:number` | `{ comment, body }` or `{ comment, delete: true }` | `{ deleted }`: rewrites or deletes one of the user's own comments. `comment` is its `id` in `PrDetail.threads` |
+| `POST /projects/:owner/:repo/reactions/:number` | `{ comment, content, on }` | `{ on }`: adds a reaction to a comment, or takes it back. `content` is one of GitHub's eight, such as `+1` or `heart` |
+| `POST /projects/:owner/:repo/lock/:number` | `{ locked: boolean }` | `{ locked }`: lets only the project's team comment, or everyone again |
+| `GET /projects/:owner/:repo/milestones/:number` | | `{ milestones: { number, title }[] }`: the open ones |
+| `POST /projects/:owner/:repo/milestones/:number` | `{ milestone: number \| null }` | `{ milestone }` |
 | `GET /projects/:owner/:repo/waiting/:number` | | `WaitingChecks` |
 | `POST /projects/:owner/:repo/waiting/:number` | `{ headSha, runs: id[] }` | `{ started }`: starts those checks. `branch_moved` when the pull request is no longer at `headSha` |
 | `GET /issues/:id` | | `IssueView` |

@@ -4,8 +4,10 @@ import { buildRank, isWhole } from "../../../packages/github/src/build-files.ts"
 import type { GitHubRest } from "../../../packages/github/src/index.ts";
 import { GitHubError } from "../../../packages/github/src/index.ts";
 import type { ManagedItem, Person, WaitingRun } from "../../../packages/github/src/manage.ts";
+import { changeItem, EDIT_ROUTES, type EditDeps, type EditName } from "./edit.ts";
 import { ApiError } from "./errors.ts";
 import type { User } from "./inbox.ts";
+import { type Item, read, teamOnly } from "./item.ts";
 import { checked, type ProjectDeps, type ProjectRef, visitPull } from "./projects.ts";
 import { MAX_ANSWER, refusal } from "./triage.ts";
 
@@ -18,7 +20,8 @@ export interface ManageDeps {
   github: () => Promise<ManageGitHub>;
 }
 
-export type ManageView = Omit<ManagedItem, "isPrivate" | "canApprove" | "headSha">;
+/** `canLock`: whether they may write to the project, which locking takes. */
+export type ManageView = Omit<ManagedItem, "id" | "isPrivate" | "canApprove" | "headSha"> & { canLock: boolean };
 
 /** What starting a pull request's waiting checks would run. */
 export interface WaitingChecks {
@@ -44,15 +47,6 @@ const MAX_PATCHES = 400_000;
 /** These reverse the direction of text, so code can read differently from what it does. */
 const DISGUISE = /[\u202a-\u202e\u2066-\u2069]/;
 
-type Item = ManagedItem & ProjectRef & { number: number };
-
-async function read(github: ManageGitHub, project: ProjectRef, number: number): Promise<Item> {
-  const { owner, repo } = checked(project);
-  const found = await github.getManaged(owner, repo, number);
-  if (!found || found.isPrivate) throw new ApiError("not_found", "no such issue or pull request");
-  return { ...found, owner, repo, number };
-}
-
 async function readPull(github: ManageGitHub, project: ProjectRef, number: number): Promise<Item & { headSha: string }> {
   const item = await read(github, project, number);
   if (item.kind !== "pull" || !item.headSha) throw new ApiError("invalid_request", "This is an issue, not a pull request.");
@@ -60,11 +54,9 @@ async function readPull(github: ManageGitHub, project: ProjectRef, number: numbe
   return { ...item, headSha: item.headSha };
 }
 
-const teamOnly = (what: string) => new ApiError("invalid_request", `Only the project's team can ${what}.`);
-
 export async function getManage(deps: ManageDeps, project: ProjectRef, number: number): Promise<ManageView> {
-  const { kind, author, state, canTriage, canClose, canReopen, assignees, requested, suggested } = await read(await deps.github(), project, number);
-  return { kind, author, state, canTriage, canClose, canReopen, assignees, requested, suggested };
+  const { id: _, isPrivate: _private, headSha: _sha, owner: _owner, repo: _repo, number: _number, canApprove, ...view } = await read(await deps.github(), project, number);
+  return { ...view, canLock: canApprove };
 }
 
 export async function findPeople(deps: ManageDeps, project: ProjectRef, query: string): Promise<{ people: Person[] }> {
@@ -224,7 +216,7 @@ export async function approveWaiting(deps: ManageDeps, project: ProjectRef, numb
   return { started };
 }
 
-export type ManageRoute = ProjectRef & ({ name: "people"; query: string } | { name: "manage" | "assignees" | "reviewers" | "state" | "waiting" | "approve"; number: number });
+export type ManageRoute = ProjectRef & ({ name: "people"; query: string } | { name: "manage" | "assignees" | "reviewers" | "state" | "waiting" | "approve" | EditName; number: number });
 
 const ROUTES: Record<string, Exclude<ManageRoute["name"], "people">> = {
   "GET manage": "manage",
@@ -233,6 +225,7 @@ const ROUTES: Record<string, Exclude<ManageRoute["name"], "people">> = {
   "POST state": "state",
   "GET waiting": "waiting",
   "POST waiting": "approve",
+  ...EDIT_ROUTES,
 };
 
 /** `/projects/:owner/:repo/people` and `/projects/:owner/:repo/manage/:number` and the like. Null for the other project routes. */
@@ -245,11 +238,12 @@ export function manageRoute(method: string, url: string): ManageRoute | null {
   return name && /^\d{1,9}$/.test(number ?? "") && !extra ? { name, owner, repo, number: Number(number) } : null;
 }
 
-export async function manage(deps: ManageDeps, user: User, to: ManageRoute, body: () => Promise<Record<string, unknown>>): Promise<unknown> {
+export async function manage(deps: ManageDeps & EditDeps, user: User, to: ManageRoute, body: () => Promise<Record<string, unknown>>): Promise<unknown> {
   if (to.name === "people") return findPeople(deps, to, to.query);
   if (to.name === "manage") return getManage(deps, to, to.number);
   if (to.name === "waiting") return getWaiting(deps, to, to.number);
   if (to.name === "state") return setState(deps, user, to, to.number, await body());
   if (to.name === "approve") return approveWaiting(deps, to, to.number, await body());
-  return setPerson(deps, to, to.number, to.name, await body());
+  if (to.name === "assignees" || to.name === "reviewers") return setPerson(deps, to, to.number, to.name, await body());
+  return changeItem(deps, user, to, to.number, to.name, body);
 }

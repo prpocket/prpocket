@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, StyleSheet, Text, TextInput } from "react-native";
+import { ActivityIndicator, Alert, Share, StyleSheet, Text, TextInput } from "react-native";
 
 import { useAuth } from "../auth/AuthProvider";
 import { Button } from "../Button";
@@ -7,12 +7,16 @@ import { useTheme } from "../theme";
 import { openLink, SectionTitle, text, TextButton } from "../ui";
 import { ApiError } from "./http";
 import { LabelsSheet } from "./LabelsSheet";
-import { explain, type ManageView, personQuestion, type Question, type StateChange, stateQuestion } from "./manage";
+import { draftQuestion, type ItemText, lockQuestion } from "./edit";
+import { explain, type ManageView, type Milestone, personQuestion, type Question, type StateChange, stateQuestion } from "./manage";
+import { OptionRow, Options } from "./OptionRow";
 import { PeoplePicker, PersonRow } from "./PeoplePicker";
 import { SavedReplies } from "./SavedReplies";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
 import { InOrder, withPerson } from "./soon";
+import { TextSheet } from "./TextSheet";
+import { useInstalled } from "./useInstalled";
 import type { Label, ProjectRef } from "./types";
 import { useLogin } from "./useLogin";
 
@@ -24,7 +28,7 @@ export interface Managed {
   /** Set when it was closed or reopened. */
   change: StateChange | null;
   /** The labels and people it should have now, to show at once. */
-  shown: { labels?: Label[]; assignees?: string[] };
+  shown: { labels?: Label[]; assignees?: string[]; draft?: boolean } & Partial<ItemText>;
   /** Once GitHub has everything. False when it refused something. */
   saved: Promise<boolean>;
 }
@@ -42,7 +46,7 @@ const confirm = ({ title, message, action }: Question, onYes: () => void) =>
     { text: action, onPress: onYes },
   ]);
 
-/** Everything a maintainer sets on an issue or pull request, in one place. */
+/** Everything the user may do to an issue or pull request besides reading and reviewing it, in one place. */
 export function ManageSheet({ item, goodbye, onClose }: Props) {
   const theme = useTheme();
   const { signOut } = useAuth();
@@ -57,6 +61,13 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
   const [change, setChange] = useState<StateChange | null>(null);
   const [labels, setLabels] = useState<Label[]>();
   const [savingLabels, setSavingLabels] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState<ItemText | null>(null);
+  /** The project's milestones, while the user is choosing one. */
+  const [milestones, setMilestones] = useState<Milestone[] | null>(null);
+  // GitHub refuses every change from here where PRPocket isn't installed, so those lead to its own page.
+  const outside = useInstalled(owner, true) === false;
+  const onGitHub = () => openLink(item.url);
   // Labels and people show at once and are sent one after the other.
   const [queue] = useState(() => new InOrder());
 
@@ -148,6 +159,38 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
     });
   };
 
+  const setDraft = (draft: boolean) =>
+    confirm(draftQuestion(draft, item), () =>
+      write(async () => {
+        await prSource.setDraft(item, number, draft);
+        setView((now) => now && { ...now, draft });
+      }),
+    );
+  const setLocked = (locked: boolean) =>
+    confirm(lockQuestion(locked, item), () =>
+      write(async () => {
+        await prSource.setLocked(item, number, locked);
+        setView((now) => now && { ...now, locked });
+      }),
+    );
+  const chooseMilestone = async () => {
+    if (milestones) return setMilestones(null);
+    setBusy(true);
+    try {
+      setMilestones(await prSource.getMilestones(item, number));
+      setError(null);
+    } catch (e) {
+      failed(e, false);
+    }
+    setBusy(false);
+  };
+  const setMilestone = (wanted: Milestone | null) =>
+    write(async () => {
+      const milestone = (await prSource.setMilestone(item, number, wanted?.number ?? null)) ?? undefined;
+      setView((now) => now && { ...now, milestone });
+      setMilestones(null);
+    });
+
   const section = (which: List, title: string, people: ManageView["assignees"], none: string) => {
     const taken = [...people.map((p) => p.login), ...(which === "reviewers" && view ? [view.author] : [])];
     const self = me !== null && !taken.some((login) => login.toLowerCase() === me.toLowerCase());
@@ -178,13 +221,13 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
   const pull = view?.kind === "pull";
   const close = () => {
     if (busy) return;
-    onClose({ changed, change, shown: { ...(labels ? { labels } : {}), ...(view ? { assignees: view.assignees.map((p) => p.login) } : {}) }, saved: queue.done });
+    onClose({ changed, change, shown: { ...(labels ? { labels } : {}), ...(view ? { assignees: view.assignees.map((p) => p.login) } : {}), ...(view?.draft === undefined ? {} : { draft: view.draft }), ...saved }, saved: queue.done });
   };
   // Stays there when the message could not be posted.
-  const writes = goodbye && view && (view.canClose || (view.state === "closed" && change?.comment === "failed"));
+  const writes = goodbye && view && !outside && (view.canClose || (view.state === "closed" && change?.comment === "failed"));
   return (
     <Sheet title={`Manage #${number}`} close="Done" onClose={close}>
-      <Text style={[text.small, { color: theme.muted }]}>{item.title}</Text>
+      <Text style={[text.small, { color: theme.muted }]}>{saved?.title ?? item.title}</Text>
       {error && (
         <>
           <Text accessibilityRole="alert" style={[text.small, { color: theme.danger }]}>
@@ -196,24 +239,60 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
       )}
       {!view && !error && <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading" />}
       {busy && <ActivityIndicator color={theme.accent} accessibilityLabel="Sending to GitHub" />}
-      {view && !view.canTriage && !view.canClose && !view.canReopen && <Text style={[text.body, { color: theme.muted }]}>Only the project&apos;s team can change this.</Text>}
-      {/* An older backend only knows labels. */}
-      {(view?.canTriage || (!view && error)) && <Button kind="quiet" icon="tag" label={savingLabels ? "Saving the labels…" : "Labels"} disabled={busy || savingLabels} onPress={() => setLabeling(true)} />}
-      {view?.canTriage && (
+      {outside && view && (
+        <Text style={[text.small, { color: theme.muted }]}>
+          {owner} hasn&apos;t added PRPocket, so GitHub lets you change these only on its own page.
+        </Text>
+      )}
+      <Options>
+        {view?.canEdit && <OptionRow icon="pencil" label="Edit title and description" outside={outside} disabled={busy} onPress={outside ? onGitHub : () => setEditing(true)} />}
+        {view?.canDraft && (
+          <OptionRow
+            icon={view.draft ? "git-pull-request" : "git-pull-request-draft"}
+            label={view.draft ? "Ready for review" : "Turn into a draft"}
+            outside={outside}
+            disabled={busy}
+            onPress={outside ? onGitHub : () => setDraft(!view.draft)}
+          />
+        )}
+        {/* An older backend only knows labels. */}
+        {(view?.canTriage || (!view && error)) && <OptionRow icon="tag" label="Labels" outside={outside} busy={savingLabels} disabled={busy} onPress={outside ? onGitHub : () => setLabeling(true)} />}
+        {view?.canTriage && view.canLock !== undefined && (
+          <OptionRow icon="milestone" label="Milestone" value={view.milestone?.title ?? "None"} outside={outside} disabled={busy} onPress={outside ? onGitHub : () => void chooseMilestone()} />
+        )}
+        {view?.canLock && <OptionRow icon={view.locked ? "unlock" : "lock"} label={view.locked ? "Unlock the conversation" : "Lock the conversation"} outside={outside} disabled={busy} onPress={outside ? onGitHub : () => setLocked(!view.locked)} />}
+        {outside && (view?.canClose || view?.canReopen) && (
+          <OptionRow danger={view.canClose} icon={view.canClose ? "git-pull-request-closed" : "issue-reopened"} label={view.canClose ? "Close" : "Reopen"} outside onPress={onGitHub} />
+        )}
+        <OptionRow icon="share" label="Share the link" onPress={() => void Share.share({ message: item.url }).catch(() => undefined)} />
+      </Options>
+      {milestones && (
+        <>
+          <SectionTitle>Milestone</SectionTitle>
+          {milestones.length === 0 && <Text style={[text.small, { color: theme.muted }]}>The project has no open milestones.</Text>}
+          <Options>
+            {milestones.map((one) => (
+              <OptionRow key={one.number} icon={one.number === view?.milestone?.number ? "check-circle-fill" : "circle"} label={one.title} disabled={busy} onPress={() => void setMilestone(one)} />
+            ))}
+            {view?.milestone && <OptionRow icon="x" label="No milestone" disabled={busy} onPress={() => void setMilestone(null)} />}
+          </Options>
+        </>
+      )}
+      {view?.canTriage && !outside && (
         <>
           {section("assignees", "Assigned", view.assignees, "Nobody is assigned.")}
           {pull && view.state === "open" && section("reviewers", "Asked to review", view.requested, "Nobody is being asked right now.")}
         </>
       )}
 
-      {view && (writes || view.canReopen) && <SectionTitle>{view.state === "open" ? "Close without merging" : "Closed"}</SectionTitle>}
+      {view && !outside && (writes || view.canReopen) && <SectionTitle>{view.state === "open" ? "Close without merging" : "Closed"}</SectionTitle>}
       {writes && (
         <TextInput
-          accessibilityLabel="Message to the author"
+          accessibilityLabel="Message to close it with"
           multiline
           scrollEnabled={false}
           editable={!busy}
-          placeholder={`Thank ${view.author}, and say why you close it`}
+          placeholder={me?.toLowerCase() === view.author.toLowerCase() ? "Say why you close it, if you like" : `Thank ${view.author}, and say why you close it`}
           placeholderTextColor={theme.muted}
           value={goodbye.words}
           onChangeText={goodbye.onWords}
@@ -226,7 +305,18 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
           <TextButton icon="git-pull-request-closed" color={theme.danger} label={goodbye.words.trim() ? "Close and send the message" : "Close pull request"} disabled={busy} onPress={() => setState("closed")} />
         </>
       )}
-      {view?.canReopen && <Button kind="quiet" icon="issue-reopened" label={pull ? "Reopen pull request" : "Reopen issue"} disabled={busy} onPress={() => setState("open")} />}
+      {view?.canReopen && !outside && <Button kind="quiet" icon="issue-reopened" label={pull ? "Reopen pull request" : "Reopen issue"} disabled={busy} onPress={() => setState("open")} />}
+      {editing && (
+        <TextSheet
+          item={item}
+          onClose={() => setEditing(false)}
+          onSaved={(now) => {
+            setEditing(false);
+            setSaved(now);
+            setChanged(true);
+          }}
+        />
+      )}
       {labeling && (
         <LabelsSheet
           item={item}

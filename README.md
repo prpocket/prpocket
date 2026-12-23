@@ -61,6 +61,9 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 - **Solve an issue**: open one from a project, and Claude works on it in your fork, on the project's latest code. You read the change, push it, and open the pull request yourself. The app warns you when someone else is already on it.
 - For maintainers: answer an issue, close it, and set labels on issues and pull requests.
 - For maintainers: assign people, ask for reviews, close or reopen, and start a newcomer's waiting checks after seeing which build files they change.
+- On your own pull requests: comment, edit the title and description, switch between draft and ready, close and reopen. Edit or delete your comments, and react to others.
+- For maintainers: set the milestone and lock a conversation.
+- Where a project hasn't installed PRPocket, GitHub accepts these only on its own page, and the app takes you there.
 - Comment on single lines of a change, suggest a fix, and reply to or resolve review conversations.
 - A Claude tab to ask about any of your pull requests and issues, with all your chats: what is running, what waits for you, and what came before. Search them, reply, run again, share or delete.
 - Choose a faster or stronger Claude model for each run, and ask for a second opinion on a change before you push it.

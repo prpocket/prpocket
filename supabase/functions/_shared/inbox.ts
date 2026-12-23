@@ -139,6 +139,8 @@ export interface PrDetail extends PrSummary {
   baseBranch: string;
   /** Commits on the base branch that this PR lacks. 0 when unknown. */
   behindBy: number;
+  /** Not ready for review yet, as its author sees it. */
+  draft: boolean;
   reviewers: Reviewer[];
   labels: { name: string; color: string }[];
   assignees: string[];
@@ -600,6 +602,7 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     body: (pull.body ?? "").slice(0, MAX_BODY),
     baseBranch: pull.baseBranch ?? "",
     behindBy: behindBy ?? 0,
+    draft: pull.draft ?? false,
     reviewers: reviewersFor(row.role === "reviewer" ? (row.author ?? "") : user.login, reviews, pull.requestedReviewers ?? []),
     labels: pull.labels ?? [],
     assignees: pull.assignees ?? [],

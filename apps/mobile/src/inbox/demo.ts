@@ -2,7 +2,8 @@
 // every start begins from the same state. Names are GitHub's own mascots.
 import { ApiError } from "./http.ts";
 import { EXPLAIN, isActive } from "./logic.ts";
-import type { ManageView, Person } from "./manage.ts";
+import { withReaction } from "./edit.ts";
+import type { ManageView, Milestone, Person } from "./manage.ts";
 import { isOpinion } from "./models.ts";
 import type { JiraView, TicketCard } from "./tickets.ts";
 import type { Board, BoardIssue, BoardPull, IssueView, Label, PrDetail, PrSource, PrSummary, PrThread, ProjectRef, RunDiff, RunLine, RunReport, RunStage, RunView } from "./types.ts";
@@ -18,6 +19,7 @@ const BUG: Label = { name: "bug", color: "d73a4a" };
 const EASY: Label = { name: "good first issue", color: "7057ff" };
 const IDEA: Label = { name: "enhancement", color: "a2eeef" };
 const DOCS: Label = { name: "docs", color: "0075ca" };
+const MILESTONES: Milestone[] = [{ number: 1, title: "Version 2.0" }, { number: 2, title: "Later" }];
 const PEOPLE: Person[] = [{ login: ME, name: "Mona Lisa" }, { login: "hubot", name: "Hubot" }];
 
 /** Written with a margin, because an editor would remove the spaces that a patch needs. */
@@ -91,7 +93,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
       threads: [
         comment("1", "hubot", "`openLink` sounds like it opens something. Call it createShareLink?", 3, inline),
         comment("2", "hubot", "Please show an error when the link can't be made.", 3, { ...inline, path: DIALOG.path, line: 3, conversation: "c2", thread: "T2" }),
-        comment("3", "hubot", "Nice work! Two small things and it's ready.", 2),
+        comment("c3", "hubot", "Nice work! Two small things and it's ready.", 2, { reactions: { "+1": 1 } }),
       ],
       checks: [{ name: "build", state: "passed", url: HOME }, { name: "test (windows)", state: "failed", url: HOME }],
     }),
@@ -122,6 +124,8 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
   ];
   /** Issues the user opened, newest first. */
   const started = ["demo-i220"];
+  const locked = new Set<string>();
+  const milestones = new Map<string, Milestone>();
   let projects: ProjectRef[] = [{ owner: ME, repo: "notes-app" }, { owner: ME, repo: "ui-kit" }];
   let jira: JiraView | null = { host: "jira.example.org", project: "NOTE", url: HOME };
   const tickets: TicketCard[] = [
@@ -408,9 +412,49 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
       const found = item(project, number);
       const isPull = "headSha" in found;
       return {
-        kind: isPull ? "pull" : "issue", author: found.author ?? ME, state: isPull || found.open ? "open" : "closed", canTriage: true, canClose: true, canReopen: true,
+        kind: isPull ? "pull" : "issue", author: found.author ?? ME, state: isPull || found.open ? "open" : "closed", canTriage: true, canClose: true, canReopen: true, canEdit: true, canLock: true, locked: locked.has(found.id),
+        ...("headSha" in found ? { canDraft: true, draft: found.draft === true } : {}), ...(milestones.has(found.id) ? { milestone: milestones.get(found.id) } : {}),
         assignees: (found.assignees ?? []).map(person), requested: requested.get(found.id) ?? [], suggested: PEOPLE.filter((p) => p.login !== found.author),
       };
+    },
+    getText: async (project, number) => ({ title: item(project, number).title, body: item(project, number).body }),
+    async setText(project, number, text) {
+      Object.assign(item(project, number), text);
+      return text;
+    },
+    async setDraft(project, number, draft) {
+      const found = item(project, number);
+      if ("headSha" in found) found.draft = draft;
+    },
+    async postComment(project, number, body) {
+      const found = item(project, number);
+      if ("headSha" in found) found.threads = [...found.threads, comment(`c${count++}`, ME, body, 0)];
+      else found.comments = [...found.comments, { author: ME, isBot: false, body, at: at(0), url: `${HOME}#${count++}` }];
+    },
+    async editComment(project, number, id, body) {
+      const found = item(project, number);
+      if ("headSha" in found) found.threads = found.threads.map((t) => (t.id === id ? { ...t, body } : t));
+    },
+    async deleteComment(project, number, id) {
+      const found = item(project, number);
+      if ("headSha" in found) found.threads = found.threads.filter((t) => t.id !== id);
+    },
+    async react(project, number, id, content, on) {
+      const found = item(project, number);
+      if ("headSha" in found) found.threads = withReaction(found.threads, id, content, on ? 1 : -1);
+    },
+    async setLocked(project, number, on) {
+      const { id } = item(project, number);
+      if (on) locked.add(id);
+      else locked.delete(id);
+    },
+    getMilestones: async () => MILESTONES,
+    async setMilestone(project, number, milestone) {
+      const { id } = item(project, number);
+      const chosen = MILESTONES.find((m) => m.number === milestone) ?? null;
+      if (chosen) milestones.set(id, chosen);
+      else milestones.delete(id);
+      return chosen;
     },
     findPeople: async (_project, query) => ({ people: PEOPLE.filter((p) => `${p.login} ${p.name}`.toLowerCase().includes(query.toLowerCase())) }),
     async setPerson(project, number, which, login, on) {

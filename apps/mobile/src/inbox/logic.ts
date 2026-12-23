@@ -280,6 +280,25 @@ export function plainText(markdown: string): string {
     .replace(/\u0000(\d+)\u0000/g, (_, n: string) => code[Number(n)]);
 }
 
+/**
+ * A comment as text. Review bots often put everything in collapsed sections, and then what those
+ * are called says more than the bare headings around them.
+ */
+export function readable(markdown: string): string {
+  const said = plainText(markdown);
+  const bare = markdown.replace(/^#{1,6}\s.*$/gm, "").replace(/^\s*(-{3,}|\*{3,}|_{3,})\s*$/gm, "");
+  if (plainText(bare)) return said;
+  const names: string[] = [];
+  let depth = 0;
+  for (const [tag, name] of dropHidden(markdown).replace(/<!--[\s\S]*?(-->|$)/g, "").matchAll(/<\/?details\b[^>]*>|<summary[^>]*>([\s\S]*?)<\/summary>/gi)) {
+    if (/^<details/i.test(tag)) depth++;
+    else if (/^<\/details/i.test(tag)) depth--;
+    else if (depth === 1) names.push(plainText(name).replace(/&nbsp;/g, " ").replace(/\s+/g, " ").replace(/^[\s·]+/, "").trim());
+  }
+  const found = [...new Set(names.filter(Boolean))];
+  return found.length > 0 ? found.map((n) => (found.length > 1 ? `• ${n}` : n)).join("\n") : said;
+}
+
 export function timeAgo(iso: string, now: number): string {
   const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
   if (Number.isNaN(minutes)) return "";
