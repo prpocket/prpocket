@@ -138,7 +138,8 @@ interface RunView {
   issue?: string;             // "owner/repo#12" when it is about an issue, "owner/repo WEB-12" for a ticket; prId is then the issue's id
   mode: "change" | "ask";     // "ask" answers a question and changes nothing
   // "answered" ends a question. "replaced" is a finished change that a follow-up is building on.
-  state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded" | "answered" | "replaced";
+  // "aside" is one of two tries, waiting next to the other.
+  state: "queued" | "running" | "staged" | "confirmed" | "failed" | "unknown" | "discarded" | "answered" | "replaced" | "aside";
   instruction: string;        // what the user asked; a follow-up also sends Claude the earlier request and result
   report?: {                  // what Claude says it did, on a finished change
     summary: string;
@@ -151,7 +152,8 @@ interface RunView {
   replaces?: string;          // the earlier change this one builds on
   model?: "faster" | "stronger"; // the user's choice. Missing when it was left to Claude
   question?: RunView;         // the last question about a staged change, such as a second opinion. Only from GET /runs/:id
-  stagedSha?: string;         // only when staged or confirmed
+  other?: { id; state; model?; createdAt }; // the other of two tries. Only from GET /runs/:id
+  stagedSha?: string;         // only when staged, aside or confirmed
   reason?: string;            // only when failed
   logUrl?: string;
   stages?: { label: string; state: "waiting" | "running" | "done" | "failed"; startedAt?: string; seconds?: number }[]; // live, from GET /runs/:id

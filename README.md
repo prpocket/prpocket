@@ -63,6 +63,7 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 - Comment on single lines of a change, suggest a fix, and reply to or resolve review conversations.
 - A Claude tab with everything Claude did for you: what waits for you, what is running, and what came before. Run again, share or delete from there.
 - Choose a faster or stronger Claude model for each run, and ask for a second opinion on a change before you push it.
+- **Two tries, one push**: let Claude solve the same task again from scratch, compare both changes side by side, and push the better one.
 - **Jira tickets**: for projects that use a public Jira, see its open tickets, find a free one, and let Claude work on it. No Jira sign-in.
 - The app opens at once with your last lists, even offline, and a short welcome explains how it works.
 - Hidden or direction-changing characters in code and file names are shown before you push, and renamed files say so.

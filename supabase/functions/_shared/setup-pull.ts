@@ -8,11 +8,12 @@ import { readingHome } from "./home.ts";
 import type { RunDeps } from "./runs.ts";
 
 export const SETUP_BRANCH = "prpocket/setup";
+const MAX_BRANCHES = 9;
 const PATH = `.github/workflows/${FIX_WORKFLOW}`;
 
 export type SetupGitHub = Pick<
   GitHubRest,
-  "getPull" | "getDefaultBranch" | "getBranchSha" | "getFile" | "listRoot" | "createBranch" | "putFile" | "findOwnPull" | "openOwnPull" | "findFork" | "getLogin" | "deleteBranch"
+  "getPull" | "getDefaultBranch" | "getBranchSha" | "getFile" | "listRoot" | "createBranch" | "putFile" | "findOwnPull" | "openOwnPull" | "findFork" | "getLogin"
 >;
 
 const refused = (error: unknown): boolean =>
@@ -33,23 +34,29 @@ export async function openSetupPull(
     throw new ApiError("setup_incomplete", reading ? `Fork ${row.owner}/${row.repo} on GitHub first.` : "The repository this PR came from no longer exists.");
   }
   const { owner, repo } = home;
-  const setup: HeadRef = { owner, repo, branch: SETUP_BRANCH };
 
-  const [base, files, packageJson, open] = await Promise.all([
+  const [base, files, packageJson] = await Promise.all([
     github.getDefaultBranch(owner, repo),
     github.listRoot(owner, repo),
     github.getFile(owner, repo, "package.json"),
-    github.findOwnPull(setup),
   ]);
   const tools = detectTools(files, packageJson);
-  if (open) return { url: open, check: tools.check };
-
-  const [old, sha] = await Promise.all([github.getBranchSha(setup), github.getBranchSha({ owner, repo, branch: base })]);
+  const sha = await github.getBranchSha({ owner, repo, branch: base });
   if (!sha) throw new ApiError("setup_incomplete", `${owner}/${repo} has no commits yet.`);
-  if (old !== sha) {
+  // A branch left from an earlier setup would conflict with that setup's own merge. It stays, in case someone worked on it.
+  let setup: HeadRef | null = null;
+  let ready = false;
+  for (let n = 1; n <= MAX_BRANCHES && !setup; n++) {
+    const tried = { owner, repo, branch: n === 1 ? SETUP_BRANCH : `${SETUP_BRANCH}-${n}` };
+    const tip = await github.getBranchSha(tried);
+    const open = tip && (await github.findOwnPull(tried));
+    if (open) return { url: open, check: tools.check };
+    ready = tip === sha;
+    if (!tip || ready) setup = tried;
+  }
+  if (!setup) throw new ApiError("invalid_request", `${owner}/${repo} has several old branches that start with ${SETUP_BRANCH}. Delete them on GitHub, then try again.`);
+  if (!ready) {
     try {
-      // Left from an earlier setup. Building on it would conflict with that setup's own merge.
-      if (old) await github.deleteBranch(setup, old);
       await github.createBranch(setup, sha);
     } catch (error) {
       if (refused(error)) throw new ApiError("setup_incomplete", `Install the PRPocket GitHub App on ${owner}/${repo} first.`);

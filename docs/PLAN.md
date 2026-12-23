@@ -46,6 +46,8 @@ Agreed in [API.md](API.md), being built in parallel. Move a line to "Done" once 
 - Public Jira tickets: read, and solve with Claude.
 - Instant opening, offline reading and a first-run welcome are built; still to test on real phones.
 - The glass look: built, seen only in a browser so far. The screens were also reviewed against the library source; a real iPhone check is still open.
+- Two tries at one task, compared side by side: built, not yet tried on GitHub.
+- A bug hunt through the whole backend is done, with public projects read for real. Managing pull requests and updating the Claude workflow still need a try on GitHub.
 - Notification choices per kind and muting a pull request: built, not yet tried on a phone.
 - Writing the pull request's title and description: Claude's draft worked on a small test issue on GitHub on 23 December 2026, started without the app. Not yet tried on a phone.
 - Audit done: lost answers, two phones at once, parallel token refresh, hidden characters. Open: atomic branch deletion, renamed projects and forks, a notice when comments are cut.

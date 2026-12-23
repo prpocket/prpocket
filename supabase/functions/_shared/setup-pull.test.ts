@@ -39,19 +39,21 @@ test("a newer workflow starts from the fork's newest code, not from the branch o
   const branches: Record<string, string> = { dev: "d2", [SETUP_BRANCH]: "s1" };
   const { calls, deps } = world({
     getBranchSha: async ({ branch }: { branch: string }) => branches[branch] ?? null,
-    deleteBranch: async ({ branch }: { branch: string }, sha: string) => branches[branch] === sha && delete branches[branch],
     createBranch: async ({ branch }: { branch: string }, sha: string) => {
       if (branches[branch]) throw new GitHubError("Reference already exists", 422);
       branches[branch] = sha;
     },
   });
   await openSetupPull(deps, "u", PR);
-  assert.equal(branches[SETUP_BRANCH], "d2");
+  assert.deepEqual(branches, { dev: "d2", [SETUP_BRANCH]: "s1", [`${SETUP_BRANCH}-2`]: "d2" }, "the old branch is left alone");
   assert.deepEqual(calls.map((c) => c[0]), ["file", "pull"]);
 });
 
 test("returns the open setup PR instead of a second one", async () => {
-  const { calls, deps } = world({ findOwnPull: async () => "https://github.com/me/r/pull/9" });
+  const { calls, deps } = world({
+    getBranchSha: async ({ branch }: { branch: string }) => (branch === "dev" ? "d2" : branch === `${SETUP_BRANCH}-3` ? null : "s1"),
+    findOwnPull: async ({ branch }: { branch: string }) => (branch === `${SETUP_BRANCH}-2` ? "https://github.com/me/r/pull/9" : null),
+  });
   assert.equal((await openSetupPull(deps, "u", PR)).url, "https://github.com/me/r/pull/9");
   assert.equal(calls.length, 0);
 });
