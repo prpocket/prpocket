@@ -26,6 +26,7 @@ import { canCompare } from "../../inbox/tries";
 import { useSeenNews } from "../../inbox/useNews";
 import { useElapsed, useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
+import { CheckCard, TeamLink } from "../../team/RunParts";
 import { showHidden } from "../../inbox/visible";
 import { useTheme } from "../../theme";
 import { Card, Icon, openLink, text, TextButton, Toggle } from "../../ui";
@@ -173,6 +174,7 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
         {!run && !error && <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading run" />}
 
         {run && !branch && <RunAboutLink run={run} />}
+        {run?.team && <TeamLink id={run.team} />}
         {run && <EarlierTurns run={run} branch={branch} />}
         {run && <Bubble value={run.instruction} />}
         {run && (
@@ -226,6 +228,7 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
           </Card>
         )}
         {run?.report && <ReportCard report={run.report} />}
+        {run?.check && <CheckCard check={run.check} />}
         {run && <OtherTry run={run} onOpen={openRun} />}
         {canReply && !ask && (
           <ChosenScope>

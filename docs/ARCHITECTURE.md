@@ -115,7 +115,16 @@ Details that matter:
 - **A second opinion is a question about the staged change.** It starts from the staging branch and can't edit. The run page shows it under the change.
 - **Dependencies are not cached.** For Claude they install while it reads, so nobody waits for them, but restoring a cache would delay its start. For Codex and Gemini they install first.
 - **A staging branch is deleted once its change is pushed or discarded.** Those of failed or abandoned runs stay.
-- **Notifications come from looking, not from webhooks.** A timer in the database calls `watch`, which compares each pull request with what was stored (`_shared/watch.ts`, `_shared/push.ts`). What the user turned off or muted (`_shared/notify.ts`) is still read and stored, only not told, so turning it on again brings no flood.
+- **Notifications come from looking, not from webhooks.** A timer in the database calls `watch`, which moves the teams on and compares each pull request with what was stored (`_shared/watch.ts`, `_shared/push.ts`). What the user turned off or muted (`_shared/notify.ts`) is still read and stored, only not told, so turning it on again brings no flood.
+
+### A team
+
+A team is a row in `teams` and up to seven ordinary runs, which `team_id` ties to it. [API.md](API.md#teams) says what each helper does.
+
+- **One function decides what comes next** (`next` in `_shared/team.ts`), from the team's state and how its current run ended. It knows no storage and no GitHub, so every path is tested.
+- **One function does it** (`advance` in `_shared/team-work.ts`), for the app, the timer and a second phone alike. Every change of a team names the version it was made from, so of several at once only one counts. The request key of the next run is stored before the run starts, so a start that was cut short is repeated with the same key and can't start a second AI.
+- **The Tester is a machine.** The workflow's `check` job runs the project's own command on the finished staging branch, and on the code before the change if it failed. It passes on the result as a message on the run, like an AI's closing message. It runs for teams only. In a normal run the AI already runs the check itself, and doing it again on a second machine would double the waiting and the minutes for every small change.
+- **What one AI wrote is material for the next.** The plan, the report, the points of a review and the output of the check are cut, cleaned and quoted line by line, and the instruction says that they change no rule. What they can cause is limited to one word: ready or not.
 
 ### Three agents, one workflow file
 
@@ -127,6 +136,7 @@ The file has a job for each way of working:
 | `work` | Codex, Gemini | Edits files with a token that can only read. The edits leave as a patch |
 | `save` | After `work` | Applies the patch to a clean copy and pushes the staging branch. No AI, no key and none of the project's code |
 | `read` | All three | Reads someone else's pull request. Can write nowhere |
+| `check` | After a team's change | Runs the project's check on the staging branch. No AI, no key, and a token that can only read |
 
 Everything after that is the same for all: the backend looks for a new commit on the staging branch, whoever made it. To add an agent, see [packages/agents/README.md](../packages/agents/README.md).
 

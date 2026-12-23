@@ -53,10 +53,10 @@ export function useUnread(): number {
 }
 
 /** A page that shows something has told its news. Again whenever `at` changes, and not while there is no id. */
-export function useSeenNews(kind: "prId" | "runId", id: string | undefined, at?: number): void {
+export function useSeenNews(kind: "prId" | "runId" | "teamId", id: string | undefined, at?: number): void {
   const [known] = useState(knownNow);
   useEffect(() => {
     // It stays unread when the server can't be reached.
-    if (id) void markNews(known, kind === "prId" ? { prId: id, as: "read" } : { runId: id, as: "read" });
+    if (id) void markNews(known, kind === "prId" ? { prId: id, as: "read" } : kind === "teamId" ? { teamId: id, as: "read" } : { runId: id, as: "read" });
   }, [known, kind, id, at]);
 }

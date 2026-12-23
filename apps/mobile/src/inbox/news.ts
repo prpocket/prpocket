@@ -27,6 +27,7 @@ export interface NewsState extends NewsLists {
 const isAbout = (item: NewsItem, mark: NewsMark): boolean =>
   "ids" in mark ? mark.ids.includes(item.id)
   : "runId" in mark ? item.runId === mark.runId
+  : "teamId" in mark ? item.teamId === mark.teamId
   : "prId" in mark ? item.prId === mark.prId && !item.runId
   : Date.parse(item.at) <= Date.parse(mark.until);
 

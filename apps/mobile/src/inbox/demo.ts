@@ -8,6 +8,8 @@ import { withReaction } from "./edit.ts";
 import type { ManageView, Milestone, Person } from "./manage.ts";
 import { isOpinion } from "./models.ts";
 import type { Profile, ProfileRepo } from "../profile/profile.ts";
+import { demoTeams, type TeamOutcome } from "../team/demo.ts";
+import type { TeamLine } from "../team/team.ts";
 import type { JiraView, TicketCard } from "./tickets.ts";
 import type { Board, BoardIssue, BoardPull, IssueView, Label, NewsItem, PrDetail, PrSource, PrSummary, PrThread, ProjectRef, RunDiff, RunLine, RunReport, RunStage, RunView, SetupReport } from "./types.ts";
 
@@ -15,10 +17,12 @@ const HOME = "https://github.com/prpocket/prpocket";
 const ME = "octocat";
 const SHA = "d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0";
 /** In the demo, everything is ready for every AI. */
-const SETUP: SetupReport = { ready: true, version: 9, agents: ["claude", "codex", "gemini"], checks: [] };
+const SETUP: SetupReport = { ready: true, version: 10, agents: ["claude", "codex", "gemini"], checks: [] };
 /** How long the AI seems to work. Long enough to see the steps, short enough to wait for. */
 export const DEMO_RUN_MS = 14_000;
 const STAGES: [string, number][] = [["Getting your code", 0.15], ["Preparing the project", 0.4], ["Working on the issue", 0.85], ["Checking the result", 1]];
+/** For a team, whose change is also checked by a machine. */
+const TESTED: [string, number][] = [["Getting your code", 0.1], ["Preparing the project", 0.25], ["Working on the issue", 0.6], ["Checking the result", 0.7], ["Running the project's check", 1]];
 
 const BUG: Label = { name: "bug", color: "d73a4a" };
 const EASY: Label = { name: "good first issue", color: "7057ff" };
@@ -86,7 +90,7 @@ interface DemoRun extends RunView {
   prId: string;
   /** When it is finished, on the demo's clock. */
   doneAt: number;
-  outcome: { report?: RunReport; answer?: string; files?: Files };
+  outcome: TeamOutcome & { files?: Files };
 }
 
 interface Options {
@@ -203,7 +207,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     runs.unshift(run);
     return run;
   };
-  const finished = (run: DemoRun): DemoRun => Object.assign(run, run.outcome.report ? { report: run.outcome.report, stagedSha: SHA } : {}, run.outcome.answer ? { answer: run.outcome.answer } : {});
+  const finished = (run: DemoRun): DemoRun => Object.assign(run, run.outcome.report ? { report: run.outcome.report, stagedSha: SHA } : {}, run.outcome.answer ? { answer: run.outcome.answer } : {}, run.outcome.check ? { check: run.outcome.check } : {});
   finished(addRun({ id: "demo-run-1", prId: "demo-a", mode: "ask", state: "answered", instruction: "Why does the check fail on Windows only?", createdAt: at(5), outcome: { answer: "Because of the path in `scripts/copy.js`, line 14.\n\nIt joins folders with `/`, so the check on line 21 never matches on Windows." } }));
   finished(addRun({ id: "demo-run-2", prId: "demo-a", mode: "change", state: "staged", instruction: "Do what hubot asked: rename the method and show an error.", createdAt: at(0.4), outcome: { report: REPORT, files: [SERVICE, DIALOG] } }));
 
@@ -217,9 +221,9 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
 
   const news: NewsItem[] = [];
   /** Newest first. */
-  const addNews = (kind: string, words: string, hours: number, read: boolean, of: PrDetail | DemoRun) => {
+  const addNews = (kind: string, words: string, hours: number, read: boolean, of: PrDetail | DemoRun | TeamLine) => {
     const about: NewsItem["about"] = "headSha" in of ? { kind: "pr", owner: of.owner, repo: of.repo, number: of.number, title: of.title } : of.about;
-    const which = "headSha" in of ? { prId: of.id } : { prId: of.prId, runId: of.id, ...(of.agent ? { agent: of.agent } : {}) };
+    const which = "headSha" in of ? { prId: of.id } : "helpers" in of ? { prId: of.prId, teamId: of.id } : { prId: of.prId, runId: of.id, ...(of.agent ? { agent: of.agent } : {}) };
     news.push({ id: `demo-news-${count++}`, kind, text: words, ...which, about, at: at(hours), read, open: true });
     news.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   };
@@ -243,14 +247,16 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       if (run.state !== "queued" && run.state !== "running") continue;
       if (now() >= run.doneAt) {
         finished(run).state = run.mode === "ask" ? "answered" : "staged";
-        runNews(run, 0, false);
+        // A team has news of its own.
+        if (!run.team) runNews(run, 0, false);
       } else if (now() >= run.doneAt - DEMO_RUN_MS + 1_500) run.state = "running";
     }
   }
   function stagesOf(run: DemoRun): RunStage[] {
     const done = 1 - (run.doneAt - now()) / DEMO_RUN_MS;
-    return STAGES.map(([label, end], i) => {
-      const from = i ? STAGES[i - 1][1] : 0;
+    const steps = run.team && run.mode === "change" ? TESTED : STAGES;
+    return steps.map(([label, end], i) => {
+      const from = i ? steps[i - 1][1] : 0;
       const name = i < 2 ? label : run.mode === "ask" ? ["Reading the code", "Bringing you the answer"][i - 2] : i === 2 && !run.issue ? "Making the change" : label;
       if (done >= end) return { label: name, state: "done", seconds: Math.max(1, Math.round(((end - from) * DEMO_RUN_MS) / 1000)) };
       return done >= from ? { label: name, state: "running", startedAt: new Date(run.doneAt - (1 - from) * DEMO_RUN_MS).toISOString() } : { label: name, state: "waiting" };
@@ -312,10 +318,43 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     if (!started.includes(id)) started.unshift(id);
     return { id };
   };
-  const runLine = (r: DemoRun): RunLine => ({ id: r.id, prId: r.prId, mode: r.mode, state: r.state, about: r.about, branch: r.branch, createdAt: r.createdAt, ...(r.agent ? { agent: r.agent } : {}), ...(r.follows ? { follows: r.follows } : {}), asked: r.instruction, result: r.report?.summary ?? r.answer });
-  const checkedRun = (id: string) => (advance(), find(runs, id, "run"));
+  const runLine = (r: DemoRun): RunLine => ({ id: r.id, prId: r.prId, mode: r.mode, state: r.state, about: r.about, branch: r.branch, createdAt: r.createdAt, ...(r.agent ? { agent: r.agent } : {}), ...(r.follows ? { follows: r.follows } : {}), ...(r.team ? { team: r.team } : {}), asked: r.instruction, result: r.report?.summary ?? r.answer });
+
+  const { source: teamSource, advance: moveTeams } = demoTeams({
+    now, newId: () => `${count++}`,
+    addRun({ endedAgo, answer, report, check, reason, follows, agent, ...rest }) {
+      const change = rest.mode === "change";
+      const before = follows ? find(runs, follows, "run") : undefined;
+      if (change && before) before.state = "replaced";
+      const run = addRun({
+        ...rest, state: "queued", createdAt: at(endedAgo ?? 0), doneAt: now() + DEMO_RUN_MS, outcome: { answer, report, check, ...(change ? { files: [SERVICE, DIALOG] } : {}) },
+        ...(agent !== "claude" ? { agent } : {}), ...(follows ? { follows } : {}), ...(change && follows ? { replaces: follows } : {}),
+      });
+      if (reason) Object.assign(run, { state: "failed", reason });
+      else if (endedAgo !== undefined) finished(run).state = change ? "staged" : "answered";
+    },
+    getRun: (id) => view(find(runs, id, "run")),
+    busy: (prId) => current(prId) !== undefined,
+    about(prId) {
+      const work = pulls.find((p) => p.id === prId) ?? find(issues, prId, "issue");
+      return { kind: "headSha" in work ? "pr" : "issue", owner: work.owner, repo: work.repo, number: work.number, title: work.title };
+    },
+    discard: (id) => void (find(runs, id, "run").state = "discarded"),
+    forget(team) {
+      runs.splice(0, runs.length, ...runs.filter((r) => r.team !== team));
+      news.splice(0, news.length, ...news.filter((n) => n.teamId !== team));
+    },
+    note: (kind, words, team, hours, read) => addNews(kind, words, hours, read, team),
+    refuse: (code, message) => new ApiError(code, code === "not_found" ? 404 : 409, message),
+  });
+  /** The runs, and then the teams that wait for them. */
+  const move = () => (advance(), moveTeams());
+  const checkedRun = (id: string) => (move(), find(runs, id, "run"));
 
   const source: PrSource = {
+    ...teamSource,
+    getTeam: (id) => (advance(), teamSource.getTeam(id)),
+    listTeams: () => (advance(), teamSource.listTeams()),
     async list(_cursor, role = "author") {
       advance();
       return { items: pulls.filter((p) => p.role === role).map(summary), syncedAt: at(0) };
@@ -390,7 +429,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       return view(run);
     },
     async listRuns({ filter }) {
-      advance();
+      move();
       const over = runs.filter((r) => !isActive(r.state));
       return {
         waiting: runs.filter((r) => r.state === "staged").map(runLine),
@@ -621,13 +660,13 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     getChoices: async () => ({ ...choices }),
     setChoice: async (kind, on) => void (choices[kind] = on),
     async listNews({ unread }) {
-      advance();
+      move();
       return { items: news.filter((n) => !unread || !n.read), unread: news.filter((n) => !n.read).length };
     },
     async markNews(mark) {
       const { as } = mark;
       const about = news.filter((n) =>
-        "ids" in mark ? mark.ids.includes(n.id) : "runId" in mark ? n.runId === mark.runId : "prId" in mark ? n.prId === mark.prId && !n.runId : Date.parse(n.at) <= Date.parse(mark.until),
+        "ids" in mark ? mark.ids.includes(n.id) : "runId" in mark ? n.runId === mark.runId : "teamId" in mark ? n.teamId === mark.teamId : "prId" in mark ? n.prId === mark.prId && !n.runId : Date.parse(n.at) <= Date.parse(mark.until),
       );
       for (const n of about) {
         if (as === "done") news.splice(news.indexOf(n), 1);

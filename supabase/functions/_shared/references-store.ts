@@ -10,12 +10,12 @@ export function referenceStore(db: ReturnType<typeof admin>): ReferenceStore {
     async add(userId, { data, frame }, keep) {
       const id = crypto.randomUUID();
       must(await rows().insert({ id, user_id: userId, data, frame }));
-      const old = must(await rows().select("id").eq("user_id", userId).is("run_id", null).order("created_at", { ascending: false }).range(keep, keep + 99));
-      if (old?.length) must(await rows().delete().eq("user_id", userId).is("run_id", null).in("id", old.map((r) => r.id)));
+      const old = must(await rows().select("id").eq("user_id", userId).is("run_id", null).is("team_id", null).order("created_at", { ascending: false }).range(keep, keep + 99));
+      if (old?.length) must(await rows().delete().eq("user_id", userId).is("run_id", null).is("team_id", null).in("id", old.map((r) => r.id)));
       return id;
     },
     async bind(userId, runId, place, ids) {
-      const bound = must(await rows().update({ run_id: runId, place }).eq("user_id", userId).is("run_id", null).in("id", ids).select("id"));
+      const bound = must(await rows().update({ run_id: runId, place }).eq("user_id", userId).is("run_id", null).is("team_id", null).in("id", ids).select("id"));
       return bound?.length === ids.length;
     },
     async release(userId, runId) {

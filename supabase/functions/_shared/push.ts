@@ -4,19 +4,26 @@ import { type AgentId, AGENTS } from "../../../packages/agents/src/agents.ts";
 import { type Badge, badgesFor } from "./badges.ts";
 import type { PrRow } from "./inbox.ts";
 import type { Choices, Kind } from "./notify.ts";
+import type { TeamNews } from "./news.ts";
 import type { RunView } from "./runs.ts";
+import type { TeamLine } from "./team-work.ts";
 
 /** How a run ended, as the user's inbox names it. */
 export type Outcome = "change_ready" | "answered" | "no_change" | "no_answer";
-export type NoticeKind = Badge | "run" | "several" | "signed_out" | "welcome";
+export type NoticeKind = Badge | "run" | "team" | "several" | "signed_out" | "welcome";
 
 /** Shown on a lock screen, so it never quotes a comment or what the AI said. */
 export interface Notice {
   title: string;
   body: string;
-  data: { kind: NoticeKind; prId?: string; runId?: string };
+  data: { kind: NoticeKind; prId?: string; runId?: string; teamId?: string };
 }
 
+const TEAM_TITLES: Record<TeamNews, string> = {
+  team_plan: "Your team has a plan for you to read",
+  team_done: "Your team is done",
+  team_stuck: "Your team can't go on without you",
+};
 const TITLES: Partial<Record<Badge, string>> = {
   needs_reply: "A maintainer is waiting for you",
   review_requested: "Your review was requested",
@@ -96,19 +103,27 @@ export const outcomeOf = ({ state, mode }: Pick<RunView, "state" | "mode">): Out
   : null;
 
 /** What happened, in one line. The same words in a notification and in the user's inbox. */
-export function newsTitle(kind: Badge | Outcome, agent: AgentId = "claude"): string {
+export function newsTitle(kind: Badge | Outcome | TeamNews, agent: AgentId = "claude"): string {
+  if (Object.hasOwn(TEAM_TITLES, kind)) return TEAM_TITLES[kind as TeamNews];
   const { name } = AGENTS[agent];
   if (kind === "change_ready") return `${name}'s change is ready to read`;
   if (kind === "answered") return `${name} answered your question`;
   if (kind === "no_answer") return `${name} could not answer`;
   if (kind === "no_change") return `${name} made no change`;
-  return TITLES[kind] ?? "Something changed";
+  return TITLES[kind as Badge] ?? "Something changed";
 }
 
-/** A run that just ended, or null while it still goes on. */
+/** A team that needs its user. */
+export function teamNotice(team: Pick<TeamLine, "id" | "prId" | "about">, news: TeamNews): Notice {
+  const { repo, number, ticket, title } = team.about;
+  const name = ticket ?? (number ? `${repo} #${number}` : repo);
+  return { title: TEAM_TITLES[news], body: title ? `${name}: ${cut(title, 110)}` : name, data: { kind: "team", prId: team.prId, teamId: team.id } };
+}
+
+/** A run that just ended, or null while it still goes on. A team tells of its own runs. */
 export function runNotice(run: RunView, pr: PrRow | null): Notice | null {
   const outcome = outcomeOf(run);
-  if (outcome === null) return null;
+  if (outcome === null || run.team) return null;
   return { title: newsTitle(outcome, run.agent), body: pr ? nameOf(pr) : run.issue ?? "Open the run to read more.", data: { kind: "run", prId: run.prId, runId: run.id } };
 }
 

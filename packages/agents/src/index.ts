@@ -1,4 +1,5 @@
 import { type AgentId, AGENTS } from "./agents.ts";
+import { CHECK_TITLE, type CheckResult, readCheck } from "./check.ts";
 import { sayReport } from "./report.ts";
 import { failureReason, type JobStep } from "./stages.ts";
 
@@ -28,6 +29,8 @@ export interface AgentTask {
   model?: RunModel;
   /** How many pictures the backend holds for this run. */
   references?: number;
+  /** Also runs the project's own check on the finished change. */
+  check?: boolean;
 }
 
 export type RunMode = "change" | "ask";
@@ -48,6 +51,8 @@ export interface RunHandle {
   /** Commit the agent started from, when that was not `beforeSha`. */
   startSha?: string;
   mode?: RunMode;
+  /** The project's own check runs after the agent. */
+  check?: true;
   /** Someone else's PR that was only read, as owner/repo#number. `beforeSha` is the commit read. */
   pull?: string;
   /** The issue being solved, as owner/repo#number (or owner/repo KEY-12 for a ticket), when there is no PR yet. */
@@ -58,7 +63,7 @@ export interface RunHandle {
 export type RunStatus =
   | { state: "queued" | "running" | "unknown"; url?: string; steps?: JobStep[] }
   /** The agent's commit is on the staging branch. The PR has not moved yet. */
-  | { state: "staged"; commitSha: string; note?: string; url?: string }
+  | { state: "staged"; commitSha: string; note?: string; check?: CheckResult; url?: string }
   /** A question was answered. Nothing changed. */
   | { state: "answered"; note: string; url?: string }
   | { state: "failed"; reason: string; url?: string; steps?: JobStep[] };
@@ -110,8 +115,8 @@ export interface GitHubClient {
   }): Promise<WorkflowRun | null>;
   /** The steps of a run's job so far. Empty until a machine picks it up. */
   getRunSteps(owner: string, repo: string, runId: number): Promise<JobStep[]>;
-  /** What the agent said at the end of a run, or null when it left nothing. */
-  getRunNote(owner: string, repo: string, runId: number): Promise<string | null>;
+  /** What the agent said at the end of a run, or null when it left nothing. Another title finds another message. */
+  getRunNote(owner: string, repo: string, runId: number, title?: string): Promise<string | null>;
 }
 
 /** Must match templates/prpocket-fix.yml. */
@@ -150,7 +155,8 @@ export class WorkflowAdapter implements AgentAdapter {
     return this.agent === "claude" ? {} : { agent: this.agent };
   }
 
-  async dispatch({ head, instruction, mode = "change", start, model, references }: AgentTask): Promise<RunHandle> {
+  async dispatch({ head, instruction, mode = "change", start, model, references, check = false }: AgentTask): Promise<RunHandle> {
+    if (check && mode === "ask") throw new Error("a question has no change to check");
     const text = cleanInstruction(instruction);
     const { owner, repo, branch } = head;
     const defaultBranch = await this.github.getDefaultBranch(owner, repo);
@@ -171,7 +177,7 @@ export class WorkflowAdapter implements AgentAdapter {
         branch,
         instruction: text,
         request_id: runId,
-        ...(mode === "ask" ? { mode } : {}),
+        ...(mode === "ask" ? { mode } : check ? { mode: "checked" } : {}),
         ...(start ? { start: start.branch } : {}),
         ...(model ? { model } : {}),
         ...this.chosen,
@@ -186,6 +192,7 @@ export class WorkflowAdapter implements AgentAdapter {
       beforeSha,
       ...(mode === "ask" ? { mode } : { stagingBranch: stagingBranchFor(runId) }),
       ...(start ? { startSha: start.sha } : {}),
+      ...(check ? { check } : {}),
     };
   }
 
@@ -250,7 +257,8 @@ export class WorkflowAdapter implements AgentAdapter {
     if (!commitSha || commitSha === run.beforeSha || commitSha === run.startSha) {
       return { state: "failed", reason: "the agent finished but pushed no new commit", url };
     }
-    return { state: "staged", commitSha, ...(note ? { note } : {}), url };
+    const check = run.check && readCheck(await this.github.getRunNote(head.owner, head.repo, found.id, CHECK_TITLE), commitSha);
+    return { state: "staged", commitSha, ...(note ? { note } : {}), ...(check ? { check } : {}), url };
   }
 
   /** Refuses unless the staged work is what the user was shown, and the PR branch is where the agent found it. */

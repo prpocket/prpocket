@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { ApiError } from "./http";
 import type { Reference } from "./references";
 import { prSource } from "./source";
+import type { TeamStart, TeamView } from "../team/team";
 import type { RunView, StartOptions } from "./types";
 
 /** Starts Claude, and keeps what goes wrong for the page to show. Answers null then. */
@@ -30,19 +31,20 @@ export function useSend() {
     return ids;
   };
 
-  const send = async (id: string, instruction: string, options: StartOptions, references: readonly Reference[] = []): Promise<RunView | null> => {
-    const same = JSON.stringify([id, instruction, options, references.map((r) => r.key)]);
+  /** `what`: everything the request says, to know a retry by. */
+  const deliver = async <Started>(what: unknown, references: readonly Reference[], start: (requestKey: string, pictures: { references?: string[] }) => Promise<Started>): Promise<Started | null> => {
+    const same = JSON.stringify([what, references.map((r) => r.key)]);
     if (request.current.text !== same) request.current = { text: same, key: Crypto.randomUUID() };
     setBusy(true);
     setError(null);
     try {
       const ids = await upload(references);
       setSending(null);
-      const run = await prSource.startRun(id, instruction, request.current.key, { ...options, ...(ids.length > 0 ? { references: ids } : {}) });
+      const started = await start(request.current.key, ids.length > 0 ? { references: ids } : {});
       // The same words sent again later are a new request.
       request.current = { text: "", key: "" };
       uploaded.current.clear();
-      return run;
+      return started;
     } catch (e) {
       // The server may no longer have them. Its other refusals leave them there.
       if (e instanceof ApiError && e.code === "invalid_request") uploaded.current.clear();
@@ -53,5 +55,9 @@ export function useSend() {
       setBusy(false);
     }
   };
-  return { busy, error, sending, send, forgetError: () => setError(null) };
+  const send = (id: string, instruction: string, options: StartOptions, references: readonly Reference[] = []): Promise<RunView | null> =>
+    deliver([id, instruction, options], references, (key, pictures) => prSource.startRun(id, instruction, key, { ...options, ...pictures }));
+  const sendTeam = (start: Omit<TeamStart, "requestKey" | "references">, references: readonly Reference[] = []): Promise<TeamView | null> =>
+    deliver(start, references, (requestKey, pictures) => prSource.startTeam({ ...start, requestKey, ...pictures }));
+  return { busy, error, sending, send, sendTeam, forgetError: () => setError(null) };
 }

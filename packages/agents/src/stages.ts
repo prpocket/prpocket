@@ -23,6 +23,8 @@ const STAGES: [label: string, step: RegExp][] = [
   ["Making the change", /claude-code-action|codex-action|run gemini/i],
   ["Checking the result", /closing message|collect the change|save the change|reached the staging/i],
 ];
+/** Only when the project's own check was asked for. */
+const TESTING: (typeof STAGES)[number] = ["Running the project's check", /the project's check$/i];
 
 const FAILED = ["failure", "cancelled", "timed_out"];
 const isCleanUp = (step: JobStep): boolean => /^post /i.test(step.name);
@@ -47,9 +49,9 @@ export function failureReason(conclusion: string | null, steps: readonly JobStep
   return `The run failed at "${stage}", in the step "${failed.name}". ${agent} had not started, and nothing was changed. This is often a brief problem on GitHub's side, so try again.`;
 }
 
-/** Steps grouped into stages. Clean-up steps, which GitHub names "Post ...", are left out. */
-export function stagesOf(steps: readonly JobStep[]): Stage[] {
-  const groups = STAGES.map(([label, pattern]) => ({
+/** Steps grouped into stages. Clean-up steps, which GitHub names "Post ...", are left out. `checked`: the project's check runs as well. */
+export function stagesOf(steps: readonly JobStep[], checked = false): Stage[] {
+  const groups = (checked ? [...STAGES, TESTING] : STAGES).map(([label, pattern]) => ({
     label,
     steps: steps.filter((s) => pattern.test(s.name) && !isCleanUp(s) && s.conclusion !== "skipped" && s.startedAt),
   }));

@@ -37,13 +37,13 @@ export function SecondOpinion({ run, prId, onOpen, onFix }: Props) {
       <View style={styles.row}>
         {working ? <ActivityIndicator color={theme.agentMark} /> : <Icon name="sparkle-fill" size={18} color={theme.agentMark} />}
         <Text accessibilityRole="header" style={[text.strong, styles.grow, { color: theme.text }]}>
-          {question && !opinion ? "Your last question" : "Second opinion"}
+          {question?.team ? "What the Reviewer said" : question && !opinion ? "Your last question" : "Second opinion"}
         </Text>
         {model && <Text style={[text.small, { color: theme.muted }]}>{model}</Text>}
       </View>
       {question ? (
         <>
-          {!opinion && (
+          {!opinion && !question.team && (
             <Text numberOfLines={2} style={[text.small, { color: theme.muted }]}>
               {question.instruction}
             </Text>

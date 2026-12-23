@@ -68,7 +68,7 @@ export function againOf({ instruction }: Pick<RunView, "instruction">): { words:
   return cut < 0 ? { words: instruction, includeFailures: false } : { words: instruction.slice(0, cut), includeFailures: true };
 }
 
-const reportLines = ({ summary, items, tests, unsure }: RunReport): string[] => [
+export const reportLines = ({ summary, items, tests, unsure }: RunReport): string[] => [
   summary,
   items.map((i) => `${ITEM_LABEL[i.status]}: ${i.text}`).join("\n"),
   tests ? `${TESTS_LABEL[tests.result]}${tests.note ? `: ${tests.note}` : ""}` : "",

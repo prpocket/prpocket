@@ -43,13 +43,13 @@ export default function TabsLayout() {
   return (
     <InboxContext value={inbox}>
       <ActivityContext value={activity}>
-        <AgentWorks value={activity.working.some((run) => isWorking(run.state))}>
+        <AgentWorks value={activity.working.some((run) => isWorking(run.state)) || activity.teams.some((team) => team.state === "working")}>
           <TabBar
             tabs={[
               // One tab with two faces: Apple's tab bar draws every tab anew when one of them appears or disappears.
               { name: "(mine)", title: list, icon: MODE_ICON[mode], sf: SF[mode], count: countForYou(inbox.lists[role].items ?? [], role) },
               { name: "projects", title: "Projects", icon: "repo", sf: { default: "folder", selected: "folder.fill" } },
-              { name: "claude", title: `${ai}`, icon: "sparkle-fill", sf: { default: "sparkles", selected: "sparkles" }, agent: true, count: activity.waiting.length },
+              { name: "claude", title: `${ai}`, icon: "sparkle-fill", sf: { default: "sparkles", selected: "sparkles" }, agent: true, count: activity.count },
               { name: "inbox", title: "Inbox", icon: "inbox", sf: { default: "tray", selected: "tray.fill" }, count: unread },
               { name: "me", title: "Profile", icon: "person", sf: { default: "person.crop.circle", selected: "person.crop.circle.fill" } },
             ]}

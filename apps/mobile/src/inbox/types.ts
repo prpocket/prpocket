@@ -4,6 +4,7 @@ import type { AssignedSource } from "./assigned.ts";
 import type { EditSource, Reaction } from "./edit.ts";
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
 import type { Profile } from "../profile/profile.ts";
+import type { CheckResult, TeamSource } from "../team/team.ts";
 import type { TicketInfo, TicketSource } from "./tickets.ts";
 
 export type Badge = "needs_reply" | "ci_failing" | "conflict" | "bot_review" | "approved" | "ci_waiting" | "stale"
@@ -49,6 +50,10 @@ export interface RunView {
   /** The other of two tries at the same task. Only GET /runs/:id sends it. */
   other?: Pick<RunView, "id" | "state" | "model" | "agent" | "createdAt">;
   report?: RunReport;
+  /** What the project's own check said about the change, run by a machine. Only on a team's. */
+  check?: CheckResult;
+  /** The team it was a part of. */
+  team?: string;
   /** Claude's answer to a question, as Markdown. */
   answer?: string;
   /** The earlier change this one builds on. It comes back if this one is given up. */
@@ -90,6 +95,8 @@ export interface RunAbout {
 export interface RunLine extends Pick<RunView, "id" | "prId" | "mode" | "state" | "agent" | "about" | "branch" | "createdAt"> {
   /** The earlier run it answers. Missing from an older backend. */
   follows?: string;
+  /** The team it was a part of. */
+  team?: string;
   /** The start of what the user asked. */
   asked: string;
   /** The start of what came of it, as Markdown. */
@@ -436,6 +443,8 @@ export interface NewsItem {
   prId: string;
   /** Set when it is about a run. */
   runId?: string;
+  /** Set when it is about a team. `runId` is then the newest of its runs. */
+  teamId?: string;
   /** Who did it. Missing for Claude. */
   agent?: AgentId;
   about?: RunAbout;
@@ -453,7 +462,7 @@ export interface NewsPage {
 }
 
 /** `prId`: news about the pull request itself, not about runs on it. `until`: everything up to then. */
-export type NewsMark = ({ ids: string[] } | { prId: string } | { runId: string } | { until: string }) & { as: "read" | "unread" | "done" };
+export type NewsMark = ({ ids: string[] } | { prId: string } | { runId: string } | { teamId: string } | { until: string }) & { as: "read" | "unread" | "done" };
 
 export interface StartOptions {
   /** Adds the failing checks' output. */
@@ -470,7 +479,7 @@ export interface StartOptions {
   references?: string[];
 }
 
-export interface PrSource extends TicketSource, EditSource, AssignedSource {
+export interface PrSource extends TicketSource, EditSource, AssignedSource, TeamSource {
   list(cursor?: string, role?: Role): Promise<PrPage>;
   get(id: string): Promise<PrDetail>;
   /** Asks the backend to fetch from GitHub again. */

@@ -32,6 +32,19 @@ test("a stage the project lacks is dropped once the run is past it", () => {
   ]);
 });
 
+test("the project's check is a stage of its own, only when it was asked for", () => {
+  const steps = [
+    step("Set up job", 0, 2), step("Run actions/checkout@v6", 2, 4), step("Run anthropics/claude-code-action@v1", 4, 60),
+    step("Check that a new commit reached the staging branch", 60, 61), step("Get the finished change for the project's check", 70, 72),
+    step("Set up Node for the project's check", 72, 73), step("Run the project's check", 73, null),
+  ];
+  assert.deepEqual(stagesOf(steps, true).map((s) => [s.label, s.state]), [
+    ["Starting a machine", "done"], ["Getting your code", "done"], ["Making the change", "done"], ["Checking the result", "done"], ["Running the project's check", "running"],
+  ]);
+  assert.equal(stagesOf(steps).length, 4);
+  assert.equal(stagesOf([], true).at(-1)?.state, "waiting");
+});
+
 test("a failed run names its step, and suggests trying again only when Claude had not started", () => {
   const at = (name: string) => failureReason("failure", [
     { name: "Set up job", status: "completed", conclusion: "success", startedAt: null, completedAt: null },

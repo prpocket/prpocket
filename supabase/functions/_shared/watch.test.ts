@@ -106,7 +106,9 @@ function world(github: () => Promise<unknown>) {
   const sent: Notice[][] = [];
   const forgotten: string[][] = [];
   const queue = [{ id: "u", login: "me" }];
-  const state = { now: NOW, synced: "2026-12-23T11:00:00Z" as string | null, searches: 0 };
+  const state = { now: NOW, synced: "2026-12-23T11:00:00Z" as string | null, searches: 0, advanced: [] as string[] };
+  const teams: { user: { id: string; login: string }; id: string }[] = [];
+  const moves: Record<string, () => Promise<Awaited<ReturnType<WatchDeps["teams"]["advance"]>>>> = {};
   const store = {
     claimSync: async () => ({ ok: true }), finishSync: async () => {}, getSyncedAt: async () => state.synced,
     listRows: async () => rows.map((r) => ({ ...r })), getRow: async () => rows[0], savePulls: async () => {}, deleteRows: async () => {},
@@ -114,13 +116,15 @@ function world(github: () => Promise<unknown>) {
   };
   const deps: WatchDeps = {
     store: { takeUser: async () => queue.shift() ?? null, tokensOf: async () => ["t"], forget: async (t) => void forgotten.push(t), workingRuns: async () => [], choices: async () => all },
+    teams: { take: async () => teams.shift() ?? null, advance: async (_user, id) => { state.advanced.push(id); return (await moves[id]?.()) ?? { team }; } },
     inbox: () => ({ store, github, now: () => state.now }) as unknown as InboxDeps,
     runs: () => { throw new Error("no runs here"); },
     send: async (_tokens, notices) => (sent.push(notices), { gone: [] }),
     now: () => state.now,
   };
-  return { deps, sent, forgotten, state };
+  return { deps, sent, forgotten, state, teams, moves, queue };
 }
+const team = { id: "t1", prId: "id1", about: { kind: "pr" as const, owner: "up", repo: "app", number: 1, title: "Title 1" } };
 const github = {
   searchOpenPulls: async () => ({ pulls: [row(1)], complete: true }),
   searchReviewPulls: async () => ({ pulls: [], complete: true }),
@@ -135,6 +139,31 @@ test("a user whose app is closed hears what changed on GitHub", async () => {
   await watch(deps);
   assert.deepEqual(sent.map((n) => n.map((x) => x.data.kind)), [["ci_failing"]]);
   assert.deepEqual(forgotten, [[]]);
+});
+
+test("teams go on also without notifications, and one that breaks doesn't hold up the others", async () => {
+  const { deps, sent, state, teams, moves, queue } = world(async () => github);
+  queue.length = 0;
+  for (const id of ["a", "b", "c", "d"]) teams.push({ user: { id: `user-${id}`, login: "x" }, id });
+  moves.a = async () => { throw new Error("down"); };
+  moves.b = async () => ({ team, moved: "team_plan" });
+  moves.c = async () => ({ team, moved: "team_done" });
+  deps.store.tokensOf = async (user) => (user === "user-b" ? ["t"] : []);
+  await watch(deps);
+  assert.deepEqual(state.advanced, ["a", "b", "c", "d"]);
+  assert.deepEqual(sent, [[{ title: "Your team has a plan for you to read", body: "app #1: Title 1", data: { kind: "team", prId: "id1", teamId: "t1" } }]]);
+
+  const quiet = world(async () => github);
+  quiet.queue.length = 0;
+  quiet.teams.push({ user: { id: "u", login: "x" }, id: "b" });
+  quiet.moves.b = moves.b;
+  quiet.deps.store.choices = async () => choicesFrom([{ kind: "claude", enabled: false, enabled_at: null }]);
+  await watch(quiet.deps);
+  assert.deepEqual([quiet.state.advanced, quiet.sent], [["b"], []]);
+});
+
+test("a team's single runs are not told", () => {
+  assert.equal(runNotice({ id: "r", prId: "id1", state: "staged", mode: "change", instruction: "", team: "t1", createdAt: "" }, row(1)), null);
 });
 
 test("the inbox waits its turn, and is not read before the app read it", async () => {

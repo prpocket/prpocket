@@ -156,7 +156,7 @@ export default function SetupScreen() {
                 ? `It runs "${added.check}" to check each change. Review and merge the pull request.`
                 : "No test command was found, so changes are made without a test. Review and merge the pull request."
               : outdated
-                ? "The new version can run Claude, Codex and Gemini. If you edited the file, check your changes in the pull request."
+                ? "The new version can run Claude, Codex and Gemini, alone or as a team. If you edited the file, check your changes in the pull request."
                 : "PRPocket opens a pull request in your fork, fitted to this project."
           }
         >

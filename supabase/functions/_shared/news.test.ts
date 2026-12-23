@@ -258,6 +258,8 @@ test("news is marked by exactly one thing, and nothing unchecked reaches the dat
   await mark({ prId: uuid(2), as: "read" });
   await mark({ runId: uuid(3), as: "read" });
   await mark({ until: "2026-12-23T10:00:00Z", as: "read" });
+  await mark({ teamId: uuid(4), as: "read" });
+  assert.deepEqual(marks.pop()?.[1], { teamId: uuid(4) });
   assert.deepEqual(marks.map(([u, which, as]) => [u, which, as]), [
     ["u", { ids: [uuid(1)] }, "done"], ["u", { prId: uuid(2) }, "read"], ["u", { runId: uuid(3) }, "read"], ["u", { until: "2026-12-23T10:00:00.000Z" }, "read"],
   ]);

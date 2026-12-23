@@ -480,8 +480,8 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     }));
   }
 
-  /** The workflow leaves the agent's closing message as an annotation titled "PRPocket". */
-  async getRunNote(owner: string, repo: string, runId: number): Promise<string | null> {
+  /** The workflow leaves the agent's closing message as an annotation titled "PRPocket", and other messages under other titles. */
+  async getRunNote(owner: string, repo: string, runId: number, wanted = "PRPocket"): Promise<string | null> {
     const base = repoPath(owner, repo);
     const data = await this.orNull(`${base}/actions/runs/${runId}/jobs`, [403, 404]);
     for (const job of data === null ? [] : list(data, "jobs")) {
@@ -489,7 +489,7 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       const notes = await this.orNull(`${base}/check-runs/${num(job, "id")}/annotations?per_page=100`, [403, 404]);
       for (const note of Array.isArray(notes) ? notes : []) {
         const { title, message } = note as { title?: unknown; message?: unknown };
-        if (title === "PRPocket" && typeof message === "string" && message.trim()) return message.trim();
+        if (title === wanted && typeof message === "string" && message.trim()) return message.trim();
       }
     }
     return null;

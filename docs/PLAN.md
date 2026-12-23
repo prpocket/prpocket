@@ -42,6 +42,7 @@ Agreed in [API.md](API.md), being built in parallel. Move a line to "Done" once 
 - For maintainers: a Manage sheet, waiting checks, and search on the board. Not yet tried on GitHub.
 - History of Claude's work: built, not yet tested on a phone.
 - Line comments, suggestions, replies and resolving: built, to be tested on a real project.
+- Teams of AI helpers on one task: built, needs a real run in a test fork.
 - Assigned issues and public Jira tickets in one list. Not yet tried on a phone.
 - Workflow 9: screenshots and screen recordings as part of a task, and starting from a pasted link to a ticket or issue. Not yet tried in a real run or on a phone.
 - One app with two modes, contributing and maintaining, instead of two apps. Settings moved behind the gear in Profile. Not yet tried on a phone.

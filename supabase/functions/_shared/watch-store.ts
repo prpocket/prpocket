@@ -56,9 +56,14 @@ export function watchStore(db: Db): WatchStore & NotifyStore {
   };
 }
 
+/** Tells the timer where to call. It calls nobody before that. */
+export async function setWatchUrl(db: Db, watchUrl: string): Promise<void> {
+  must(await db.from("watch_config").update({ url: watchUrl }).eq("id", true).or(`url.is.null,url.neq."${watchUrl}"`));
+}
+
 /** Adds a phone. True when this user did not have it yet. */
 export async function addDevice(db: Db, userId: string, token: string, watchUrl: string): Promise<boolean> {
-  must(await db.from("watch_config").update({ url: watchUrl }).eq("id", true).or(`url.is.null,url.neq."${watchUrl}"`));
+  await setWatchUrl(db, watchUrl);
   const known = must(await db.from("push_devices").select("user_id").eq("token", token).maybeSingle());
   if (known?.user_id === userId) return false;
   must(await db.from("push_devices").upsert({ token, user_id: userId, created_at: new Date().toISOString() }));

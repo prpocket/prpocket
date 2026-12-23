@@ -19,6 +19,7 @@ import { forgetMode } from "../../mode";
 import { ModeSwitch } from "../../ModeSwitch";
 import { PageScroll, Screen } from "../../page";
 import { PushCard } from "../../push/PushCard";
+import { forgetTeamPick } from "../../team/pick";
 import { useTheme } from "../../theme";
 import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton, markColor } from "../../ui";
 import { forgetWelcome } from "../../welcome";
@@ -89,7 +90,7 @@ export default function SettingsScreen() {
     setBusy("delete");
     try {
       await prSource.deleteAccount();
-      if (session) await Promise.all([forgetReplies(session.user.id), forgetModel(session.user.id), forgetAgent(session.user.id), forgetMode(session.user.id), forgetWelcome(session.user.id)]);
+      if (session) await Promise.all([forgetReplies(session.user.id), forgetModel(session.user.id), forgetAgent(session.user.id), forgetMode(session.user.id), forgetTeamPick(session.user.id), forgetWelcome(session.user.id)]);
       forget();
     } catch (e) {
       setBusy(null);

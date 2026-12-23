@@ -13,6 +13,7 @@ export interface NewsItem {
   text: string;
   prId: string;
   runId?: string;
+  teamId?: string;
   agent?: AgentId;
   about?: RunAbout;
   at: string;
@@ -25,9 +26,9 @@ const MAX_IDS = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MARKS: As[] = ["read", "unread", "done"];
 
-const itemOf = ({ id, kind, prId, runId, agent, about, at, read, open }: NewsRow): NewsItem => ({
+const itemOf = ({ id, kind, prId, runId, teamId, agent, about, at, read, open }: NewsRow): NewsItem => ({
   id, kind, text: newsTitle(kind, agent ?? "claude"), prId, at: new Date(at).toISOString(), read, open,
-  ...(runId ? { runId } : {}), ...(agent ? { agent } : {}), ...(about ? { about } : {}),
+  ...(runId ? { runId } : {}), ...(teamId ? { teamId } : {}), ...(agent ? { agent } : {}), ...(about ? { about } : {}),
 });
 
 export async function listNews(store: NewsStore, userId: string, before: string | null, filter: string | null): Promise<{ items: NewsItem[]; unread: number; next?: string }> {
@@ -40,12 +41,13 @@ export async function listNews(store: NewsStore, userId: string, before: string 
 }
 
 /** Exactly one way to say which. The values go into a database filter. */
-function whichOf({ ids, prId, runId, until }: Record<string, unknown>): Which | null {
-  if ([ids, prId, runId, until].filter((v) => v !== undefined).length !== 1) return null;
+function whichOf({ ids, prId, runId, teamId, until }: Record<string, unknown>): Which | null {
+  if ([ids, prId, runId, teamId, until].filter((v) => v !== undefined).length !== 1) return null;
   const isId = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
   if (Array.isArray(ids)) return ids.length > 0 && ids.length <= MAX_IDS && ids.every(isId) ? { ids } : null;
   if (isId(prId)) return { prId };
   if (isId(runId)) return { runId };
+  if (isId(teamId)) return { teamId };
   const time = typeof until === "string" ? Date.parse(until) : NaN;
   return Number.isNaN(time) ? null : { until: new Date(time).toISOString() };
 }
@@ -54,6 +56,6 @@ export async function markNews(store: NewsStore, userId: string, body: unknown, 
   const asked = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
   const which = whichOf(asked);
   const as = MARKS.find((mark) => mark === asked.as);
-  if (!which || !as) throw new ApiError("invalid_request", "say which news with ids, prId, runId or until, and as: read, unread or done");
+  if (!which || !as) throw new ApiError("invalid_request", "say which news with ids, prId, runId, teamId or until, and as: read, unread or done");
   await store.mark(userId, which, as, new Date(now).toISOString());
 }

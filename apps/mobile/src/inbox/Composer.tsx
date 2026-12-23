@@ -25,6 +25,8 @@ interface Props {
   onPick: (model: ModelPick) => void;
   /** The model the app picked, while the choice is left to it. */
   auto?: RunModel;
+  /** A team gets it, whose AIs use their usual models. */
+  team?: boolean;
   attached?: Attachment[];
   onRemove?: (attached: Attachment) => void;
   /** Pictures and a video. Left out where none can go along. */
@@ -46,7 +48,7 @@ const automatic = (ai: string): string => `picked for you: a lighter one for a q
 export function Composer(props: Props) {
   const { name: ai } = useAgent();
   const theme = useTheme();
-  const { mode, onMode, pick, auto, attached = [], send, busy, references, sending } = props;
+  const { mode, onMode, pick, auto, attached = [], send, busy, references, sending, team = false } = props;
   const [open, setOpen] = useState<"mode" | "model" | null>(null);
   const flip = (which: "mode" | "model") => {
     feelChoice();
@@ -99,12 +101,12 @@ export function Composer(props: Props) {
           ) : (
             mode === "ask" && <Pill icon="comment-discussion" label="Ask" />
           )}
-          <Pill icon="zap" label={model} about={`${ai}'s model`} open={open === "model"} disabled={busy} onPress={() => flip("model")} />
+          {!team && <Pill icon="zap" label={model} about={`${ai}'s model`} open={open === "model"} disabled={busy} onPress={() => flip("model")} />}
           <View style={styles.grow} />
           {send && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Send to ${ai}`}
+              accessibilityLabel={team ? "Send to the team" : `Send to ${ai}`}
               accessibilityState={{ disabled: !ready, busy }}
               disabled={!ready}
               hitSlop={6}
@@ -131,8 +133,8 @@ export function Composer(props: Props) {
           }}
         />
       )}
-      {open === "model" && <ModelChoice model={pick} onModel={props.onPick} disabled={busy} automatic={automatic(ai)} />}
-      {props.words.trim() !== "" && (
+      {open === "model" && !team && <ModelChoice model={pick} onModel={props.onPick} disabled={busy} automatic={automatic(ai)} />}
+      {props.words.trim() !== "" && !team && (
         <Text accessibilityLiveRegion="polite" style={[text.small, styles.said, { color: theme.muted }]}>
           {saidPicks(mode, auto, ai)}
         </Text>

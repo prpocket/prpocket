@@ -20,6 +20,8 @@ verify_jwt = false
 verify_jwt = false
 [functions.runs]
 verify_jwt = false
+[functions.teams]
+verify_jwt = false
 # Called by the database's timer, which proves itself with its own key.
 [functions.watch]
 verify_jwt = false

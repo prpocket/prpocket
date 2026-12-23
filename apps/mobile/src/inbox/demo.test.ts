@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { nameless, pageOf, progressOf } from "./assigned.ts";
 import { createDemo, DEMO_RUN_MS } from "./demo.ts";
+import { resultOf, turnsOf } from "../team/team.ts";
 import { dayName, offsetOf, readProfile } from "../profile/profile.ts";
 import { parsePatch } from "./logic.ts";
 import { canCompare } from "./tries.ts";
@@ -98,7 +99,7 @@ test("the inbox can be read, tidied up, and hears when the AI is done", async ()
   const { demo, wait } = world();
   const { items, unread } = await demo.listNews({});
   assert.equal(items.filter((n) => !n.read).length, unread);
-  for (const item of items) assert.ok(item.runId ? await demo.getRun(item.runId) : await demo.get(item.prId), item.text);
+  for (const item of items) assert.ok(item.teamId ? await demo.getTeam(item.teamId) : item.runId ? await demo.getRun(item.runId) : await demo.get(item.prId), item.text);
   await demo.startRun("demo-b", "Why?", "k", { mode: "ask" });
   wait();
   const [newest] = (await demo.listNews({ unread: true })).items;
@@ -115,6 +116,47 @@ test("pictures go along, and a workflow that is too old for them can be seen", a
   assert.notEqual(ids[0], ids[1]);
   assert.equal((await demo.startRun("demo-c", "Do what the chat says", "k", { references: ids })).references, 2);
   assert.equal((await demo.get("demo-e")).setup.version, 8);
+});
+
+test("a team plans, waits for the user, fixes a failed check, and the change is pushed like any other", async () => {
+  const { demo, wait } = world();
+  const helpers = { planner: "claude", coder: "codex", reviewer: "gemini" } as const;
+  const { id } = await demo.startTeam({ issueId: "demo-i209", instruction: "Support dark mode", requestKey: "k", helpers, references: ["p1"] });
+  assert.equal((await demo.startTeam({ issueId: "demo-i209", instruction: "Support dark mode", requestKey: "k", helpers })).id, id, "a retry starts nothing");
+  await assert.rejects(demo.startTeam({ issueId: "demo-i209", instruction: "Again", requestKey: "k2", helpers }), { code: "run_active" });
+  wait();
+  assert.equal((await demo.getTeam(id)).state, "plan");
+  assert.equal((await demo.listNews({ unread: true })).items[0].teamId, id);
+  await demo.approveTeam(id, "My plan");
+  wait(DEMO_RUN_MS * 0.8);
+  assert.deepEqual(turnsOf(await demo.getTeam(id)).map((t) => [t.part, t.state]), [["planner", "done"], ["coder", "done"], ["tester", "working"]]);
+  wait();
+  const fixing = await demo.getTeam(id);
+  assert.deepEqual([fixing.plan, fixing.because, fixing.rounds, fixing.tasks[1].check?.state], ["My plan", "check", 1, "failed"]);
+  wait();
+  assert.equal((await demo.getTeam(id)).role, "reviewer");
+  wait();
+  const done = await demo.getTeam(id);
+  assert.deepEqual([done.state, done.why, done.change?.state], ["done", "ready", "staged"]);
+  assert.equal((await demo.listRuns({})).waiting?.filter((r) => r.team === id).length, 1);
+  await assert.rejects(demo.deleteTeam(id), { code: "run_active" });
+  await demo.confirmRun(done.change!.runId, "sha");
+  assert.equal((await demo.getTeam(id)).why, "pushed");
+  await demo.deleteTeam(id);
+  await assert.rejects(demo.getTeam(id), { code: "not_found" });
+  assert.ok(!(await demo.listRuns({})).items.some((r) => r.team === id));
+});
+
+test("the demo has a team in every state that waits for the user, and each can go on or stop", async () => {
+  const { demo, wait } = world();
+  const teams = await demo.listTeams();
+  assert.deepEqual(teams.map((t) => [t.id, t.state]), [["demo-team-plan", "plan"], ["demo-team-stuck", "paused"], ["demo-team-open", "done"]]);
+  const open = await demo.getTeam("demo-team-open");
+  assert.deepEqual([open.why, open.rounds, resultOf(open).verdict?.points.length], ["open", 2, 1]);
+  assert.equal((await demo.retryTeam("demo-team-stuck")).state, "working");
+  wait();
+  assert.equal((await demo.getTeam("demo-team-stuck")).because, "check");
+  assert.deepEqual([(await demo.stopTeam("demo-team-stuck")).why, (await demo.stopTeam("demo-team-plan")).state], ["user", "stopped"]);
 });
 
 test("two tries, follow-ups and answers behave like the real ones", async () => {

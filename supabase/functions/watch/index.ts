@@ -3,6 +3,7 @@ import { inboxStore } from "../_shared/inbox-store.ts";
 import { newsStore } from "../_shared/news-store.ts";
 import { sendNotices } from "../_shared/push.ts";
 import { admin, json, serve } from "../_shared/server.ts";
+import { teamWatch } from "../_shared/team-store.ts";
 import { isTimer, watchStore } from "../_shared/watch-store.ts";
 import { watch } from "../_shared/watch.ts";
 
@@ -16,6 +17,7 @@ serve(async (request) => {
   }
   const work = watch({
     store: watchStore(db),
+    teams: teamWatch(db),
     inbox: (user) => ({ store: inboxStore(db), news: newsStore(db), github: userGitHub(db, user.id), now: Date.now }),
     runs: (user) => runDeps(db, userGitHub(db, user.id)),
     send: (tokens, notices) => sendNotices(fetch, tokens, notices),

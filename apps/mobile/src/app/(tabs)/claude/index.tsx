@@ -7,7 +7,7 @@ import { Button } from "../../../Button";
 import { go } from "../../../go";
 import { ActivityRow } from "../../../inbox/ActivityRow";
 import { AskBox } from "../../../inbox/AskBox";
-import { type Chat, chatsOf, filterChats, greeting } from "../../../inbox/chats";
+import { filterChats, greeting } from "../../../inbox/chats";
 import { byDay, weekStats } from "../../../inbox/history";
 import { timeAgo } from "../../../inbox/logic";
 import { SearchBox } from "../../../inbox/SearchBox";
@@ -16,6 +16,8 @@ import { useSharedActivity } from "../../../inbox/useActivity";
 import { useLogin } from "../../../inbox/useLogin";
 import { PageList, Screen } from "../../../page";
 import { Chip } from "../../../Segmented";
+import { entriesOf, type Entry, matchesTeam } from "../../../team/team";
+import { TeamCard } from "../../../team/TeamCard";
 import { useTheme } from "../../../theme";
 import { SectionTitle, text } from "../../../ui";
 
@@ -23,7 +25,7 @@ interface Section {
   key: string;
   title: string;
   count?: number;
-  data: Chat[];
+  data: Entry[];
 }
 
 const FILTERS: { value: HistoryFilter | null; label: string }[] = [
@@ -39,7 +41,7 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hou
 export default function ClaudeScreen() {
   const { name: ai } = useAgent();
   const theme = useTheme();
-  const { waiting, working, week, items, more, loaded, filter, error, refreshing, loadingMore, now, show, load, refresh, choose, loadMore } = useSharedActivity();
+  const { waiting, working, teams, week, items, more, loaded, filter, error, refreshing, loadingMore, now, show, load, refresh, choose, loadMore } = useSharedActivity();
   const login = useLogin();
   const [query, setQuery] = useState("");
   useFocusEffect(show);
@@ -50,15 +52,16 @@ export default function ClaudeScreen() {
     if (searching && more && !loadingMore && !error) void loadMore();
   });
 
-  const [waits, works, ended] = chatsOf([waiting, working, items ?? []]).map((chats) => filterChats(chats, query));
+  const entries = entriesOf({ waiting, working, items: items ?? [], more, filter }, teams);
+  const [waits, works, ended] = [entries.waits, entries.works, items === null ? [] : entries.ended].map((list) => list.filter((entry) => (entry.team ? matchesTeam(entry.team, query) : filterChats([entry.chat], query).length > 0)));
   // Claude is set up there, and the user probably goes on with it.
   const newest = [...waiting, ...working, ...(items ?? [])].reduce<RunLine | undefined>((a, b) => (a && Date.parse(a.createdAt) >= Date.parse(b.createdAt) ? a : b), undefined);
-  const empty = loaded && waiting.length + working.length === 0 && items?.length === 0 && filter === null;
+  const empty = loaded && waiting.length + working.length + teams.length === 0 && items?.length === 0 && filter === null;
   const sections: Section[] = [
     ...(works.length > 0 ? [{ key: "working", title: "Working now", count: works.length, data: works }] : []),
     ...(waits.length > 0 ? [{ key: "waiting", title: "Waiting for you", count: waits.length, data: waits }] : []),
     ...(empty || !loaded ? [] : [{ key: "earlier", title: "Chats", data: [] }]),
-    ...byDay(ended, now, (chat) => chat.last.createdAt).map((day) => ({ key: day.title, ...day })),
+    ...byDay(ended, now, (entry) => entry.at).map((day) => ({ key: day.title, ...day })),
   ];
 
   return (
@@ -69,8 +72,11 @@ export default function ClaudeScreen() {
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        keyExtractor={(chat) => chat.last.id}
-        renderItem={({ item, section }) => <ActivityRow chat={item} when={section.key === "waiting" || section.key === "working" ? timeAgo(item.last.createdAt, now) : clock(item.last.createdAt)} />}
+        keyExtractor={(entry) => entry.key}
+        renderItem={({ item, section }) => {
+          const when = section.key === "waiting" || section.key === "working" ? timeAgo(item.at, now) : clock(item.at);
+          return item.team ? <TeamCard team={item.team} when={when} waits={section.key === "waiting"} /> : <ActivityRow chat={item.chat} when={when} />;
+        }}
         renderSectionHeader={({ section }) =>
           section.key === "earlier" ? (
             <View style={styles.search}>
@@ -98,6 +104,10 @@ export default function ClaudeScreen() {
               onStarted={(run) => {
                 void load();
                 go({ pathname: "/run/[id]", params: { id: run.id } });
+              }}
+              onTeam={(team) => {
+                void load();
+                go({ pathname: "/team/[id]", params: { id: team.id } });
               }}
             />
             {error && (

@@ -339,6 +339,8 @@ test("the agent's closing message is read from the run's annotations", async () 
   const notes = [{ title: "Node 20", message: "deprecated" }, { title: "PRPocket", message: " Nothing to do. " }];
   const { calls, client } = fake((c) => (c.url.endsWith("/jobs") ? { json: { jobs: [{ id: 9 }] } } : { json: notes }));
   assert.equal(await client.getRunNote("me", "app", 5), "Nothing to do.");
+  assert.equal(await client.getRunNote("me", "app", 5, "Node 20"), "deprecated");
+  calls.splice(2);
   assert.match(calls[1].url, /per_page=100/);
   assert.deepEqual(calls.map((c) => new URL(c.url).pathname), ["/repos/me/app/actions/runs/5/jobs", "/repos/me/app/check-runs/9/annotations"]);
   assert.equal(await fake(() => ({ status: 403, json: { message: "no" } })).client.getRunNote("me", "app", 5), null);

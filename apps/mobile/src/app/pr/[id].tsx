@@ -16,6 +16,9 @@ import { useManageAhead } from "../../inbox/useManageAhead";
 import { useTalk } from "../../inbox/useTalk";
 import { CheckupCard } from "../../inbox/CheckupCard";
 import { AgentBar } from "../../inbox/AgentBar";
+import { atWork as teamAgent } from "../../team/team";
+import { TeamBar } from "../../team/TeamBar";
+import { useTeamOn } from "../../team/useTeam";
 import type { Talk } from "../../inbox/ConversationActions";
 import { ConversationCard } from "../../inbox/ConversationCard";
 import { Dock, DockBar } from "../../inbox/DockBar";
@@ -82,7 +85,8 @@ function PullRequest({ opened }: { opened: string }) {
   const [lastRun, setRun] = useState<RunView | null>(pr?.detail.latestRun ?? null);
   const [lastQuestion, setQuestion] = useState<RunView | null>(pr?.detail.latestQuestion ?? null);
   const run = lastRun && !gone.has(lastRun.id) ? lastRun : null;
-  const question = lastQuestion && !gone.has(lastQuestion.id) ? lastQuestion : null;
+  // What a team asked is on its own page.
+  const question = lastQuestion && !lastQuestion.team && !gone.has(lastQuestion.id) ? lastQuestion : null;
   const [error, setError] = useState<string | null>(null);
   /** Why it could not be loaded. */
   const [problem, setProblem] = useState<string | null>(null);
@@ -180,6 +184,7 @@ function PullRequest({ opened }: { opened: string }) {
     onUnsent: (conversation, body) => conversation === null ? setComment((now) => now || body) : setReplies((all) => ({ ...all, [conversation]: all[conversation] || body })),
   });
   const { threads, ...talking } = useTalk(pr?.detail, said, (to) => patch((all) => ({ ...all, threads: to(all.threads) })), load);
+  const team = useTeamOn(id, run, load);
   // An older backend doesn't say, and the sheet does.
   const canManage = pr !== null && (pr.detail.role !== "reviewer" || (pr.detail.canTriage ?? true));
   useManageAhead(canManage && !loading ? pr.detail : undefined);
@@ -210,7 +215,7 @@ function PullRequest({ opened }: { opened: string }) {
   const mine = detail.role !== "reviewer";
   const waiting = detail.checks.some((c) => c.state === "waiting_approval");
   // One run at a time, so there is nothing to offer while one is going.
-  const canAsk = mine && detail.setup.ready && !(run && isActive(run.state));
+  const canAsk = mine && detail.setup.ready && !(run && isActive(run.state)) && !team;
   const ask = (a: Attachment) => {
     setAttached((list) => (list.some((x) => x.id === a.id) ? list : [...list, a]));
     setAsking(true);
@@ -255,7 +260,7 @@ function PullRequest({ opened }: { opened: string }) {
 
   const atWork = [run, question].find((r) => r !== null && isWorking(r.state));
   return (
-    <Screen working={atWork !== undefined} agent={agentOf(atWork ?? run ?? question).id}>
+    <Screen working={atWork !== undefined || team?.state === "working"} agent={team?.state === "working" ? teamAgent(team) : agentOf(atWork ?? run ?? question).id}>
       <Stack.Screen
         options={{
           title: `#${detail.number}`,
@@ -398,6 +403,8 @@ function PullRequest({ opened }: { opened: string }) {
         />
       ) : picked && canAsk ? (
         <PickBar conversations={conversations} open={open} picked={picked} words={words} onPicked={setPicked} onAsk={askPicked} />
+      ) : team ? (
+        <TeamBar team={team} />
       ) : (
         <AgentBar pr={detail} run={run} onAsk={() => setAsking(true)} />
       )}
@@ -474,6 +481,12 @@ function PullRequest({ opened }: { opened: string }) {
             setAsking(false);
             setWords("");
             setAttached([]);
+          }}
+          onTeam={({ id: started }) => {
+            setAsking(false);
+            setWords("");
+            setAttached([]);
+            go({ pathname: "/team/[id]", params: { id: started } });
           }}
         />
       )}

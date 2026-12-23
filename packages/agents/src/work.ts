@@ -13,7 +13,7 @@ export interface Work {
 const CHANGES: [RegExp, string][] = [
   [/resolve the (merge )?conflicts?|conflicts with the original project/i, "Resolving the conflicts"],
   [/\bchecks? below fail|^failing checks?:|\bfix\b.{0,30}\b(checks?|ci|build|pipeline)\b/i, "Fixing the failing checks"],
-  [/\breview comments?\b/i, "Working on the review comments"],
+  [/\breview comments?\b|^fix what the review found/i, "Working on the review comments"],
   [/\b(add|write|create)\b.{0,30}\btests?\b/i, "Adding tests"],
   [/\bclean(ing)? up\b|remove leftovers/i, "Cleaning up"],
   [/\brefactor/i, "Refactoring the code"],
@@ -21,7 +21,7 @@ const CHANGES: [RegExp, string][] = [
   [/\btranslat(e|ion)/i, "Updating the translations"],
 ];
 const QUESTIONS: [RegExp, string][] = [
-  [/^give a second opinion/i, "Reviewing the change"],
+  [/^(give a second opinion|review the finished change)/i, "Reviewing the change"],
   [/^write the title and description/i, "Writing the pull request text"],
   [/^why do(es)? .*\b(checks?|build|ci|tests?)\b.*\bfail/i, "Looking into the failing checks"],
   [/^draft\b/i, "Writing a draft"],
