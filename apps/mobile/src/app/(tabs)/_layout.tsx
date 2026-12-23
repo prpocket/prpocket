@@ -26,6 +26,7 @@ export default function TabsLayout() {
   const { name: ai } = useAgent();
   const { signOut } = useAuth();
   const inbox = useInbox(prSource, signOut);
+  const unread = useUnread();
   const activity = useActivity(prSource, signOut);
   const { watch } = activity;
   // At the start, and on the way back from a run that may have been pushed or discarded.
