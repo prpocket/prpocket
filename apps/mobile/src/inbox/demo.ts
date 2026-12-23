@@ -6,6 +6,7 @@ import { EXPLAIN, isActive } from "./logic.ts";
 import { withReaction } from "./edit.ts";
 import type { ManageView, Milestone, Person } from "./manage.ts";
 import { isOpinion } from "./models.ts";
+import type { Profile, ProfileRepo } from "../profile/profile.ts";
 import type { JiraView, TicketCard } from "./tickets.ts";
 import type { Board, BoardIssue, BoardPull, IssueView, Label, PrDetail, PrSource, PrSummary, PrThread, ProjectRef, RunDiff, RunLine, RunReport, RunStage, RunView, SetupReport } from "./types.ts";
 
@@ -24,6 +25,29 @@ const IDEA: Label = { name: "enhancement", color: "a2eeef" };
 const DOCS: Label = { name: "docs", color: "0075ca" };
 const MILESTONES: Milestone[] = [{ number: 1, title: "Version 2.0" }, { number: 2, title: "Later" }];
 const PEOPLE: Person[] = [{ login: ME, name: "Mona Lisa" }, { login: "hubot", name: "Hubot" }];
+
+const repo = (name: string, description: string, language: string, color: string, stars: number, owner = ME): ProfileRepo => ({ owner, repo: name, description, language, color, stars, forks: Math.round(stars / 9), isFork: false });
+const NOTES = repo("notes-app", "Notes that stay on your phone, and links to share them.", "TypeScript", "3178c6", 1284);
+const UI_KIT = repo("ui-kit", "Buttons, dialogs and pickers that everyone can use.", "TypeScript", "3178c6", 342);
+const API = repo("api-server", "The small server behind notes-app.", "Go", "00add8", 97);
+const DOCS_SITE = repo("docs-site", "How it all works, in plain words.", "MDX", "fcb32c", 18);
+const TOOLS = repo("tools", "Little scripts for big chores.", "Python", "3572a5", 56, "hubot");
+
+/** A made-up year that is the same every time: quiet weekends, one long break, a busy autumn. */
+function demoYear(now: number, busy: number, hasPrivate: boolean): Profile["contributions"] {
+  const today = new Date(now).getUTCDay();
+  const days = 52 * 7 + today + 1;
+  const counts = Array.from({ length: days }, (_, i) => {
+    if (i > 170 && i < 188) return 0;
+    const wave = (Math.sin(i * 12.9898) * 43_758.5453) % 1;
+    const noise = Math.abs(wave) * (i % 7 === 0 || i % 7 === 6 ? 0.5 : 1) * (i > 270 ? 1.5 : 1);
+    return i < days - 12 && noise < 0.28 ? 0 : Math.max(1, Math.round(noise * busy));
+  });
+  const most = Math.max(...counts);
+  const levels = counts.map((c) => (c === 0 ? 0 : Math.min(4, Math.ceil((c / most) * 4)))).join("");
+  const total = counts.reduce((sum, c) => sum + c, 0);
+  return { from: new Date(now - (days - 1) * 86_400_000).toISOString().slice(0, 10), counts, levels, total: hasPrivate ? total - 120 : total, reviews: busy * 9, hasPrivate };
+}
 
 /** Written with a margin, because an editor would remove the spaces that a patch needs. */
 const patch = (text: string): string => text.replace(/\n\|/g, "\n").replace(/\n(?=\n|$)/g, "\n ");
@@ -117,7 +141,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     pull("demo-r2", "notes-app", 190, "Fix the date format in exports", 7, { role: "reviewer", author: "hubot", badges: ["new_commits"], reviewers: [{ login: ME, isBot: false, state: "changes_requested" }], head: { owner: "hubot", repo: "notes-app", branch: "dates" } }),
   ];
   const issue = (id: string, number: number, title: string, body: string, more: Partial<IssueView> = {}): IssueView => ({
-    id, owner: ME, repo: "notes-app", number, title, body, url: HOME, open: true, canTriage: true, canClose: true, author: "hubot", createdAt: at(26), labels: [], assignees: [], pulls: [],
+    id, owner: ME, repo: "notes-app", number, title, body, url: HOME, open: true, canTriage: true, canClose: true, author: "hubot", createdAt: at(26), labels: [], assignees: [], pulls: [], authorIsBot: false,
     comments: [], totalComments: 0, setup: SETUP, home: { owner: ME, repo: "notes-app" }, ...more,
   });
   const issues: IssueView[] = [
@@ -126,6 +150,23 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     }),
     issue("demo-i211", 211, "Say how many notes are selected", "When several notes are selected, the bar should say how many.", { labels: [EASY] }),
     issue("demo-i209", 209, "Support dark mode in the editor", "The editor stays white in dark mode.", { labels: [IDEA], assignees: ["hubot"] }),
+  ];
+  // The first has everything. The second has nothing pinned, private work in the squares and a part that could not be read.
+  const profiles = (): Profile[] => [
+    {
+      login: ME, isYou: true, name: "Mona Lisa", bio: "I make small tools and fix the odd typo. Happy to help with your first pull request.", company: "@github", location: "San Francisco", website: "https://github.blog",
+      since: "2011-01-25T18:44:36Z", followers: 25_865, following: 9, starred: 214, repositories: 8, pinnedByStars: false, pinned: [NOTES, UI_KIT, API, DOCS_SITE], recent: [NOTES, DOCS_SITE, { ...TOOLS, owner: ME, isFork: true, stars: 0, forks: 0 }],
+      organizations: ["github", "prpocket"], contributions: demoYear(now(), 9, false),
+      pulls: {
+        opened: 61, merged: 52, elsewhere: 23, counted: 23, projectCount: 7,
+        projects: [["hubot", "tools", 9, 56], ["prpocket", "prpocket", 5, 410], ["hubot", "chat-bot", 3, 1890], ["hubot", "weather", 2, 77], ["github", "docs", 2, 18_240], ["hubot", "scripts", 1, 12], ["github", "gitignore", 1, 171_300]]
+          .map(([owner, name, merged, stars]) => ({ owner: String(owner), repo: String(name), merged: Number(merged), stars: Number(stars) })),
+      },
+    },
+    {
+      login: "hubot", isYou: false, name: "Hubot", bio: "A friendly robot.", since: "2012-08-15T00:00:00Z", followers: 812, following: 1, starred: 3, repositories: 4,
+      pinnedByStars: true, pinned: [TOOLS], recent: [TOOLS], contributions: demoYear(now(), 5, true),
+    },
   ];
   /** Issues the user opened, newest first. */
   const started = ["demo-i220"];
@@ -506,6 +547,11 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     },
     disconnectJira: async () => void (jira = null),
     me: async () => ({ login: ME, installations: [ME] }),
+    async getProfile(login = ME) {
+      const found = profiles().find((p) => p.login === login.toLowerCase());
+      if (!found) throw missing("person");
+      return found;
+    },
     async deleteAccount() {},
     addPhone: async () => ({ welcome: "not_needed" }),
     async removePhone() {},

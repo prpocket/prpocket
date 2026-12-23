@@ -29,6 +29,14 @@ test("a copy from before suggestions were kept still counts", () => {
   assert.deepEqual(unpack(split(text, "a"), "u1").projects?.suggestions, [{ owner: "hubot", repo: "tools" }]);
 });
 
+test("the user's own profile is kept while there is room, and never takes the place of a list", () => {
+  const profile = { at: 7, value: { login: "octocat", isYou: true, pinnedByStars: false, pinned: [], recent: [], bio: "I ♥ notes" } };
+  assert.deepEqual(unpack(kept({ ...lists, profile }), "u1"), { ...lists, profile });
+  const long = { at: 7, value: { ...profile.value, bio: "x".repeat(CHUNK * MAX_CHUNKS) } };
+  assert.deepEqual(unpack(kept({ ...lists, profile: long }), "u1"), lists);
+  assert.deepEqual(unpack(split(JSON.stringify({ format: 1, user: "u1", profile: { at: 7, value: { login: 3 } } }), "a"), "u1"), {});
+});
+
 test("a run on a pull request is never kept: its instruction can quote comments", () => {
   const activeRun = { id: "r", state: "running" as const, instruction: "secret words", createdAt: at };
   const text = pack("u1", { author: { syncedAt: at, items: [pr(1, { activeRun })] } });

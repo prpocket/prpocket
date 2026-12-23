@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useAgent } from "../agent";
+import { PersonLink } from "../profile/PersonLink";
 import { MONO, useTheme } from "../theme";
 import { Avatar, Card, Icon, text, TextButton } from "../ui";
 import { ConversationActions, type Talk } from "./ConversationActions";
@@ -88,11 +89,14 @@ function Comment({ thread, now, selectable, talk }: { thread: PrThread; now: num
   return (
     <>
       <View style={styles.row}>
-        <Avatar login={thread.author || "ghost"} size={30} />
-        <Text numberOfLines={1} style={[text.strong, styles.grow, { color: theme.text }]}>
-          {shortName(thread.author)}
-          {thread.isBot && <Text style={{ color: theme.muted, fontWeight: "400" }}> bot</Text>}
-        </Text>
+        {/* While the user picks conversations, a tap anywhere picks. */}
+        <PersonLink login={thread.author} off={thread.isBot || !selectable} style={[styles.row, styles.grow]}>
+          <Avatar login={thread.author || "ghost"} size={30} />
+          <Text numberOfLines={1} style={[text.strong, styles.grow, { color: theme.text }]}>
+            {shortName(thread.author)}
+            {thread.isBot && <Text style={{ color: theme.muted, fontWeight: "400" }}> bot</Text>}
+          </Text>
+        </PersonLink>
         <Text style={[text.small, { color: theme.muted }]}>{isSending(thread) ? "Sending…" : timeAgo(thread.at, now)}</Text>
       </View>
       <LongText selectable={selectable} value={readable(thread.body) || "(no readable text)"} />

@@ -50,6 +50,7 @@ import { Chip, Segmented } from "../../Segmented";
 import { WaitingSheet } from "../../inbox/WaitingSheet";
 import { MuteRow } from "../../push/MuteRow";
 import { MONO, type Theme, useTheme } from "../../theme";
+import { PersonLink } from "../../profile/PersonLink";
 import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton } from "../../ui";
 
 type Tab = "Overview" | "Comments" | "Checks";
@@ -291,13 +292,20 @@ function PullRequest({ opened }: { opened: string }) {
         <View style={styles.row}>
           <Avatar login={detail.owner} size={22} />
           <Text style={[text.small, styles.grow, { color: theme.muted }]}>
-            {detail.owner}/{detail.repo} · {!mine && detail.author ? `by ${detail.author} · ` : ""}
-            {timeAgo(detail.updatedAt, now)}
+            {detail.owner}/{detail.repo} · {timeAgo(detail.updatedAt, now)}
           </Text>
         </View>
         <Text accessibilityRole="header" style={[text.title, { color: theme.text }]}>
           {detail.title}
         </Text>
+        {!mine && detail.author && (
+          <PersonLink login={detail.author} style={styles.row}>
+            <Avatar login={detail.author} size={30} />
+            <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
+              Opened by <Text style={{ color: theme.text, fontWeight: "600" }}>{detail.author}</Text>
+            </Text>
+          </PersonLink>
+        )}
         <Badges badges={detail.badges} />
         <ItemFacts labels={detail.labels} assignees={detail.assignees} />
         {!closed && (
@@ -541,11 +549,14 @@ function Overview({ pr, run, question, checkup, onAsk }: { pr: PrDetail; run: Ru
           const [icon, color] = reviewLook(r.state, theme);
           return (
             <View key={r.login} style={styles.row}>
-              <Avatar login={r.login} size={30} />
-              <Text numberOfLines={1} style={[text.body, styles.grow, { color: theme.text }]}>
-                {r.login.replace(/\[bot\]$/, "")}
-                {r.isBot && <Text style={{ color: theme.muted }}> bot</Text>}
-              </Text>
+              {/* One that is only asked can be a team. */}
+              <PersonLink login={r.login} off={r.isBot || r.state === "requested"} style={[styles.row, styles.grow]}>
+                <Avatar login={r.login} size={30} />
+                <Text numberOfLines={1} style={[text.body, styles.grow, { color: theme.text }]}>
+                  {r.login.replace(/\[bot\]$/, "")}
+                  {r.isBot && <Text style={{ color: theme.muted }}> bot</Text>}
+                </Text>
+              </PersonLink>
               <Icon name={icon} color={color} />
               <Text style={[text.small, { color, fontWeight: "600" }]}>{REVIEW_LABEL[r.state] ?? r.state}</Text>
             </View>

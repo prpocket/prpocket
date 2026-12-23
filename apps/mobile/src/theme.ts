@@ -27,6 +27,8 @@ const light = {
   glassEdge: "rgba(255,255,255,0.9)",
   glassShadow: "0 10px 30px rgba(28,26,90,0.18), 0 1px 4px rgba(28,26,90,0.10), inset 0 1px 0 rgba(255,255,255,0.9)",
   glow: [[118, 108, 255, 0.24], [64, 190, 255, 0.18], [255, 140, 200, 0.14]] as Glow,
+  /** Days of a contribution graph, from none to many. One hue in even steps, each clear of the card. */
+  graph: ["#e8eaf2", "#b1adf5", "#8b86ea", "#6560d8", "#3b38ab"],
   success: "#0f6b2f",
   danger: "#a8162b",
   warning: "#6b5000",
@@ -64,6 +66,7 @@ const dark: typeof light = {
   glassEdge: "rgba(255,255,255,0.16)",
   glassShadow: "0 12px 34px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.14)",
   glow: [[104, 92, 255, 0.34], [30, 140, 220, 0.22], [190, 70, 170, 0.18]] as Glow,
+  graph: ["#222633", "#46439a", "#6663d0", "#8f8cf3", "#c6c4ff"],
   success: "#7fdc95",
   danger: "#ff9c98",
   warning: "#f2d06b",
