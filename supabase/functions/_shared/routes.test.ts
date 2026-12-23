@@ -47,7 +47,8 @@ for (const name of new Set(endpoints.map((e) => e.name))) {
 }
 
 test("a request to remove a part of the account doesn't remove the account", async () => {
-  await import("../me/index.ts");
+  // Loaded once more, because the tests above may have loaded another one since.
+  await import("../me/index.ts?again");
   const remove = async (path: string) => (await handler(new Request(`https://backend.example/functions/v1/me${path}`, { method: "DELETE" }))).status;
   assert.deepEqual([await remove("/news"), await remove("/weather"), await remove("")], [400, 400, 204]);
 });
