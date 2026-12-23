@@ -10,7 +10,7 @@ const light = {
   thumb: "#ffffff",
   border: "#e1e4ee",
   text: "#171a21",
-  muted: "#5c6472",
+  muted: "#535b69",
   accent: "#4b48c8",
   accentSoft: "#e9e8fb",
   /** Under white text, in both schemes. */

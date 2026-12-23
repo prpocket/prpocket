@@ -66,6 +66,8 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 - **Jira tickets**: for projects that use a public Jira, see its open tickets, find a free one, and let Claude work on it. No Jira sign-in.
 - The app opens at once with your last lists, even offline, and a short welcome explains how it works.
 - Hidden or direction-changing characters in code and file names are shown before you push, and renamed files say so.
+- Ideas for what to ask Claude, picked from what the pull request or issue needs.
+- Paste a link to any public pull request or issue to open it in the app.
 - A new look, with Apple's Liquid Glass on iOS 26 and a frosted version elsewhere.
 
 **Planned, not started:** comparing two AI agents on one task, and app store builds. See [the plan](docs/PLAN.md).
