@@ -18,6 +18,7 @@ import { prSource } from "../../inbox/source";
 import { CommitMessage } from "../../inbox/SquashBranch";
 import { Stages } from "../../inbox/Stages";
 import type { RunDiff, RunMode, RunView } from "../../inbox/types";
+import { canCompare } from "../../inbox/tries";
 import { useElapsed, useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
 import { showHidden } from "../../inbox/visible";
@@ -143,7 +144,7 @@ function Run({ id, branch }: { id: string; branch?: string }) {
 
   return (
     <Screen>
-      <Stack.Screen options={{ title: ask ? "Question" : staged ? "Changes" : "Claude run" }} />
+      <Stack.Screen options={{ title: ask ? "Question" : staged || aside ? "Changes" : "Claude run" }} />
       <PageScroll contentContainerStyle={styles.content}>
         {error && (
           <Card>
@@ -285,7 +286,7 @@ function Run({ id, branch }: { id: string; branch?: string }) {
       {aside && (
         <Dock row>
           <Button kind="quiet" icon="trash" label="Discard" fill disabled={busy} onPress={discard} />
-          <Button icon="check" label="Use this one" fill busy={busy} onPress={() => void act(() => prSource.keepRun(id))} />
+          {(!run.other || canCompare(run)) && <Button icon="check" label="Use this one" fill busy={busy} onPress={() => void act(() => prSource.keepRun(id))} />}
         </Dock>
       )}
       {ask && canReply && (
