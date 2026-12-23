@@ -27,6 +27,8 @@ export interface Deps {
   sealer: Sealer;
   fetch: typeof fetch;
   now: () => number;
+  /** Replaced in tests, so they don't really wait. */
+  wait?: (ms: number) => Promise<unknown>;
   clientId: string;
   clientSecret: string;
   /** Must equal the callback URL registered on the GitHub App. */
@@ -74,11 +76,15 @@ async function tokenRequest(deps: Deps, userBound: Record<string, string>) {
     method: "POST",
     headers: { Accept: "application/json" },
     body: new URLSearchParams({ client_id: deps.clientId, client_secret: deps.clientSecret, ...userBound }),
+  }).catch(() => {
+    throw new AuthError("github_error", "GitHub did not answer. Try again in a moment.");
   });
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   const { access_token, refresh_token, expires_in, refresh_token_expires_in } = body;
   if (typeof access_token !== "string") {
-    throw new AuthError("unauthenticated", `GitHub refused the sign-in (${String(body.error ?? response.status)})`);
+    // Only "bad_refresh_token" and "bad_verification_code" are about the user. An outage must not sign anyone out.
+    const refused = typeof body.error === "string" && body.error.startsWith("bad_");
+    throw new AuthError(refused ? "unauthenticated" : "github_error", `GitHub refused the sign-in (${String(body.error ?? response.status)})`);
   }
   if (typeof refresh_token !== "string" || typeof expires_in !== "number") {
     throw new AuthError("github_error", "GitHub sent no refresh token: turn on token expiry in the GitHub App");
@@ -135,6 +141,10 @@ export async function redeemCode(deps: Deps, appCode: string, verifier: string):
   return found.userId;
 }
 
+const SAVING_TRIES = 6;
+const SAVING_MS = 500;
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
 /** A usable GitHub token for a user, refreshed when it is about to expire. */
 export async function githubTokenFor(deps: Deps, userId: string): Promise<string> {
   const row = await deps.store.getTokens(userId);
@@ -147,11 +157,39 @@ export async function githubTokenFor(deps: Deps, userId: string): Promise<string
     const next = await sealTokens(deps, userId, tokens);
     if (await deps.store.replaceTokens(userId, row.refresh_enc, next)) return tokens.access;
   } catch (error) {
-    // Refresh tokens work once: another request may have just used this one.
-    const latest = await deps.store.getTokens(userId);
-    if (!latest || latest.refresh_enc === row.refresh_enc) throw error;
+    // Refresh tokens work once: another request may have just used this one, and be about to save what it got.
+    const refused = error instanceof AuthError && error.code === "unauthenticated";
+    for (let tries = 1; ; tries++) {
+      const latest = await deps.store.getTokens(userId);
+      if (latest && latest.refresh_enc !== row.refresh_enc) break;
+      if (!latest || !refused || tries > SAVING_TRIES) throw error;
+      await (deps.wait ?? pause)(SAVING_MS);
+    }
   }
   const latest = await deps.store.getTokens(userId);
   if (latest && fresh(latest)) return deps.sealer.open(latest.access_enc, userId);
   throw new AuthError("unauthenticated", "sign in with GitHub again");
+}
+
+/**
+ * GitHub ends the old access token the moment it is refreshed, also for requests that are
+ * under way elsewhere. One that is refused goes out again when there is a newer token by now.
+ * GitHub did nothing for the refused one, so that is safe for writes too.
+ */
+export function withNewestToken(send: typeof fetch, newest: () => Promise<string>): typeof fetch {
+  let newer: string | undefined;
+  return async (input, init) => {
+    const headers = new Headers(init?.headers);
+    const go = () => {
+      if (newer !== undefined) headers.set("Authorization", `Bearer ${newer}`);
+      return send(input, { ...init, headers });
+    };
+    const used = newer ?? headers.get("Authorization")?.replace("Bearer ", "");
+    const response = await go();
+    if (response.status !== 401) return response;
+    const token = await newest();
+    if (token === used) return response;
+    newer = token;
+    return go();
+  };
 }

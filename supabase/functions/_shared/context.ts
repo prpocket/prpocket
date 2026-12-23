@@ -1,6 +1,6 @@
 // Who is calling, and clients that act for them. Deno only.
 import { GitHubError, GitHubRest } from "../../../packages/github/src/index.ts";
-import { AuthError, githubTokenFor } from "./auth.ts";
+import { AuthError, githubTokenFor, withNewestToken } from "./auth.ts";
 import { inboxStore } from "./inbox-store.ts";
 import type { RunDeps } from "./runs.ts";
 import { ownPrOnly } from "./reviews.ts";
@@ -29,8 +29,10 @@ const boundedFetch: typeof fetch = async (input, init) => {
 };
 
 /** A client holding this user's token. The token is only read when GitHub is needed. */
-export const userGitHub = (db: Db, userId: string) => async (): Promise<GitHubRest> =>
-  new GitHubRest({ token: await githubTokenFor(await deps(db), userId), fetch: boundedFetch });
+export const userGitHub = (db: Db, userId: string) => async (): Promise<GitHubRest> => {
+  const token = async () => githubTokenFor(await deps(db), userId);
+  return new GitHubRest({ token: await token(), fetch: withNewestToken(boundedFetch, token) });
+};
 
 /** For following runs that exist. Anything that starts work on a branch takes `branchDeps`. */
 export const runDeps = (db: Db, github: () => Promise<GitHubRest>): RunDeps => ({
