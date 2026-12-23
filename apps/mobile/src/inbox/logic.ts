@@ -29,7 +29,28 @@ export const RUN_LABEL: Record<RunView["state"], string> = {
   aside: "Set aside, next to another try",
 };
 
-export const runLabel = ({ state, mode }: Pick<RunView, "state" | "mode">): string =>
+const ASKING = /^(what|what's|whats|why|how|where|who|when|which|is|are|was|were|does|do|did|has|have|should)\b/i;
+const TELL = /^(explain|describe|summari[sz]e|tell me|show me)\b/i;
+const CHANGING = /\b(fix|add|remove|make|rename|replace|change it)\b/i;
+
+/** Whether these words only want an answer. Claude would be sent to change code for them otherwise. */
+export function wantsAnswer(words: string): boolean {
+  const said = words.trim();
+  const asked = said.replace(/^((please|can you|could you|would you|will you)\s+)+/i, "");
+  if (TELL.test(asked)) return !CHANGING.test(asked);
+  // "Can you rename this?" is a request, however it ends.
+  if (asked !== said || !ASKING.test(said)) return false;
+  return said.endsWith("?") || (/^(what|why|how)/i.test(said) && !CHANGING.test(said));
+}
+
+/** A question that was sent as a change: Claude answered it, and rightly changed nothing. */
+export const onlyAnswered = ({ state, mode, instruction = "", reason = "" }: Pick<RunView, "state" | "mode"> & Partial<Pick<RunView, "instruction" | "reason">>): boolean =>
+  state === "failed" && mode !== "ask" && reason.startsWith("Claude said:") && wantsAnswer(instruction.split("\n")[0]);
+
+export const runLabel = (run: Pick<RunView, "state" | "mode"> & Partial<Pick<RunView, "instruction" | "reason">>): string =>
+  onlyAnswered(run) ? RUN_LABEL.answered : labelOf(run);
+
+const labelOf = ({ state, mode }: Pick<RunView, "state" | "mode">): string =>
   mode !== "ask" ? (RUN_LABEL[state] ?? state)
   : state === "running" ? "Claude is reading the code"
   : state === "failed" ? "No answer"

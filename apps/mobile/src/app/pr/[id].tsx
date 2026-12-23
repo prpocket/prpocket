@@ -16,7 +16,7 @@ import { ApiError } from "../../inbox/http";
 import { isFresh, parsePending } from "../../inbox/known";
 import { LoadNote } from "../../inbox/LoadNote";
 import { isWorking } from "../../inbox/history";
-import { type Attachment, canUpdateBranch, CHECK_LABEL, isActive, plainText, REVIEW_LABEL, RUN_LABEL, runLabel, sortChecks, timeAgo } from "../../inbox/logic";
+import { type Attachment, canUpdateBranch, CHECK_LABEL, isActive, onlyAnswered, plainText, REVIEW_LABEL, runLabel, sortChecks, timeAgo } from "../../inbox/logic";
 import { ItemFacts } from "../../inbox/ItemFacts";
 import { ManageSheet } from "../../inbox/ManageSheet";
 import { ExplainCard } from "../../inbox/ExplainCard";
@@ -382,14 +382,15 @@ function Overview({ pr, run, question, checkup, onAsk }: { pr: PrDetail; run: Ru
   const theme = useTheme();
   const description = plainText(pr.body);
   const finished = run && (run.state === "failed" || run.state === "confirmed") ? run : null;
+  const answered = finished !== null && onlyAnswered(finished);
   return (
     <>
       {finished && (
         <Pressable accessibilityRole="button" onPress={() => openRun(finished.id, pr)}>
           <Card>
             <View style={styles.row}>
-              <Icon name={finished.state === "confirmed" ? "check-circle-fill" : "alert"} color={finished.state === "confirmed" ? theme.success : theme.warning} />
-              <Text style={[text.strong, styles.grow, { color: theme.text }]}>Last Claude run: {RUN_LABEL[finished.state].toLowerCase()}</Text>
+              <Icon name={finished.state === "confirmed" ? "check-circle-fill" : answered ? "comment-discussion" : "alert"} color={finished.state === "confirmed" || answered ? theme.success : theme.warning} />
+              <Text style={[text.strong, styles.grow, { color: theme.text }]}>{answered ? runLabel(finished) : `Last Claude run: ${runLabel(finished).replace(/^[A-Z]/, (c) => c.toLowerCase())}`}</Text>
               <Icon name="chevron-right" color={theme.muted} />
             </View>
             <Text numberOfLines={3} style={[text.small, { color: theme.muted }]}>

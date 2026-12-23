@@ -1,5 +1,5 @@
 // The one thing worth doing now on a pull request, decided by rules over what the app already knows.
-import { type Attachment, attachChecks, attachComment, CONFLICT, fitting, plainText } from "./logic.ts";
+import { type Attachment, attachChecks, attachComment, CONFLICT, fitting, onlyAnswered, plainText } from "./logic.ts";
 import type { CheckupItem, PrDetail, PrThread, RunView } from "./types.ts";
 
 /** What the page can carry out. `ask` only fills in the Ask Claude sheet: the user reads it and sends it. */
@@ -211,6 +211,7 @@ function afterFailure(pr: PrDetail, run: RunView): NextStep {
   const again = (label: string) => ask(pr, label, words, cut < 0 ? [] : [attachChecks(pr.checks)]);
 
   // Claude's own words come first: they may mention anything the patterns below look for.
+  if (onlyAnswered(run)) return { title: "Read Claude's answer", why: "You asked a question, so nothing was changed.", tone: "act", action: { ...open, label: "Read it" } };
   if (reason.startsWith("Claude said:")) {
     const said = reason.slice(12).trim().replace(/\s+/g, " ");
     return { title: "Read why Claude changed nothing", why: `Claude said: "${said.length > 160 ? `${said.slice(0, 157).trimEnd()}...` : said}"`, tone: "act", action: open };

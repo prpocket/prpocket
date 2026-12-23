@@ -30,6 +30,7 @@ const rows: Row[] = [
   ["GitHub's problem", pr(), run("failed", failureReason("failure", [failedAt("Set up job")])), "Try Claude again", "ask"],
   ["default branch", pr(), run("failed", failureReason("failure", [failedAt("Refuse the default branch")])), "Use another branch", "run"],
   ["Claude explained", pr(), run("failed", "Claude said: rate limit tests are flaky"), "Read why Claude changed nothing", "run"],
+  ["a question sent as a change", pr(), run("failed", "Claude said: It adds a page.", { instruction: "What this PR is about?" }), "Read Claude's answer", "run"],
   ["failed, no reason", pr(), run("failed"), "Look at the failed run", "run"],
   ["old failure", pr(), run("failed", "x", { createdAt: ago(30) }), "Wait for a maintainer"],
   ["comment after the failure", pr({ badges: ["needs_reply"], threads: [say("bo", "Rename this", { at: ago(0.5) })] }), run("failed"), "Do what bo asked", "ask"],

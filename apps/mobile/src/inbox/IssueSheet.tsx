@@ -9,13 +9,13 @@ import { issueInstruction, tooLong } from "./issue";
 import { plainText } from "./logic";
 import { IdeaRow } from "./IdeaRow";
 import { issueIdeas } from "./ideas";
-import { ModeChoice } from "./ModeChoice";
+import { ModeChoice, useMode } from "./ModeChoice";
 import { ModelChoice, useModel } from "./ModelChoice";
 import { withModel } from "./models";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
 import { workName } from "./tickets";
-import type { IssueView, RunMode, RunView } from "./types";
+import type { IssueView, RunView } from "./types";
 
 interface Props {
   issue: IssueView;
@@ -26,9 +26,9 @@ interface Props {
 /** Asks Claude to solve an issue, or a question about it. */
 export function IssueSheet({ issue, onClose, onStarted }: Props) {
   const theme = useTheme();
-  const [mode, setMode] = useState<RunMode>("change");
   const [model, setModel] = useModel();
   const [words, setWords] = useState("");
+  const { mode, guessed, setMode } = useMode(words);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [reading, setReading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -66,7 +66,7 @@ export function IssueSheet({ issue, onClose, onStarted }: Props) {
           {error ?? `Too long by ${over} characters. Pick fewer comments.`}
         </Text>
       )}
-      <ModeChoice mode={mode} onMode={setMode} />
+      <ModeChoice mode={mode} guessed={guessed} onMode={setMode} />
       <TextInput
         accessibilityLabel={mode === "ask" ? "Your question" : "Anything Claude should know"}
         multiline

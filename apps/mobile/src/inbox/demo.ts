@@ -12,7 +12,7 @@ const ME = "octocat";
 const SHA = "d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0";
 /** How long Claude seems to work. Long enough to see the steps, short enough to wait for. */
 export const DEMO_RUN_MS = 14_000;
-const STAGES: [string, number][] = [["Getting your code", 0.15], ["Installing what the project needs", 0.4], ["Claude is working", 0.85], ["Saving the change", 1]];
+const STAGES: [string, number][] = [["Getting your code", 0.15], ["Preparing the project", 0.4], ["Working on the issue", 0.85], ["Checking the result", 1]];
 
 const BUG: Label = { name: "bug", color: "d73a4a" };
 const EASY: Label = { name: "good first issue", color: "7057ff" };
@@ -166,7 +166,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, delay = 
     const done = 1 - (run.doneAt - now()) / DEMO_RUN_MS;
     return STAGES.map(([label, end], i) => {
       const from = i ? STAGES[i - 1][1] : 0;
-      const name = run.mode === "ask" && i === 2 ? "Claude is reading the code" : label;
+      const name = i < 2 ? label : run.mode === "ask" ? ["Reading the code", "Bringing you the answer"][i - 2] : i === 2 && !run.issue ? "Making the change" : label;
       if (done >= end) return { label: name, state: "done", seconds: Math.max(1, Math.round(((end - from) * DEMO_RUN_MS) / 1000)) };
       return done >= from ? { label: name, state: "running", startedAt: new Date(run.doneAt - (1 - from) * DEMO_RUN_MS).toISOString() } : { label: name, state: "waiting" };
     });

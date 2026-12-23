@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attachChecks, attachComment, buildInstruction, canUpdateBranch, countForYou, filterPrs, groupInbox, historyWarning, isConflict, isStale, knownBadges, mergeNote, mergePage, ofRole, parsePatch, plainText, presentBadges, sortChecks, sortInbox, timeAgo } from "./logic.ts";
+import { attachChecks, attachComment, buildInstruction, canUpdateBranch, countForYou, filterPrs, groupInbox, historyWarning, isConflict, isStale, knownBadges, mergeNote, mergePage, ofRole, onlyAnswered, runLabel, wantsAnswer, parsePatch, plainText, presentBadges, sortChecks, sortInbox, timeAgo } from "./logic.ts";
 import type { Badge, PrSummary } from "./types.ts";
 
 const pr = (id: string, badges: Badge[], updatedAt = "2026-12-20T00:00:00Z"): PrSummary => ({
@@ -133,6 +133,18 @@ test("tells a conflict from other failures, and warns about replaced history", (
   assert.equal(isConflict(new Error("The latest code conflicts with this PR. Ask Claude to resolve the merge conflict.")), true);
   assert.equal(isConflict(new Error("GitHub could not be read; try again")), false);
   assert.match(historyWarning("fix/x"), /replaces the history of fix\/x.*must reset/);
+});
+
+test("tells a question from a request", () => {
+  for (const words of ["What this PR is about?", "what does this do", "Why is it slow", "Is it tested?", "Please explain this file", "can you explain the change?", "Do the checks pass?"]) assert.equal(wantsAnswer(words), true, words);
+  for (const words of ["", "Fix the tests", "Can you rename this?", "Do what the reviewers asked", "Is broken, fix it", "When the user taps Save, show a message", "Explain the flag in the readme and add an example", "What you did is wrong, fix it"]) assert.equal(wantsAnswer(words), false, words);
+});
+
+test("a question that was sent as a change counts as answered", () => {
+  const run = { state: "failed", mode: "change", instruction: "What this PR is about?", reason: "Claude said: It adds a page." } as const;
+  assert.equal(runLabel(run), "Claude answered");
+  assert.equal(onlyAnswered({ ...run, instruction: "Fix the page" }), false);
+  assert.equal(runLabel({ ...run, reason: "GitHub never started the run." }), "No change made");
 });
 
 test("numbers the lines of a patch", () => {

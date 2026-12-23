@@ -3,17 +3,21 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { go } from "../go";
 import { type Theme, useTheme } from "../theme";
 import { Icon, type IconName, text } from "../ui";
-import { isWorking, linesOf, stateLabel, whereOf } from "./history";
+import { isWorking, linesOf, saidIn, stateLabel, whereOf } from "./history";
+import { onlyAnswered } from "./logic";
 import type { RunLine, RunView } from "./types";
 
-const look = ({ state, mode }: RunLine, theme: Theme): [IconName, string] =>
-  state === "staged" ? ["check-circle-fill", theme.claude]
+const look = (run: RunLine, theme: Theme): [IconName, string] => {
+  const { state, mode } = run;
+  if (onlyAnswered(saidIn(run))) return ["comment-discussion", theme.success];
+  return state === "staged" ? ["check-circle-fill", theme.claude]
   : state === "failed" ? ["alert", theme.warning]
   : state === "discarded" ? ["trash", theme.muted]
   : state === "replaced" ? ["history", theme.muted]
   : state === "aside" ? ["git-compare", theme.muted]
   : mode === "ask" ? ["comment-discussion", theme.success]
   : ["check-circle-fill", theme.success];
+};
 
 /** One run in the Claude tab. */
 export function ActivityRow({ run, when }: { run: RunLine & Pick<RunView, "stages">; when: string }) {

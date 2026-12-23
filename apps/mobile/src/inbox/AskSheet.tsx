@@ -7,13 +7,13 @@ import { Icon, SectionTitle, text, TextButton } from "../ui";
 import { type Attachment, attachChecks, buildInstruction, CONFLICT, plainText, timeAgo } from "./logic";
 import { IdeaRow } from "./IdeaRow";
 import { prIdeas } from "./ideas";
-import { ModeChoice } from "./ModeChoice";
+import { ModeChoice, useMode } from "./ModeChoice";
 import { ModelChoice, useModel } from "./ModelChoice";
 import { withModel } from "./models";
 import { attachConversation, type Conversation, openConversations, overLimit } from "./review";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
-import type { PrDetail, RunMode, RunView } from "./types";
+import type { PrDetail, RunView } from "./types";
 import { useLogin } from "./useLogin";
 
 interface Props {
@@ -38,7 +38,7 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
   const [preview, setPreview] = useState(false);
   // Someone else's branch can only be asked about.
   const readOnly = pr.role === "reviewer";
-  const [mode, setMode] = useState<RunMode>(readOnly ? "ask" : "change");
+  const { mode, guessed, setMode } = useMode(words, readOnly ? "ask" : "change");
   const [model, setModel] = useModel();
   const login = useLogin();
   const home = pr.home ?? pr.head;
@@ -97,7 +97,7 @@ export function AskSheet({ pr, conversations, now, words, attached, onWords, onA
           {error}
         </Text>
       )}
-      {!readOnly && <ModeChoice mode={mode} onMode={setMode} />}
+      {!readOnly && <ModeChoice mode={mode} guessed={guessed} onMode={setMode} />}
       <View style={[styles.box, { backgroundColor: theme.card, borderColor: theme.claudeMark }]}>
         <TextInput
           accessibilityLabel={mode === "ask" ? "What do you want to know?" : "What should Claude do?"}

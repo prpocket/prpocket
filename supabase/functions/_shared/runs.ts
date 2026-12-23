@@ -3,6 +3,7 @@
 import { type AgentTask, ClaudeWorkflowAdapter, type GitHubClient, type HeadRef, type RunHandle, type RunMode, type RunModel, stagingBranchFor } from "../../../packages/agents/src/index.ts";
 import { readReport, type RunReport } from "../../../packages/agents/src/report.ts";
 import { type JobStep, type Stage, stagesOf } from "../../../packages/agents/src/stages.ts";
+import { nameStages } from "../../../packages/agents/src/work.ts";
 import { checkForkSetup, type ForkInspector, type SetupReport } from "../../../packages/agents/src/setup.ts";
 import { GitHubError, type Comparison, type GitHubRest } from "../../../packages/github/src/index.ts";
 import { type ChangedFile, type CommitNode, decidedFiles, messageFor, noteFor } from "../../../packages/github/src/staged.ts";
@@ -457,7 +458,8 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
       reason: status.state === "failed" ? explain(status.reason) : null,
       note: "note" in status && status.note ? status.note : null,
     });
-  const stages = stagesOf(steps).map((s) => (run.mode === "ask" && s.label === "Making the change" ? { ...s, label: "Reading the code" } : s));
+  const work = { instruction: run.instruction, mode: run.mode, onIssue: run.about?.kind === "issue", follows: run.follows !== null };
+  const stages = nameStages(stagesOf(steps), work, status.state === "failed");
   return { ...(await withRelated(deps, userId, saved)), ...(status.state === "staged" || status.state === "answered" ? {} : { stages }) };
 }
 

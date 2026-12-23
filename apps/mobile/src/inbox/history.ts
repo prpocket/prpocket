@@ -24,8 +24,11 @@ export function whereOf({ about, branch }: Pick<RunView, "about" | "branch">): s
   return about.number === undefined ? [about.repo, branch].filter(Boolean).join(" · ") : `${about.repo} #${about.number}`;
 }
 
-export const stateLabel = (run: Pick<RunLine, "state" | "mode" | "about">): string =>
-  run.state === "confirmed" && run.about?.kind === "issue" ? "Pushed to your branch" : runLabel(run);
+export const stateLabel = (run: Pick<RunLine, "state" | "mode" | "about"> & Partial<Pick<RunLine, "asked" | "result">>): string =>
+  run.state === "confirmed" && run.about?.kind === "issue" ? "Pushed to your branch" : runLabel(saidIn(run));
+
+/** A line of the history, for what looks at a whole run. */
+export const saidIn = ({ state, mode, asked, result }: Pick<RunLine, "state" | "mode"> & Partial<Pick<RunLine, "asked" | "result">>) => ({ state, mode, instruction: asked, reason: result });
 
 /** On one line, however it was written. */
 const flat = (markdown: string): string => plainText(markdown).replace(/\s+/g, " ");

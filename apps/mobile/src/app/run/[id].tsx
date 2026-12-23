@@ -6,7 +6,7 @@ import { go } from "../../go";
 import { Button } from "../../Button";
 import { DiffFile } from "../../inbox/Diff";
 import { againOf } from "../../inbox/history";
-import { historyWarning, isActive, mergeNote, plainText, runLabel } from "../../inbox/logic";
+import { historyWarning, isActive, mergeNote, onlyAnswered, plainText, runLabel } from "../../inbox/logic";
 import { type ModelPick, modelLabel, strongerTry } from "../../inbox/models";
 import { OtherTry } from "../../inbox/OtherTry";
 import { ReplySheet } from "../../inbox/ReplySheet";
@@ -135,6 +135,7 @@ function Run({ id, branch }: { id: string; branch?: string }) {
 
   const total = (key: "additions" | "deletions") => diff?.files.reduce((sum, f) => sum + f[key], 0) ?? 0;
   const ask = run?.mode === "ask";
+  const answered = run !== null && onlyAnswered(run);
   // An older backend doesn't say which PR a run belongs to.
   const canReply = run?.prId !== undefined && (staged || run.state === "answered" || run.state === "confirmed" || run.state === "failed");
   const openRun = (to: string) => router.replace({ pathname: "/run/[id]", params: { id: to, branch } });
@@ -164,9 +165,9 @@ function Run({ id, branch }: { id: string; branch?: string }) {
                 <ActivityIndicator color={theme.claudeMark} />
               ) : (
                 <Icon
-                  name={run.state === "failed" ? "alert" : run.state === "discarded" ? "trash" : run.state === "replaced" ? "history" : aside ? "git-compare" : "check-circle-fill"}
+                  name={answered ? "comment-discussion" : run.state === "failed" ? "alert" : run.state === "discarded" ? "trash" : run.state === "replaced" ? "history" : aside ? "git-compare" : "check-circle-fill"}
                   size={20}
-                  color={run.state === "failed" ? theme.warning : run.state === "discarded" || run.state === "replaced" || aside ? theme.muted : theme.success}
+                  color={answered ? theme.success : run.state === "failed" ? theme.warning : run.state === "discarded" || run.state === "replaced" || aside ? theme.muted : theme.success}
                 />
               )}
               <Text accessibilityLiveRegion="polite" style={[text.strong, styles.grow, { color: theme.text }]}>

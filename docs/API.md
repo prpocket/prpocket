@@ -156,7 +156,7 @@ interface RunView {
   stagedSha?: string;         // only when staged, aside or confirmed
   reason?: string;            // only when failed
   logUrl?: string;
-  stages?: { label: string; state: "waiting" | "running" | "done" | "failed"; startedAt?: string; seconds?: number }[]; // live, from GET /runs/:id
+  stages?: { label: string; state: "waiting" | "running" | "done" | "failed"; startedAt?: string; seconds?: number }[]; // live, from GET /runs/:id. Named after what was asked, such as "Adding tests"
   about?: RunAbout;           // missing only when it is no longer known
   branch?: string;            // where a push goes; not for someone else's PR
   follows?: string;           // the earlier run it continues, whether or not it replaces it

@@ -5,11 +5,11 @@ import { StyleSheet, Text, TextInput } from "react-native";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { text } from "../ui";
-import { ModeChoice } from "./ModeChoice";
+import { ModeChoice, useMode } from "./ModeChoice";
 import { againOf } from "./history";
 import { ModelChoice, useModel } from "./ModelChoice";
 import { type ModelPick, withModel } from "./models";
-import { MAX_INSTRUCTION } from "./logic";
+import { MAX_INSTRUCTION, wantsAnswer } from "./logic";
 import { Sheet } from "./Sheet";
 import { prSource } from "./source";
 import type { RunMode, RunView } from "./types";
@@ -26,9 +26,10 @@ interface Props {
 /** Answer Claude about one run. Claude is told what was asked before and what it said. */
 export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
   const theme = useTheme();
-  const [mode, setMode] = useState(start.mode);
   const [model, setModel] = useModel(start.model);
   const [words, setWords] = useState(start.words);
+  // Another try is always at the same change.
+  const { mode, guessed, setMode } = useMode(start.another ? "" : words, start.mode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Kept for the same request, so a retry after a lost answer can't start Claude twice.
@@ -68,7 +69,7 @@ export function ReplySheet({ run, prId, start, onClose, onStarted }: Props) {
           {error ?? `Too long by ${over} characters.`}
         </Text>
       )}
-      {!run.readSha && !again && <ModeChoice mode={mode} onMode={setMode} />}
+      {!run.readSha && !another && (!again || (start.mode === "change" && wantsAnswer(words))) && <ModeChoice mode={mode} guessed={guessed} onMode={setMode} />}
       <TextInput
         accessibilityLabel={again ? "What Claude is asked" : "Your reply"}
         autoFocus
