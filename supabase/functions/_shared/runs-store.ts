@@ -1,6 +1,6 @@
 // The Supabase side of RunStore. Deno only. The service role skips row-level
 // security, so every query here filters by user id.
-import { ACTIVE, type RunRow, type RunStore } from "./runs.ts";
+import { ACTIVE, type RunRow, type RunStore, WORKING } from "./runs.ts";
 import type { admin } from "./server.ts";
 
 export const must = <T>({ data, error }: { data: T; error: { message: string } | null }): T => {
@@ -61,8 +61,9 @@ export function runStore(db: ReturnType<typeof admin>): RunStore {
           .update({ handle: p.handle, state: p.state, staged_sha: p.stagedSha, reason: p.reason, note: p.note, log_url: p.logUrl, check_result: p.check })
           .eq("user_id", userId)
           .eq("id", id)
-          // A finished run never changes, so a late status check can't revive it.
-          .in("state", [...ACTIVE]),
+          // A finished run never changes, so a late status check can't revive it. Nor can one take a change that waits
+          // back to work: two may ask GitHub at once, and the slower one still heard that the run goes on.
+          .in("state", p.state && WORKING.includes(p.state) ? [...WORKING] : [...ACTIVE]),
       );
     },
     async move(userId, id, from, to) {
@@ -83,7 +84,11 @@ export function runStore(db: ReturnType<typeof admin>): RunStore {
     async activeFor(userId, prIds) {
       if (!prIds.length) return [];
       const data = must(await rows().select().eq("user_id", userId).in("pr_id", prIds).eq("mode", "change").in("state", [...ACTIVE]));
-      return (data ?? []).map(toRun);
+      const found = (data ?? []).map(toRun);
+      const teams = found.flatMap((run) => (run.state === "staged" && run.teamId ? [run.teamId] : []));
+      if (!teams.length) return found;
+      const working = must(await db.from("teams").select("id").eq("user_id", userId).in("id", teams).in("step", ["coding", "reviewing"]).is("problem", null)) ?? [];
+      return found.map((run) => (run.state === "staged" && working.some((t) => t.id === run.teamId) ? { ...run, teamWorks: true } : run));
     },
   };
 }

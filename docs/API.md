@@ -52,7 +52,7 @@ interface PrSummary {
   role: Role;
   author?: string;            // only for "reviewer"
   updatedAt: string;          // ISO 8601
-  activeRun?: RunView;
+  activeRun?: RunView;         // "running" while a team still works on a finished change; GET /runs/:id has its own state
   muted?: boolean;            // no notifications about it, and nothing in the user's inbox. Missing on one that is on neither list, since there are none anyway
 }
 

@@ -443,7 +443,8 @@ export async function listPrs(
   }
   const page = rows.slice(0, PAGE_SIZE);
   const active = (await deps.runs?.activeFor(user.id, page.map((r) => r.id))) ?? [];
-  const runOf = new Map(active.map((run) => [run.prId, viewOf(run)]));
+  // A change that its team still works on is not ready to read.
+  const runOf = new Map(active.map((run) => [run.prId, viewOf(run.teamWorks ? { ...run, state: "running", note: null } : run)]));
   return {
     items: page.map((row) => ({ ...summary(row, deps.now()), ...(runOf.has(row.id) ? { activeRun: runOf.get(row.id) } : {}) })),
     ...(rows.length > PAGE_SIZE ? { nextCursor: encodeCursor(page[page.length - 1]) } : {}),
