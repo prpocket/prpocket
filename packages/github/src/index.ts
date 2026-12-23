@@ -8,6 +8,7 @@ import type { ForkInspector } from "../../agents/src/setup.ts";
 import type { JobStep } from "../../agents/src/stages.ts";
 import { ASSIGNED_QUERY, type AssignedIssues, manyMentionsQuery, mentionSearch, type TicketOf, toAssigned, toManyMentions } from "./assigned.ts";
 import { filterBy, type IssueFilter, type IssuePage, ISSUES_QUERY, toIssuePage, type Board, BOARD_QUERY, countsQuery, type ProjectCounts, toBoard, toCounts } from "./board.ts";
+import { MERGED_QUERY, type MergedPulls, mergedSearch, RELEASE_QUERY, type ReleaseBase, toMergedPulls, toReleaseBase } from "./changes.ts";
 import { type Conversation, CONVERSATIONS_QUERY, RESOLVE, THREAD_QUERY, toConversation, toThread, UNRESOLVE } from "./conversations.ts";
 import type { LineComment } from "./diff-lines.ts";
 import { type Glance, glanceQuery, toGlance } from "./glance.ts";
@@ -823,6 +824,17 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     if (data?.repository) return toBoard(data.repository, first);
     if (errors?.some((e) => e.type === "NOT_FOUND")) return null;
     throw graphQLFailure(errors, headers);
+  }
+
+  /** A project's latest release, and the branch it is made from. Null when there is no such project, or the user can't see it. */
+  async getReleaseBase(owner: string, repo: string): Promise<ReleaseBase | null> {
+    const found = await this.repository(RELEASE_QUERY, { owner, repo });
+    return found && toReleaseBase(found);
+  }
+
+  /** Pull requests merged into a branch since then: the 100 that were opened last, and how many there are. */
+  async listMerged(owner: string, repo: string, branch: string, since: string): Promise<MergedPulls> {
+    return toMergedPulls((await this.query(MERGED_QUERY, { search: mergedSearch(owner, repo, branch, since) })) as Record<string, unknown>);
   }
 
   /** Open issues, newest first. Null when there is no such project, or the user can't see it. */

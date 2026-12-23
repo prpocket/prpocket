@@ -307,6 +307,26 @@ A user can add up to 20 public projects and see everything open in each. Only th
 
 Opening a pull request from a project stores it like the others, so all of `/prs/:id` works, but it is on neither list. It is forgotten 30 days after it was last opened, unless GitHub puts it on a list first.
 
+### Release notes
+
+`GET /projects/:owner/:repo/changes` lists what was merged into the default branch since the latest release, for any public project. It only reads: nothing is stored or posted.
+
+```ts
+interface ReleaseNotes {
+  owner: string; repo: string;
+  release?: { tag: string; url: string };   // missing: no release yet, so it is about the last 30 days
+  since: string;
+  total: number;              // the groups have at most 100 of them
+  groups: { title: string; pulls: { number, title, url, author }[] }[];   // only those with something in them
+  thanks: string[];           // logins, without bots
+  markdown: string;           // all of it, ready to paste. Empty when nothing was merged
+}
+```
+
+- Drafts and pre-releases don't count as a release. `since` is the time of the release's commit, so what was merged before it was published isn't lost.
+- The groups are "New", "Fixed", "Docs", "Dependencies and upkeep" and "Other", by the start of the title (`fix: …`), then by the labels.
+- Titles are other people's text. In `markdown` they are escaped, so they can't add links, pictures or mentions.
+
 ### Looking after a project
 
 These need a role on the project, which the backend reads from GitHub each time. They also need PRPocket's GitHub App on the project; without it GitHub refuses, and the answer is `setup_incomplete`. Each works for any public project, added or not.
@@ -434,6 +454,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `DELETE /projects/:owner/:repo` | | `204` |
 | `GET /projects/:owner/:repo?after=` | | `Board` |
 | `GET /projects/:owner/:repo/issues?after=&filter=` | | `{ total, issues, next? }`: 30 at a time, newest first. `filter=free` leaves out issues with an assignee, `filter=starter` keeps those labelled for newcomers |
+| `GET /projects/:owner/:repo/changes` | | `ReleaseNotes`. See [Release notes](#release-notes) |
 | `POST /projects/:owner/:repo/pulls/:number` | | `{ id }`: makes the pull request available under `/prs/:id`. Only for added projects |
 | `POST /projects/:owner/:repo/issues/:number` | | `{ id }`: makes the issue available under `/issues/:id`. Only for added projects |
 | `GET /projects/:owner/:repo/tickets?after=&filter=` | | `{ jira: JiraView \| null, tickets: TicketCard[], total?, next? }`: Jira tickets that aren't done, 30 at a time, newest first. `filter=free` keeps those nobody has. `jira` is null when none is known. Only for added projects, as are the next three |

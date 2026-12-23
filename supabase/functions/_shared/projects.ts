@@ -132,10 +132,10 @@ export async function visitPull(store: Pick<ProjectStore, "visit">, github: Pick
   return store.visit(user.id, role, { owner: nowOwner, repo: nowRepo, number, title: pull.title, url: pull.url, updatedAt: pull.updatedAt, ...(pull.author ? { author: pull.author } : {}) });
 }
 
-export type ProjectRoute = { name: "list" } | { name: "assigned" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "issues"; after: string | null; filter: string | null } & ProjectRef) | ({ name: "add" | "remove" } & ProjectRef) | ({ name: "open" | "openIssue" | "labels" | "changeLabels"; number: number } & ProjectRef)
+export type ProjectRoute = { name: "list" } | { name: "assigned" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "issues"; after: string | null; filter: string | null } & ProjectRef) | ({ name: "add" | "remove" | "changes" } & ProjectRef) | ({ name: "open" | "openIssue" | "labels" | "changeLabels"; number: number } & ProjectRef)
   | ({ name: "tickets"; after: string | null; filter: string | null } & ProjectRef) | ({ name: "openTicket"; key: string } & ProjectRef) | ({ name: "connectJira" | "disconnectJira" | "jiraPeople" | "setJiraPerson" } & ProjectRef);
 
-/** `/projects`, `/projects/assigned`, `/projects/:owner/:repo`, and `/pulls/:number`, `/issues/:number`, `/labels/:number`, `/tickets/:key`, `/jira`, `/jira/people` or `/jira/me` after that. */
+/** `/projects`, `/projects/assigned`, `/projects/:owner/:repo`, and `/changes`, `/pulls/:number`, `/issues/:number`, `/labels/:number`, `/tickets/:key`, `/jira`, `/jira/people` or `/jira/me` after that. */
 export function projectRoute(method: string, url: string): ProjectRoute {
   const { pathname, searchParams } = new URL(url);
   const parts = pathname.split("/").filter(Boolean);
@@ -150,6 +150,7 @@ export function projectRoute(method: string, url: string): ProjectRoute {
   if (method === "GET" && repo && kind === "issues" && !number) {
     return { name: "issues", owner, repo, after: searchParams.get("after"), filter: searchParams.get("filter") };
   }
+  if (method === "GET" && repo && kind === "changes" && !number) return { name: "changes", owner, repo };
   if (method === "POST" && (kind === "pulls" || kind === "issues") && /^\d{1,9}$/.test(number ?? "") && !extra) {
     return { name: kind === "pulls" ? "open" : "openIssue", owner, repo, number: Number(number) };
   }

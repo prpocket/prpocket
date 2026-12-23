@@ -6,6 +6,7 @@ import { requireUser, startGitHub, userGitHub } from "../_shared/context.ts";
 import { toApiError } from "../_shared/inbox.ts";
 import { manage, manageRoute } from "../_shared/manage.ts";
 import { addProject, getBoard, listIssues, listProjects, openPull, type ProjectDeps, projectRoute, removeProject } from "../_shared/projects.ts";
+import { getReleaseNotes } from "../_shared/release-notes.ts";
 import { openIssue, startedView } from "../_shared/issues.ts";
 import { publicJira } from "../_shared/jira.ts";
 import { connectJira, disconnectJira, listTickets, openTicket } from "../_shared/tickets.ts";
@@ -40,6 +41,7 @@ serve(async (request) => {
     if (to.name === "setJiraPerson") return json(await setJiraPerson(assigned, user, to, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "board") return json(await getBoard(deps, to, to.after));
     if (to.name === "issues") return json(await listIssues(deps, to, to.after, to.filter));
+    if (to.name === "changes") return json(await getReleaseNotes({ github }, to));
     if (to.name === "add") return json(await addProject(deps, user, to));
     if (to.name === "open") return json(await openPull(deps, user, to, to.number));
     if (to.name === "openIssue") {
