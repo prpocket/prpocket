@@ -126,6 +126,22 @@ test("a branch is deleted only while it is at the expected commit", async () => 
   assert.equal(writes(moved.calls).length, 0);
 });
 
+test("an answer that breaks off counts as no answer", async () => {
+  const cut = async () => new Response(new ReadableStream({ start: (c) => c.error(new Error("aborted")) }));
+  const client = new GitHubRest({ token: "t", fetch: cut as unknown as typeof fetch, retryDelayMs: 0 });
+  await assert.rejects(() => client.postComment({ owner: "up", repo: "app", number: 1 }, "hi"), (e: unknown) => e instanceof GitHubError && e.status === 0);
+});
+
+test("a fork is found also when the project has a new name, and a copy of something else is not one", async () => {
+  const world = (parent: string) => fake(({ url }) => ({ json: url.endsWith("/me/app") ? { name: "app", owner: { login: "me" }, parent: { full_name: parent } } : { full_name: "new/app" } }));
+  const mine = { owner: "me", repo: "app" };
+  const known = world("Up/app");
+  assert.deepEqual(await known.client.findFork({ owner: "up", repo: "app" }, "me"), mine);
+  assert.equal(known.calls.length, 1);
+  assert.deepEqual(await world("new/app").client.findFork({ owner: "up", repo: "app" }, "me"), mine);
+  assert.equal(await world("other/app").client.findFork({ owner: "up", repo: "app" }, "me"), null);
+});
+
 test("a read with no answer gets one more try", async () => {
   const silent = fake(() => { throw new GitHubError("GitHub did not answer", 0); });
   await assert.rejects(() => silent.client.getDefaultBranch("me", "app"), /did not answer/);
