@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { canCompare, facts, inOrder, onlyIn, otherLine, sameChange, type Try } from "./tries.ts";
+import { canCompare, facts, inOrder, namesOf, onlyIn, otherLine, sameChange, type Try } from "./tries.ts";
 import type { RunView } from "./types.ts";
 
 const run = (more: Partial<RunView>): RunView => ({ id: "a", state: "staged", mode: "change", instruction: "x", createdAt: "2026-12-23T10:00:00Z", ...more });
@@ -36,4 +36,17 @@ test("two tries can be compared once both are finished, the older one first", ()
   assert.match(otherLine(run({ state: "running", other: { ...other, state: "aside" } })), /comes back/);
   const [a, b] = [run({}), run(other)];
   assert.deepEqual(inOrder(b, a).map((r) => r.id), ["a", "b"]);
+});
+
+test("tries by two AIs go by their names, two by the same one by their order", () => {
+  const [mine, its] = [run({}), run({ id: "b", agent: "gemini", model: "stronger" })];
+  assert.deepEqual(namesOf(mine, its).map((n) => n.said), ["Claude's try", "Gemini's try"]);
+  assert.deepEqual(namesOf(its, its).map((n) => n.title), ["First try", "Second try"]);
+  const model = facts(attempt([]), attempt([], { agent: "gemini", model: "stronger" }))[0];
+  assert.deepEqual(model.values, ["Claude, automatic", "Gemini, stronger"]);
+  const line = (state: RunView["state"], other: RunView["state"]) => otherLine(run({ state, other: { id: "b", state: other, agent: "gemini", createdAt: its.createdAt } }));
+  assert.match(line("aside", "running"), /^Gemini is working/);
+  assert.match(line("running", "aside"), /^Gemini's try is kept/);
+  assert.match(line("aside", "staged"), /^Claude's try is set aside\. Compare it with Gemini's/);
+  assert.match(line("staged", "aside"), /^Claude and Gemini each/);
 });

@@ -1,4 +1,5 @@
 // Two tries at the same task, side by side in words.
+import { type Agent, agentOf } from "../agents.ts";
 import { TESTS_LABEL } from "./history.ts";
 import { isActive } from "./logic.ts";
 import { modelLabel } from "./models.ts";
@@ -15,9 +16,30 @@ export const canCompare = (run: RunView): boolean => {
   return run.other !== undefined && finished(run.state) && finished(run.other.state);
 };
 
+/** Who did them, or null when it was the same AI twice: only their order tells those apart. */
+export function rivals(first: Pick<RunView, "agent">, second: Pick<RunView, "agent">): [Agent, Agent] | null {
+  const [a, b] = [agentOf(first), agentOf(second)];
+  return a.id === b.id ? null : [a, b];
+}
+
+/** What to call each, as a title and within a sentence. */
+export function namesOf(first: RunView, second: RunView): { title: string; said: string }[] {
+  const two = rivals(first, second);
+  if (two) return two.map(({ name }) => ({ title: `${name}'s try`, said: `${name}'s try` }));
+  return [{ title: "First try", said: "the first try" }, { title: "Second try", said: "the second try" }];
+}
+
 /** What the page of one try says about the other. */
-export function otherLine({ state, other }: RunView): string {
+export function otherLine(run: RunView): string {
+  const { state, other } = run;
   if (!other) return "";
+  const two = rivals(run, other);
+  if (two) {
+    const [mine, its] = two.map((a) => a.name);
+    if (state !== "staged" && state !== "aside") return `${its}'s try is kept. It comes back if this one fails or you discard it.`;
+    if (isActive(other.state) && other.state !== "staged") return `${its} is working on another try. You can compare them when it is done.`;
+    return state === "aside" ? `${mine}'s try is set aside. Compare it with ${its}'s, then push the better one.` : `${mine} and ${its} each made a change. Compare them, then push the better one.`;
+  }
   if (state !== "staged" && state !== "aside") return "Your first try is kept. It comes back if this one fails or you discard it.";
   if (isActive(other.state) && other.state !== "staged") return "Another try is being worked on. You can compare them when it is done.";
   return state === "aside" ? "This one is set aside. Compare it with the other, then push the better one." : "You have two tries. Compare them, then push the better one.";
@@ -39,9 +61,12 @@ export function facts(first: Try, second: Try): { label: string; values: [string
     const values: [string, string] = [value(first), value(second)];
     return { label, values, same: values[0] === values[1] };
   };
+  const two = rivals(first.run, second.run);
+  // "Stronger" is another model with each AI.
+  const model = ({ run }: Try) => (two ? `${agentOf(run).name}, ${(modelLabel(run) ?? "Automatic").toLowerCase()}` : (modelLabel(run) ?? "Automatic"));
   const lines = ({ diff }: Try) => diff.files.reduce(([a, d], f) => [a + f.additions, d + f.deletions], [0, 0]);
   return [
-    row("Model", ({ run }) => modelLabel(run) ?? "Automatic"),
+    row("Model", model),
     row("Done of what you asked", ({ run }) => asked(run)),
     row("Tests", ({ run }) => (run.report?.tests ? TESTS_LABEL[run.report.tests.result].replace("Tests ", "") : "Not said")),
     row("To check", ({ run }) => String(run.report?.unsure.length ?? 0)),

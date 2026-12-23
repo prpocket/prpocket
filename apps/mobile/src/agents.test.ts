@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AGENT_IDS, AGENTS as SERVER, TAKES_AGENT } from "../../../packages/agents/src/agents.ts";
-import { AGENT_LIST, AGENTS, agentOf, readAgent, setupFor } from "./agents.ts";
+import { AGENT_LIST, AGENTS, agentOf, readAgent, rivalOf, setupFor } from "./agents.ts";
 import { ease, type Glow, glowImage } from "./glow.ts";
 import { onlyAnswered, runLabel, saidOf } from "./inbox/logic.ts";
 import { badKey, modelHint } from "./inbox/models.ts";
@@ -39,6 +39,16 @@ test("a repository is ready for an agent once its key is there and the workflow 
   assert.equal(setupFor(setup({ agents: ["gemini"], checks: [{ id: "actions", status: "missing", message: "" }] }), "gemini").ready, false);
 });
 
+test("another try is offered to a different AI that is ready there", () => {
+  const all = setup({ agents: ["claude", "codex", "gemini"] });
+  assert.equal(rivalOf("claude", "claude", all), "codex");
+  assert.equal(rivalOf("claude", "gemini", all), "gemini", "the user's own goes first");
+  assert.equal(rivalOf("codex", "codex", all), "claude");
+  assert.equal(rivalOf("claude", "claude", setup()), "claude", "no other has a key");
+  assert.equal(rivalOf("codex", "codex", setup()), "claude");
+  assert.equal(rivalOf("claude", "claude", undefined), "claude", "not known yet");
+});
+
 test("a run is told about by whoever did it", () => {
   assert.equal(runLabel({ state: "running", mode: "change", agent: "codex" }), "Codex is working");
   assert.equal(runLabel({ state: "running", mode: "ask", agent: "gemini" }), "Gemini is reading the code");
@@ -72,6 +82,19 @@ test("the server hears about the agent, except when it is Claude", async () => {
     await source(agent).startRun("a", "Fix it", "k");
   }
   assert.deepEqual(asked, [["/prs/a", undefined], ["/prs/a/runs", undefined], ["/prs/a?agent=codex", undefined], ["/prs/a/runs", "codex"]]);
+});
+
+test("another try names its own AI, whichever one the user chose", async () => {
+  const sent: unknown[] = [];
+  const source = httpPrSource({
+    supabaseUrl: "https://x", getToken: async () => "t", agent: () => "codex",
+    fetch: (async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(init.body as string).agent);
+      return Response.json({ id: "r", state: "queued" });
+    }) as typeof fetch,
+  });
+  for (const agent of ["gemini", "claude", undefined] as const) await source.startRun("a", "Fix it", "k", { another: true, agent });
+  assert.deepEqual(sent, ["gemini", undefined, "codex"]);
 });
 
 test("the glow goes from one colour to the other without a jump", () => {
