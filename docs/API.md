@@ -166,6 +166,7 @@ interface RunView {
   about?: RunAbout;           // missing only when it is no longer known
   branch?: string;            // where a push goes; not for someone else's PR
   follows?: string;           // the earlier run it continues, whether or not it replaces it
+  references?: number;        // how many pictures went along; they are deleted once it ends
   createdAt: string;
 }
 
@@ -213,6 +214,17 @@ The agents are `claude`, `codex` and `gemini` (`packages/agents/src/agents.ts`).
 - Codex and Gemini need version 8 of the workflow. An older copy gets `setup_incomplete`.
 - They can't merge. The app doesn't offer them a merge conflict, and the workflow tells them to change nothing and say so. Only Claude resolves conflicts.
 - A follow-up may use another agent than the run it replies to.
+
+### Pictures and videos
+
+A task can have up to 6 pictures and one video. The phone makes small JPEGs of them: at most 1600 pixels a side, drawn anew so that no location stays in them, and up to 8 moments of the video. The video itself is never uploaded.
+
+1. When the user sends the task, the app uploads each with `POST /references`: `{ data }` is the JPEG as base64, at most 1,400,000 characters, and `frame: true` marks a moment of a video. The answer is its id. Per user, the newest 28 that no run uses are kept.
+2. `references` in the body that starts a run names up to 14 of them, in any order: the AI gets them in the order they were uploaded. The backend ties them to the run. If one is gone, nothing starts (`invalid_request`), and after any other failure they can be used again.
+3. The workflow only learns how many there are. Its job asks for them with `POST /references/fetch`, a body `{ run }` and a token that GitHub signs for that job. The backend checks the signature, issuer, audience and expiry, and that the token names the run's repository, `prpocket-fix.yml`, a start by hand or by the app, and the user themselves. It then asks GitHub what that workflow run is called, which ties it to this run. Any other caller gets the same `not_found`.
+4. They are deleted when the run ends or is discarded, with the run or the account, and by a timer after 23 hours at the latest.
+
+They need version 9 of the workflow (an older copy gets `setup_incomplete`), and can't go along on someone else's pull request (`invalid_request`).
 
 ### Choice of model
 
@@ -281,7 +293,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `PUT /prs/:id/mute` | `{ muted: boolean }` | `{ muted }`: stops the notifications about it, or starts them again. See [Choosing](#choosing-what-to-hear-about) |
 | `POST /prs/:id/setup` | | `{ url, check }`: opens (or finds) a PR in the fork that adds the workflow; `check` is the command the AI will run, or null |
 | `POST /prs/:id/update-branch` | | `{ updated }`: merges the original project's base branch into the PR branch, as the user. Refused while a run is working on the PR |
-| `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows?, model?, agent?, another? }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups). `model`: see [Choice of model](#choice-of-model) |
+| `POST /prs/:id/runs` | `{ instruction, requestKey, includeFailures?, mode?, follows?, model?, agent?, another?, references?: id[] }` | `RunView`. `includeFailures: true` adds the failing checks' output to the instruction. `mode: "ask"` only asks. `follows` is the run this replies to. See [Questions and follow-ups](#questions-and-follow-ups). `model`: see [Choice of model](#choice-of-model). `references`: see [Pictures and videos](#pictures-and-videos) |
 | `GET /projects` | | `{ items: ProjectView[], suggestions: { owner, repo }[], issues: { id, owner, repo, number, title, url }[] }`: `issues` are those a run was started on. A Jira ticket among them has its key in `ticket` |
 | `PUT /projects/:owner/:repo` | | `ProjectView`. `not_found` when it is private or doesn't exist |
 | `DELETE /projects/:owner/:repo` | | `204` |
@@ -328,6 +340,8 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /runs/:id/confirm` | `{ stagedSha, oneCommit? }` | `RunView` |
 | `POST /runs/:id/discard` | | `RunView` (gives up on a run; the PR is untouched) |
 | `POST /runs/:id/keep` | | `RunView`: makes a try that was set aside the current one, and sets the other aside. `run_active` while the AI is still working on the other |
+| `POST /references` | `{ data, frame?: boolean }` | `201` `{ id }`: keeps a picture for the next run. See [Pictures and videos](#pictures-and-videos) |
+| `POST /references/fetch` | `{ run }` | `{ files: { data, frame? }[] }`. Only for the job of that run, which sends GitHub's token instead of a session |
 | `PUT /me/anthropic-key` | `{ key }` | `204` |
 | `DELETE /me/anthropic-key` | | `204` |
 | `PUT /me/push-token` | `{ expoToken }` | `{ welcome: "sent" \| "failed" \| "not_needed" }`: sends notifications to this phone, starting with one that shows they arrive |
