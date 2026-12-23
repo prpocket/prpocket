@@ -12,7 +12,8 @@ export function TabBar({ tabs }: { tabs: Tab[] }) {
         <NativeTabs.Trigger key={tab.name} name={tab.name} accessibilityLabel={spokenTitle(tab)}>
           <NativeTabs.Trigger.Icon sf={tab.sf} />
           <NativeTabs.Trigger.Label>{tab.title}</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Badge hidden={!tab.count}>{String(tab.count ?? "")}</NativeTabs.Trigger.Badge>
+          {/* With any text at all the badge shows, also when it is hidden. */}
+          <NativeTabs.Trigger.Badge hidden={!tab.count}>{tab.count ? String(tab.count) : ""}</NativeTabs.Trigger.Badge>
         </NativeTabs.Trigger>
       ))}
     </NativeTabs>
