@@ -6,12 +6,14 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AgentPicker } from "../AgentPicker";
 import { useAuth } from "../auth/AuthProvider";
 import { Button } from "../Button";
+import { chooseMode, useMode } from "../mode";
+import { ModePicker } from "../ModePicker";
 import { Screen } from "../page";
 import { useTheme } from "../theme";
 import { Card, Icon, type IconName, text, TextButton, markColor, isAgents } from "../ui";
 import { noteWelcomed } from "../welcome";
 
-const CARDS: { icon: IconName; title: string; points: [IconName, string, string][]; /** The choice of the AI goes above the points. */ picks?: boolean }[] = [
+const CARDS: { icon: IconName; title: string; points: [IconName, string, string][]; /** A choice that goes above the points. */ picks?: "ai" | "mode" }[] = [
   {
     icon: "inbox",
     title: "See whose turn it is",
@@ -24,7 +26,7 @@ const CARDS: { icon: IconName; title: string; points: [IconName, string, string]
   {
     icon: "sparkle-fill",
     title: "Which AI do you use?",
-    picks: true,
+    picks: "ai",
     points: [["key", "Your own key", "You save it in your GitHub, never here. You can choose another AI in Settings at any time."]],
   },
   {
@@ -38,11 +40,9 @@ const CARDS: { icon: IconName; title: string; points: [IconName, string, string]
   },
   {
     icon: "rocket",
-    title: "Where to start",
-    points: [
-      ["code", "Contributing", "Open one of your pull requests to see its next step. Or add a project and pick an issue marked “Free to take”."],
-      ["people", "Looking after a project", "Add it to see its open pull requests by whose turn it is. The AI can explain one before you review it."],
-    ],
+    title: "How do you mostly work?",
+    picks: "mode",
+    points: [["arrow-switch", "Both is fine", "Switch with one tap at the top of the first tab, or in your profile. What waits on the other side is counted there."]],
   },
 ];
 
@@ -51,6 +51,7 @@ export default function WelcomeScreen() {
   const theme = useTheme();
   const { session } = useAuth();
   const userId = session?.user.id;
+  const mode = useMode();
   const [step, setStep] = useState(0);
   // Opening it is enough: closing it halfway must not bring it back.
   useEffect(() => {
@@ -59,6 +60,11 @@ export default function WelcomeScreen() {
 
   const card = CARDS[step];
   const last = step === CARDS.length - 1;
+  /** What the last card shows counts as the answer, also when nothing was tapped. */
+  const finish = (to: "/" | "/projects") => {
+    chooseMode(mode);
+    router.dismissTo(to);
+  };
   return (
     <Screen>
       <SafeAreaView style={styles.screen}>
@@ -73,7 +79,8 @@ export default function WelcomeScreen() {
           <Text accessibilityRole="header" accessibilityLabel={`${card.title}. Card ${step + 1} of ${CARDS.length}`} style={[styles.title, { color: theme.text }]}>
             {card.title}
           </Text>
-          {card.picks && <AgentPicker />}
+          {card.picks === "ai" && <AgentPicker />}
+          {card.picks === "mode" && <ModePicker />}
           <Card>
             {card.points.map(([icon, name, explained]) => (
               <View key={name} accessible style={styles.point}>
@@ -93,8 +100,8 @@ export default function WelcomeScreen() {
         </View>
         {last ? (
           <>
-            <Button icon="repo" label="Add a project" onPress={() => router.dismissTo("/projects")} />
-            <Button kind="quiet" label="Go to my pull requests" onPress={() => router.dismissTo("/")} />
+            <Button icon="repo" label="Add a project" onPress={() => finish("/projects")} />
+            <Button kind="quiet" label={mode === "maintaining" ? "See what waits for my review" : "Go to my pull requests"} onPress={() => finish("/")} />
           </>
         ) : (
           <Button label="Next" onPress={() => setStep(step + 1)} />
