@@ -50,6 +50,8 @@ export const samplePrSource: PrSource = {
   getFiles: noDetails,
   squash: noDetails,
   submitReview: noDetails,
+  replyTo: noDetails,
+  setResolved: noDetails,
   getCheckup: noDetails,
   listProjects: async () => ({ items: [], suggestions: [] }),
   addProject: noDetails,

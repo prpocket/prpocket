@@ -8,6 +8,7 @@ import { AskSheet } from "../../inbox/AskSheet";
 import { Badges } from "../../inbox/Badges";
 import { CheckupCard } from "../../inbox/CheckupCard";
 import { ClaudeBar } from "../../inbox/ClaudeBar";
+import type { Talk } from "../../inbox/ConversationActions";
 import { ConversationCard } from "../../inbox/ConversationCard";
 import { Dock, DockBar } from "../../inbox/DockBar";
 import { ApiError } from "../../inbox/http";
@@ -46,6 +47,7 @@ export default function PrScreen() {
   const [words, setWords] = useState("");
   const [attached, setAttached] = useState<Attachment[]>([]);
   const [showAll, setShowAll] = useState(false);
+  const [replies, setReplies] = useState<Record<string, string>>({});
   /** Ids of the ticked conversations, or null when the user isn't picking. */
   const [picked, setPicked] = useState<string[] | null>(null);
   const login = useLogin();
@@ -246,6 +248,7 @@ export default function PrScreen() {
             all={conversations}
             open={open}
             now={now}
+            talk={{ pr: detail, replies, onReply: (conversation, body) => setReplies((all) => ({ ...all, [conversation]: body })), onChanged: load }}
             showAll={showAll}
             onShowAll={setShowAll}
             picked={canAsk ? picked : null}
@@ -431,6 +434,7 @@ interface CommentsProps {
   all: Conversation[];
   open: Conversation[];
   now: number;
+  talk: Talk;
   showAll: boolean;
   onShowAll: (all: boolean) => void;
   picked: string[] | null;
@@ -439,7 +443,7 @@ interface CommentsProps {
   onAsk?: (a: Attachment) => void;
 }
 
-function Comments({ all, open, now, showAll, onShowAll, picked, onPicked, onAsk }: CommentsProps) {
+function Comments({ all, open, now, talk, showAll, onShowAll, picked, onPicked, onAsk }: CommentsProps) {
   const theme = useTheme();
   if (all.length === 0) return <Empty icon="comment" label="No comments yet" />;
   const filtered = open.length < all.length;
@@ -479,6 +483,7 @@ function Comments({ all, open, now, showAll, onShowAll, picked, onPicked, onAsk 
             key={c.id}
             conversation={c}
             now={now}
+            talk={talk}
             onAsk={onAsk && attachment ? () => onAsk(attachment) : undefined}
             pick={picked && attachment ? { on, toggle: () => onPicked(on ? picked.filter((id) => id !== c.id) : [...picked, c.id]) } : undefined}
           />

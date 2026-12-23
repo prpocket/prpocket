@@ -46,6 +46,20 @@ test("refresh posts, and tolerates the once-a-minute limit only", async () => {
   await assert.rejects(source(fail(502, "github_error")).prs.refresh(), { code: "github_error" });
 });
 
+test("line comments are only sent when there are any, and a conversation's id is encoded", async () => {
+  const { prs, calls } = source(() => Response.json({ url: "https://github.com/octocat/notes-app/pull/7" }));
+  await prs.submitReview("p1", "approve", "", "sha");
+  const comments = [{ path: "a.ts", line: 4, side: "RIGHT" as const, body: "Why?" }];
+  await prs.submitReview("p1", "comment", "", "sha", comments);
+  await prs.replyTo("p1", "T=1", "Done");
+  await prs.setResolved("p1", "T=1", true);
+  assert.deepEqual(calls.map((c) => JSON.parse(String(c.init?.body))), [
+    { event: "approve", body: "", headSha: "sha" }, { event: "comment", body: "", headSha: "sha", comments }, { body: "Done" }, { resolved: true },
+  ]);
+  assert.match(calls[2].url, /\/prs\/p1\/conversations\/T%3D1\/reply$/);
+  assert.match(calls[3].url, /\/prs\/p1\/conversations\/T%3D1\/resolve$/);
+});
+
 test("reports a network failure", async () => {
   const { prs } = source(() => {
     throw new TypeError("offline");

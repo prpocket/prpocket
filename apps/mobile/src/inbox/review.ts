@@ -1,4 +1,5 @@
 // Reading and reviewing a pull request: conversations, the checkup, and what a review says before it is posted.
+import { countComments } from "./draft.ts";
 import { type Attachment, buildInstruction, MAX_INSTRUCTION, plainText } from "./logic.ts";
 import type { CheckupItem, PrFiles, PrSummary, PrThread, ReviewEvent } from "./types.ts";
 
@@ -12,6 +13,10 @@ export interface Conversation {
   /** Missing when GitHub did not say, and for general comments. */
   resolved?: boolean;
   outdated: boolean;
+  /** Its id on GitHub, when the backend sent it. */
+  thread?: string;
+  canReply: boolean;
+  canResolve: boolean;
 }
 
 const latest = (c: Conversation): number => Date.parse(c.comments[c.comments.length - 1].at);
@@ -31,6 +36,9 @@ export function groupComments(threads: readonly PrThread[]): Conversation[] {
       comments,
       resolved: comments.find((c) => c.resolved !== undefined)?.resolved,
       outdated: comments.some((c) => c.outdated),
+      thread: comments.find((c) => c.thread)?.thread,
+      canReply: comments.some((c) => c.canReply),
+      canResolve: comments.some((c) => c.canResolve),
     }))
     .sort((a, b) => latest(b) - latest(a));
 }
@@ -104,8 +112,8 @@ export function approvalWarnings({ files, truncated }: Pick<PrFiles, "files" | "
   ];
 }
 
-/** GitHub refuses the last two without text. */
-export const needsText = (event: ReviewEvent): boolean => event !== "approve";
+/** What GitHub refuses without text. Comments on lines are enough for a review that decides nothing. */
+export const needsText = (event: ReviewEvent, onLines = 0): boolean => event === "request_changes" || (event === "comment" && onLines === 0);
 
 export const REVIEW_ACTION: Record<ReviewEvent, { label: string; ask: string; done: string }> = {
   approve: { label: "Approve", ask: "Approve", done: "You approved this pull request" },
@@ -113,9 +121,10 @@ export const REVIEW_ACTION: Record<ReviewEvent, { label: string; ask: string; do
   comment: { label: "Comment", ask: "Comment on", done: "Your comment is posted" },
 };
 
-export function confirmReview(event: ReviewEvent, pr: Pick<PrSummary, "owner" | "repo" | "number" | "title">, files: Pick<PrFiles, "files" | "truncated">) {
+export function confirmReview(event: ReviewEvent, pr: Pick<PrSummary, "owner" | "repo" | "number" | "title">, files: Pick<PrFiles, "files" | "truncated">, onLines = 0) {
+  const what = onLines > 0 ? `Your review and its ${countComments(onLines)} on lines are` : "Your review is";
   return {
     title: `${REVIEW_ACTION[event].ask} ${pr.owner}/${pr.repo} #${pr.number}?`,
-    message: [`"${pr.title}"`, ...(event === "approve" ? approvalWarnings(files) : []), "Your review is posted publicly on GitHub as you."].join("\n\n"),
+    message: [`"${pr.title}"`, ...(event === "approve" ? approvalWarnings(files) : []), `${what} posted publicly on GitHub as you.`].join("\n\n"),
   };
 }
