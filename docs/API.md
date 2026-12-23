@@ -209,6 +209,7 @@ There is no merge endpoint, by design.
 Rules:
 - `requestKey` is a UUID made by the phone. Repeating a request returns the same run, so a retry never starts Claude twice.
 - One active run per PR or issue.
+- When GitHub's answer to a push is lost, the backend looks at the branch. If that doesn't settle it, the message says to look on GitHub first, and nothing is sent again by itself.
 - `confirm` moves the branch only if the staging branch is still at the `stagedSha` the user reviewed, and the PR branch hasn't moved. It never forces, with one exception: `oneCommit: true`, chosen by the user on the confirm step, replaces the branch's history with a single commit holding exactly the reviewed files. That and `squash` are the only places history is rewritten. They name the commit they expect to replace, so newer work is never overwritten, and are refused when someone else's commits would lose their author. Otherwise the branch gets one new commit made by the user, with exactly the reviewed files, so Claude is not its author.
 - When Claude merged the project's base branch, `merge` is set and `files` has only the files where the result differs from putting both sides together. `otherFiles` counts the rest. If that can't be told for certain, every file is listed.
 - A diff with `truncated: true` or a file without `patch` must link to GitHub before Confirm is offered.
