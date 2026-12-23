@@ -53,7 +53,7 @@ function setup() {
     replaced: [] as unknown[],
   };
   const github = {
-    getPull: async () => ({ open: true, headSha: "a1", baseBranch: "dev", head: { owner: "me", repo: "r", branch: world.prBranch } }),
+    getPull: async () => ({ open: true, title: "Fix dates", headSha: "a1", baseBranch: "dev", head: { owner: "me", repo: "r", branch: world.prBranch } }),
     getLogin: async () => "me",
     findFork: async () => world.fork,
     listChecks: async () => [],
@@ -408,4 +408,40 @@ test("without a fork there is nowhere to read", async () => {
   world.fork = null;
   await assert.rejects(startRun(deps, "u", PR, { ...body, mode: "ask" }), { code: "setup_incomplete", message: /Fork up\/r/ });
   assert.equal(world.started, 0);
+});
+
+test("a finished change is kept when GitHub no longer lists its run", async () => {
+  const { deps, world, later } = await staged();
+  world.run = null;
+  later(100 * 86_400_000);
+  assert.equal((await getRun(deps, "u", ID)).state, "staged");
+});
+
+test("a run left alone for days is settled when it is looked at again", async () => {
+  const { deps, stage, later } = setup();
+  await startRun(deps, "u", PR, body);
+  const github = await deps.github();
+  let around: string | undefined;
+  const find = github.findWorkflowRun;
+  github.findWorkflowRun = async (query) => {
+    around = query.around;
+    return find(query);
+  };
+  await getRun(deps, "u", ID);
+  assert.equal(around, undefined);
+  stage();
+  later(5 * 86_400_000);
+  assert.equal((await getRun(deps, "u", ID)).state, "staged");
+  assert.equal(around, "2026-12-22T10:00:00.000Z", "newer runs may have pushed it off the first page");
+});
+
+test("a run whose repository is gone ends after a day, not before", async () => {
+  const { deps, later } = setup();
+  await startRun(deps, "u", PR, body);
+  (await deps.github()).findWorkflowRun = async () => { throw new GitHubError("Not Found", 404); };
+  later(3_600_000);
+  await assert.rejects(getRun(deps, "u", ID), { status: 404 });
+  later(86_400_000);
+  const view = await getRun(deps, "u", ID);
+  assert.deepEqual([view.state, view.about], ["failed", { kind: "pr", owner: "up", repo: "r", number: 1, title: "Fix dates" }]);
 });

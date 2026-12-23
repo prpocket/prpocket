@@ -96,6 +96,8 @@ export interface GitHubClient {
     repo: string;
     workflow: string;
     title: string;
+    /** When it was started, to find one that is not among the newest. */
+    around?: string;
   }): Promise<WorkflowRun | null>;
   /** The steps of a run's job so far. Empty until a machine picks it up. */
   getRunSteps(owner: string, repo: string, runId: number): Promise<JobStep[]>;
@@ -182,13 +184,15 @@ export class ClaudeWorkflowAdapter implements AgentAdapter {
     return { adapter: this.name, runId, head: { ...home, branch }, beforeSha: sha, mode: "ask", pull };
   }
 
-  async status(run: RunHandle): Promise<RunStatus> {
+  /** `startedAt` is for a run that is not new any more: many others may have run since. */
+  async status(run: RunHandle, startedAt?: string): Promise<RunStatus> {
     const { head } = run;
     const found = await this.github.findWorkflowRun({
       owner: head.owner,
       repo: head.repo,
       workflow: FIX_WORKFLOW,
       title: runTitle(run.runId),
+      ...(startedAt ? { around: startedAt } : {}),
     });
     if (!found) return { state: "queued" };
     const { url } = found;
