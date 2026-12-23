@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { go } from "../go";
 import { useTheme } from "../theme";
 import { Avatar, Icon, text } from "../ui";
 import { Badges } from "./Badges";
@@ -22,7 +23,7 @@ export function PrCard({ pr, now, openable }: { pr: PrSummary; now: number; open
       accessibilityRole={openable ? "button" : undefined}
       accessibilityLabel={spoken.filter(Boolean).join(", ")}
       accessibilityHint={openable ? "Opens the pull request" : undefined}
-      onPress={openable ? () => router.push({ pathname: "/pr/[id]", params: { id: pr.id } }) : undefined}
+      onPress={openable ? () => go({ pathname: "/pr/[id]", params: { id: pr.id } }) : undefined}
       style={({ pressed }) => [
         styles.card,
         { backgroundColor: theme.card, borderColor: theme.border },

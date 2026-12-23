@@ -2,6 +2,7 @@ import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router
 import { useCallback, useRef, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { go } from "../../../go";
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
 import { addIssues, addPage, countOf, FILTERS, groupIssues, groupPulls, ISSUE_FILTERS, type PullFilter, searchBoard, sizeOf, usefulFilters, waitingLongest } from "../../../inbox/board";
@@ -151,7 +152,7 @@ export default function ProjectScreen() {
     const pending = pendingId({ owner, repo }, number);
     const id = known.ids.get(pending) ?? pending;
     known.glimpses.set(id, { owner, repo, number, title, author }, 0);
-    router.push(kind === "pull" ? { pathname: "/pr/[id]", params: { id } } : { pathname: "/issue/[id]", params: { id } });
+    go(kind === "pull" ? { pathname: "/pr/[id]", params: { id } } : { pathname: "/issue/[id]", params: { id } });
   };
   const remove = async () => {
     setBusy("remove");

@@ -3,6 +3,7 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Alert, AppState, StyleSheet, Text, View } from "react-native";
 
+import { go } from "../../../go";
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
 import { ApiError } from "../../../inbox/http";
@@ -159,7 +160,7 @@ export default function SettingsScreen() {
 
         <SectionTitle>About</SectionTitle>
         <Card>
-          <TextButton icon="book" label="How PRPocket works" onPress={() => router.push("/welcome")} />
+          <TextButton icon="book" label="How PRPocket works" onPress={() => go("/welcome")} />
           <Text style={[text.small, { color: theme.text }]}>Version {Constants.expoConfig?.version ?? "unknown"}</Text>
           <Text style={[text.small, { color: theme.muted }]}>Free and open source, under the MIT licence.</Text>
           <TextButton link icon="mark-github" label="Source code and ideas" onPress={() => openLink(REPO_URL)} />

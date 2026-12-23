@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { usePathname } from "expo-router";
+import { type ReactNode, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -21,10 +22,13 @@ interface Props {
 export function Sheet({ title, action, close = "Cancel", onClose, list = false, children }: Props) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  // A tapped notification opens its page under this one, so it steps aside until the user is back.
+  const page = usePathname();
+  const [home] = useState(page);
   // On iOS the sheet starts below the notch and the ScrollView makes room for the keyboard. On Android neither happens.
   const android = Platform.OS === "android";
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={page === home} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior="padding" enabled={android} style={[styles.sheet, { backgroundColor: theme.background }]}>
         <View style={[styles.bar, android && { paddingTop: insets.top + 12 }]}>
           <View style={styles.side}>

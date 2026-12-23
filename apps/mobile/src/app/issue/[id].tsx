@@ -2,6 +2,7 @@ import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router
 import { useCallback, useRef, useState } from "react";
 import { Alert, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
+import { go } from "../../go";
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
 import { AnswerSheet } from "../../inbox/AnswerSheet";
@@ -24,6 +25,7 @@ import { TicketStatus } from "../../inbox/TicketsCard";
 import { workName } from "../../inbox/tickets";
 import type { IssueView, RunView } from "../../inbox/types";
 import { useLogin } from "../../inbox/useLogin";
+import { useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
 import { useTheme } from "../../theme";
 import { Avatar, Card, Icon, openLink, SectionTitle, text, TextButton } from "../../ui";
@@ -94,6 +96,16 @@ function Issue({ opened }: { opened: string }) {
       }
     }
   }, [known, id, messageOf]);
+  // Shows what Claude is doing. Once it is done, the page has more to say, such as where the change went.
+  const follow = useCallback(
+    (run: RunView) => {
+      setIssue((now) => now && { ...now, ...(run.id === now.latestRun?.id ? { latestRun: run } : run.id === now.latestQuestion?.id ? { latestQuestion: run } : {}) });
+      if (!isActive(run.state)) void load();
+    },
+    [load],
+  );
+  useRun(issue?.latestRun ?? null, follow);
+  useRun(issue?.latestQuestion ?? null, follow);
   // Also on the way back from Claude's run or from the setup.
   useFocusEffect(
     useCallback(() => {
@@ -103,7 +115,7 @@ function Issue({ opened }: { opened: string }) {
     }, [known, id, load]),
   );
 
-  const openRun = (run: RunView) => router.push({ pathname: "/run/[id]", params: { id: run.id, branch: issue?.branch } });
+  const openRun = (run: RunView) => go({ pathname: "/run/[id]", params: { id: run.id, branch: issue?.branch } });
   const forget = async () => {
     setRemoving(true);
     try {
@@ -120,7 +132,7 @@ function Issue({ opened }: { opened: string }) {
     setOpening(true);
     try {
       const pull = await prSource.openPull(issue, number);
-      router.push({ pathname: "/pr/[id]", params: { id: pull.id } });
+      go({ pathname: "/pr/[id]", params: { id: pull.id } });
     } catch {
       // The project may have been removed from the list since.
       openLink(url);
@@ -284,7 +296,7 @@ function Issue({ opened }: { opened: string }) {
           icon="tools"
           label={setup.ready ? "Update the Claude workflow" : "Set up Claude"}
           hint={`Once, in ${home.owner}/${home.repo}`}
-          onPress={() => router.push({ pathname: "/setup/[id]", params: { id, issue: "1" } })}
+          onPress={() => go({ pathname: "/setup/[id]", params: { id, issue: "1" } })}
         />
       ) : null}
       {sheet === "answer" && (

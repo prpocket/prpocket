@@ -2,6 +2,7 @@ import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
+import { go } from "../../go";
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
 import { AskSheet } from "../../inbox/AskSheet";
@@ -175,7 +176,7 @@ function PullRequest({ opened }: { opened: string }) {
     } else if (action.kind === "run") openRun(action.runId, detail);
     else if (action.kind === "tab") setTab(action.tab);
     else if (action.kind === "url") openLink(action.url);
-    else if (action.kind === "setup") router.push({ pathname: "/setup/[id]", params: { id: detail.id } });
+    else if (action.kind === "setup") go({ pathname: "/setup/[id]", params: { id: detail.id } });
     else if (action.kind === "review") openFiles(detail.id);
     else if (action.kind === "update") {
       Alert.alert("Update this branch?", `This merges the latest ${detail.baseBranch} into ${detail.head.branch} as you. Maintainers will see the new commit.`, [
@@ -273,7 +274,7 @@ function PullRequest({ opened }: { opened: string }) {
           <TextButton
             label="A better Claude workflow is available. Update"
             icon="zap"
-            onPress={() => router.push({ pathname: "/setup/[id]", params: { id: detail.id } })}
+            onPress={() => go({ pathname: "/setup/[id]", params: { id: detail.id } })}
           />
         )}
         {tab === "Overview" && !mine && (
@@ -366,7 +367,7 @@ function PullRequest({ opened }: { opened: string }) {
   );
 }
 
-const openFiles = (id: string) => router.push({ pathname: "/pr/[id]/files", params: { id } });
+const openFiles = (id: string) => go({ pathname: "/pr/[id]/files", params: { id } });
 
 const reviewLook = (state: Reviewer["state"], theme: Theme): [IconName, string] =>
   state === "approved" ? ["check-circle-fill", theme.success]
@@ -374,7 +375,7 @@ const reviewLook = (state: Reviewer["state"], theme: Theme): [IconName, string] 
   : state === "requested" ? ["hourglass", theme.warning]
   : ["comment", theme.muted];
 
-const openRun = (id: string, pr: PrDetail) => router.push({ pathname: "/run/[id]", params: { id, branch: pr.head.branch } });
+const openRun = (id: string, pr: PrDetail) => go({ pathname: "/run/[id]", params: { id, branch: pr.head.branch } });
 
 function Overview({ pr, run, question, checkup, onAsk }: { pr: PrDetail; run: RunView | null; question: RunView | null; checkup: Checkup; onAsk?: (a: Attachment) => void }) {
   const theme = useTheme();

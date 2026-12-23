@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 
+import { go } from "../go";
 import { DockBar } from "./DockBar";
 import { isActive, runLabel } from "./logic";
 import type { PrDetail, RunView } from "./types";
@@ -20,7 +21,7 @@ export function ClaudeBar({ pr, run, onAsk }: { pr: PrDetail; run: RunView | nul
         working={!staged}
         label={runLabel(run)}
         hint={staged ? "Read it, then push it to the PR" : `${elapsed} · ${stage ?? "you can leave this page"}`}
-        onPress={() => router.push({ pathname: "/run/[id]", params: { id: run.id, branch: pr.head.branch } })}
+        onPress={() => go({ pathname: "/run/[id]", params: { id: run.id, branch: pr.head.branch } })}
       />
     );
   }
@@ -30,7 +31,7 @@ export function ClaudeBar({ pr, run, onAsk }: { pr: PrDetail; run: RunView | nul
       icon="tools"
       label="Set up Claude"
       hint={`Not ready in ${pr.head.owner}/${pr.head.repo} yet`}
-      onPress={() => router.push({ pathname: "/setup/[id]", params: { id: pr.id } })}
+      onPress={() => go({ pathname: "/setup/[id]", params: { id: pr.id } })}
     />
   );
 }

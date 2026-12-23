@@ -2,6 +2,7 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
+import { go } from "../../go";
 import { Button } from "../../Button";
 import { DiffFile } from "../../inbox/Diff";
 import { againOf } from "../../inbox/history";
@@ -230,7 +231,7 @@ export default function RunScreen() {
                 key={run.id}
                 run={run}
                 prId={run.prId}
-                onOpen={(question) => router.push({ pathname: "/run/[id]", params: { id: question.id, branch } })}
+                onOpen={(question) => go({ pathname: "/run/[id]", params: { id: question.id, branch } })}
                 onFix={(question) => setReply({ to: question, mode: "change", words: "Fix the problems you found." })}
               />
             )}

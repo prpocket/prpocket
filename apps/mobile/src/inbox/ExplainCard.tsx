@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { go } from "../go";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { Card, Icon, openLink, text, TextButton } from "../ui";
@@ -26,7 +27,7 @@ export function ExplainCard({ pr, question, onStarted, onAsk }: Props) {
   const asked = question && question.state !== "discarded" ? question : null;
   const older = asked?.readSha !== undefined && asked.readSha !== pr.headSha;
 
-  const openSetup = () => router.push({ pathname: "/setup/[id]", params: { id: pr.id } });
+  const openSetup = () => go({ pathname: "/setup/[id]", params: { id: pr.id } });
 
   return (
     <Card>
@@ -39,7 +40,7 @@ export function ExplainCard({ pr, question, onStarted, onAsk }: Props) {
       {asked && (
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.push({ pathname: "/run/[id]", params: { id: asked.id, branch: pr.head.branch } })}
+          onPress={() => go({ pathname: "/run/[id]", params: { id: asked.id, branch: pr.head.branch } })}
           style={[styles.answer, { backgroundColor: theme.raised }]}
         >
           <View style={styles.row}>

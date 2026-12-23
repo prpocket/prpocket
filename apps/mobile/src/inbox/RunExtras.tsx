@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Alert, Pressable, Share, StyleSheet, Text, View } from "react-native";
 
+import { go } from "../go";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { Icon, text, TextButton } from "../ui";
@@ -19,7 +20,7 @@ export function RunAboutLink({ run }: { run: RunView }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Open ${whereOf(run)}${about.title ? `, ${about.title}` : ""}`}
-      onPress={() => router.push(kind === "issue" ? { pathname: "/issue/[id]", params: { id: prId } } : { pathname: "/pr/[id]", params: { id: prId } })}
+      onPress={() => go(kind === "issue" ? { pathname: "/issue/[id]", params: { id: prId } } : { pathname: "/pr/[id]", params: { id: prId } })}
       style={styles.about}
     >
       <Icon name={kind === "issue" ? "issue-opened" : "git-pull-request"} size={18} color={theme.accent} />

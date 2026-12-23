@@ -2,6 +2,7 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { go } from "../../../go";
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
 import { countOf, parseItem, parseProject } from "../../../inbox/board";
@@ -87,7 +88,7 @@ export default function ProjectsScreen() {
       setName("");
       if (open) {
         const params = { id: pendingId(project, open.number) };
-        router.push(open.kind === "pull" ? { pathname: "/pr/[id]", params } : { pathname: "/issue/[id]", params });
+        go(open.kind === "pull" ? { pathname: "/pr/[id]", params } : { pathname: "/issue/[id]", params });
       }
       if (isNew) await load();
     } catch (e) {
@@ -122,7 +123,7 @@ export default function ProjectsScreen() {
             key={nameOf(project)}
             accessibilityRole="button"
             accessibilityLabel={[nameOf(project), project.openPulls !== undefined && `${countOf(project.openPulls, "open pull request")}, ${countOf(project.openIssues ?? 0, "open issue")}`].filter(Boolean).join(", ")}
-            onPress={() => router.push({ pathname: "/project/[owner]/[repo]", params: { owner: project.owner, repo: project.repo } })}
+            onPress={() => go({ pathname: "/project/[owner]/[repo]", params: { owner: project.owner, repo: project.repo } })}
             style={({ pressed }) => [styles.project, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: theme.border }]}
           >
             <Avatar login={project.owner} size={36} />
@@ -153,7 +154,7 @@ export default function ProjectsScreen() {
               <Pressable
                 key={issue.id}
                 accessibilityRole="button"
-                onPress={() => router.push({ pathname: "/issue/[id]", params: { id: issue.id } })}
+                onPress={() => go({ pathname: "/issue/[id]", params: { id: issue.id } })}
                 style={({ pressed }) => [styles.project, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: theme.border }]}
               >
                 <Icon name="issue-opened" size={20} color={theme.accent} />

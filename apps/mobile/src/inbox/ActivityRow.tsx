@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { go } from "../go";
 import { type Theme, useTheme } from "../theme";
 import { Icon, type IconName, text } from "../ui";
 import { isWorking, linesOf, stateLabel, whereOf } from "./history";
@@ -27,7 +28,7 @@ export function ActivityRow({ run, when }: { run: RunLine & Pick<RunView, "stage
       accessible
       accessibilityRole="button"
       accessibilityLabel={[state, title, whereOf(run), when, detail].filter(Boolean).join(", ")}
-      onPress={() => router.push({ pathname: "/run/[id]", params: { id: run.id } })}
+      onPress={() => go({ pathname: "/run/[id]", params: { id: run.id } })}
       style={({ pressed }) => [styles.card, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: run.state === "staged" ? theme.accent : theme.border }]}
     >
       <View style={styles.row}>

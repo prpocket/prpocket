@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { go } from "../go";
 import { Button } from "../Button";
 import { Chip } from "../Segmented";
 import { useTheme } from "../theme";
@@ -33,7 +34,7 @@ export function TicketList({ project, tickets, pulls, now, onChangeJira }: Props
     setOpening(key);
     try {
       const { id } = await prSource.openTicket(project, key);
-      router.push({ pathname: "/issue/[id]", params: { id } });
+      go({ pathname: "/issue/[id]", params: { id } });
     } catch (e) {
       Alert.alert("Could not open it", e instanceof Error ? e.message : "Something went wrong.");
     }
