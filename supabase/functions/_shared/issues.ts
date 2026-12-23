@@ -154,8 +154,14 @@ export async function prepareBranch(
   if (!latest) throw new ApiError("setup_incomplete", `${issue.owner}/${issue.repo} has no code yet.`);
   if (known && tip) {
     if (tip === latest) return { owner: known.owner, repo: known.repo, branch: known.branch };
-    await github.fastForwardBranch(known, latest);
-    await store.setBranch(userId, issue.id, { ...known, baseSha: latest });
+    try {
+      await github.fastForwardBranch(known, latest);
+      await store.setBranch(userId, issue.id, { ...known, baseSha: latest });
+    } catch (error) {
+      // The project rewrote its history, or the fork can't reach the new code. Slightly older code still works.
+      if (!(error instanceof GitHubError) || error.status !== 422) throw error;
+      console.error("could not bring an issue's branch up to date:", error.message);
+    }
     return { owner: known.owner, repo: known.repo, branch: known.branch };
   }
 
@@ -170,10 +176,12 @@ export async function prepareBranch(
   try {
     await github.createBranch(head, latest);
   } catch (error) {
-    if (error instanceof GitHubError && error.status === 422) {
+    // A question and a change started at the same moment both make it. The slower one uses what is there.
+    const same = error instanceof GitHubError && error.status === 422 && (await github.getBranchSha(head)) === latest;
+    if (!same && error instanceof GitHubError && error.status === 422) {
       throw new ApiError("setup_incomplete", `${home.owner}/${home.repo} doesn't have the project's latest code. Open it on GitHub, tap "Sync fork", then try again.`);
     }
-    throw error;
+    if (!same) throw error;
   }
   await store.setBranch(userId, issue.id, { ...head, baseSha: latest });
   return head;
