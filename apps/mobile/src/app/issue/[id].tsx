@@ -1,5 +1,5 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../../auth/AuthProvider";
@@ -28,10 +28,15 @@ import { Avatar, Card, Icon, openLink, SectionTitle, text, TextButton } from "..
 
 /** One issue: read it, let Claude solve it in the user's fork, then open the pull request. */
 export default function IssueScreen() {
-  const params = useLocalSearchParams<{ id: string }>();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  // Starts over for another id: going back to an issue can land on a page that showed a different one.
+  return <Issue key={id} opened={id} />;
+}
+
+function Issue({ opened }: { opened: string }) {
   const [known] = useState(knownNow);
   // Opened from a project it has a stand-in, until the server answers with the real one.
-  const [id, setId] = useState(() => known.ids.get(params.id) ?? params.id);
+  const [id, setId] = useState(() => known.ids.get(opened) ?? opened);
   const theme = useTheme();
   const { signOut } = useAuth();
   const login = useLogin();
@@ -55,28 +60,35 @@ export default function IssueScreen() {
     },
     [signOut],
   );
+  // Only the newest load may change the page, so an answer from before a write never hides what it did.
+  const turn = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++turn.current;
     setLoading(true);
     const asked = Date.now();
     try {
       const pending = parsePending(id);
       if (pending) {
-        const opened = await prSource.openIssue(pending, pending.number);
-        known.found(id, opened.id);
+        const real = await prSource.openIssue(pending, pending.number);
+        known.found(id, real.id);
         // Loads again, by that id.
-        return setId(opened.id);
+        return setId(real.id);
       }
       const next = await prSource.getIssue(id);
+      if (mine !== turn.current) return;
       known.issues.set(id, next, asked);
       setIssue(next);
       setAt(asked);
       setError(null);
     } catch (e) {
+      if (mine !== turn.current) return;
       if (e instanceof ApiError && e.code === "not_found") known.lose(id);
       setError(messageOf(e));
     } finally {
-      setNow(Date.now());
-      setLoading(false);
+      if (mine === turn.current) {
+        setNow(Date.now());
+        setLoading(false);
+      }
     }
   }, [known, id, messageOf]);
   // Also on the way back from Claude's run or from the setup.
