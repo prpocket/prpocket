@@ -1,18 +1,19 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
 import { Button } from "../../Button";
 import { DiffFile } from "../../inbox/Diff";
 import { historyWarning, isActive, mergeNote, plainText, runLabel } from "../../inbox/logic";
 import { ReplySheet } from "../../inbox/ReplySheet";
 import { ReportCard } from "../../inbox/ReportCard";
+import { Dock } from "../../inbox/DockBar";
 import { prSource } from "../../inbox/source";
 import { CommitMessage } from "../../inbox/SquashBranch";
 import { Stages } from "../../inbox/Stages";
 import type { RunDiff, RunMode, RunView } from "../../inbox/types";
 import { useElapsed, useRun } from "../../inbox/useRun";
+import { PageScroll, Screen } from "../../page";
 import { useTheme } from "../../theme";
 import { Card, Icon, openLink, text, TextButton } from "../../ui";
 
@@ -22,7 +23,6 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "Something wen
 export default function RunScreen() {
   const { id, branch } = useLocalSearchParams<{ id: string; branch?: string }>();
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const [run, setRun] = useState<RunView | null>(null);
   const [diff, setDiff] = useState<RunDiff | null>(null);
   const [wrap, setWrap] = useState(true);
@@ -105,9 +105,9 @@ export default function RunScreen() {
   const mustRead = diff?.truncated === true && !seenOnGitHub;
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <Screen>
       <Stack.Screen options={{ title: ask ? "Question" : staged ? "Changes" : "Claude run" }} />
-      <ScrollView contentContainerStyle={styles.content}>
+      <PageScroll contentContainerStyle={styles.content}>
         {error && (
           <Card>
             <Text accessibilityRole="alert" style={[text.body, { color: theme.danger }]}>
@@ -210,19 +210,19 @@ export default function RunScreen() {
             )}
           </>
         )}
-      </ScrollView>
+      </PageScroll>
 
       {run && isActive(run.state) && (
-        <View style={[styles.dock, { backgroundColor: theme.background, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <Dock row>
           <Button kind="quiet" icon="trash" label="Discard" fill disabled={busy} onPress={discard} />
           {staged && <Button icon="git-commit" label={run.issue ? "Push" : "Push to PR"} fill busy={busy} disabled={!diff || mustRead} onPress={() => push(diff!)} />}
-        </View>
+        </Dock>
       )}
       {ask && canReply && (
-        <View style={[styles.dock, { backgroundColor: theme.background, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <Dock row>
           <Button kind="quiet" icon="comment-discussion" label="Ask more" fill onPress={() => setReply({ mode: "ask", words: "" })} />
           {run.state === "answered" && !run.readSha && <Button icon="pencil" label="Do it" fill onPress={() => setReply({ mode: "change", words: "Make the change you described." })} />}
-        </View>
+        </Dock>
       )}
       {reply && run?.prId && (
         <ReplySheet
@@ -237,15 +237,15 @@ export default function RunScreen() {
         />
       )}
       {run?.state === "confirmed" && (
-        <View style={[styles.dock, { backgroundColor: theme.background, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <Dock row>
           {run.issue && run.prId ? (
             <Button icon="git-pull-request" label="Next: the pull request" fill onPress={() => router.dismissTo({ pathname: "/issue/[id]", params: { id: run.prId! } })} />
           ) : (
             <Button label="Back to the pull request" fill onPress={() => router.back()} />
           )}
-        </View>
+        </Dock>
       )}
-    </View>
+    </Screen>
   );
 }
 
@@ -269,7 +269,6 @@ function Instruction({ value }: { value: string }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
   content: { padding: 14, gap: 12, paddingBottom: 28 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   grow: { flex: 1 },
@@ -278,5 +277,4 @@ const styles = StyleSheet.create({
   summary: { paddingHorizontal: 4, paddingTop: 4 },
   notice: { borderRadius: 14, padding: 14, gap: 8 },
   quote: { borderRadius: 12, padding: 12, gap: 3 },
-  dock: { flexDirection: "row", gap: 10, paddingHorizontal: 14, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
 });

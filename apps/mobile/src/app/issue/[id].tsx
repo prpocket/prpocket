@@ -1,6 +1,6 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
@@ -15,6 +15,7 @@ import { LongText } from "../../inbox/LongText";
 import { prSource } from "../../inbox/source";
 import type { IssueView, RunView } from "../../inbox/types";
 import { useLogin } from "../../inbox/useLogin";
+import { PageScroll, Screen } from "../../page";
 import { useTheme } from "../../theme";
 import { Avatar, Card, Icon, openLink, SectionTitle, text, TextButton } from "../../ui";
 
@@ -109,7 +110,7 @@ export default function IssueScreen() {
   const older = issue.totalComments - issue.comments.length;
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <Screen>
       <Stack.Screen
         options={{
           title: `Issue #${issue.number}`,
@@ -120,7 +121,7 @@ export default function IssueScreen() {
           ),
         }}
       />
-      <ScrollView
+      <PageScroll
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
@@ -228,7 +229,7 @@ export default function IssueScreen() {
             <TextButton icon="trash" color={theme.danger} label={removing ? "Stopping…" : "Stop working on this"} disabled={removing} onPress={confirmForget} />
           </View>
         )}
-      </ScrollView>
+      </PageScroll>
       {active ? (
         <DockBar
           icon="check-circle-fill"
@@ -280,12 +281,11 @@ export default function IssueScreen() {
           }}
         />
       )}
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 18, padding: 24 },
   middle: { textAlign: "center" },
   content: { padding: 14, gap: 12, paddingBottom: 28 },

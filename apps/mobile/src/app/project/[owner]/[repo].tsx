@@ -1,6 +1,6 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
@@ -10,6 +10,8 @@ import { ApiError } from "../../../inbox/http";
 import { timeAgo } from "../../../inbox/logic";
 import { prSource } from "../../../inbox/source";
 import type { Board, BoardIssue, BoardPull, IssueFilter, IssuePage } from "../../../inbox/types";
+import { PageList, Screen } from "../../../page";
+import { Chip, Segmented } from "../../../Segmented";
 import { useTheme } from "../../../theme";
 import { Icon, openLink, SectionTitle, text, TextButton } from "../../../ui";
 
@@ -156,19 +158,8 @@ export default function ProjectScreen() {
       ? groupPulls(board?.pulls ?? [], filter).map(({ title, data }) => ({ title, data: data.map((pull) => ({ kind: "pull", pull })) }))
       : groupIssues(shown.issues, wanted).map(({ title, data }) => ({ title, data: data.map((issue) => ({ kind: "issue", issue })) }));
 
-  const tabButton = (key: typeof tab, label: string) => (
-    <Pressable
-      accessibilityRole="tab"
-      accessibilityState={{ selected: tab === key }}
-      onPress={() => setTab(key)}
-      style={[styles.tab, tab === key && { backgroundColor: theme.card }]}
-    >
-      <Text style={[text.small, { fontWeight: "600", color: tab === key ? theme.text : theme.muted }]}>{label}</Text>
-    </Pressable>
-  );
-
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <Screen>
       <Stack.Screen
         options={{
           title: repo,
@@ -194,7 +185,7 @@ export default function ProjectScreen() {
           )}
         </View>
       ) : (
-        <SectionList
+        <PageList
           sections={sections}
           stickySectionHeadersEnabled={false}
           contentContainerStyle={styles.list}
@@ -235,10 +226,14 @@ export default function ProjectScreen() {
           }
           ListHeaderComponent={
             <View style={styles.header}>
-              <View accessibilityRole="tablist" style={[styles.tabs, { backgroundColor: theme.raised }]}>
-                {tabButton("pulls", `Pull requests ${board.totalPulls}`)}
-                {tabButton("issues", `Issues ${board.totalIssues}`)}
-              </View>
+              <Segmented
+                options={[
+                  { key: "pulls", label: `Pull requests ${board.totalPulls}` },
+                  { key: "issues", label: `Issues ${board.totalIssues}` },
+                ]}
+                value={tab}
+                onChange={setTab}
+              />
               {tab === "pulls" && filters.length > 0 && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
                   {filters.map((each) => (
@@ -294,36 +289,19 @@ export default function ProjectScreen() {
           }
         />
       )}
-    </View>
-  );
-}
-
-function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
-  const theme = useTheme();
-  return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} onPress={onPress} style={styles.target}>
-      <View style={[styles.chip, { borderColor: on ? theme.accent : theme.border, backgroundColor: on ? theme.accentSoft : theme.card }]}>
-        <Text style={[styles.chipText, { color: on ? theme.accent : theme.muted }]}>{label}</Text>
-      </View>
-    </Pressable>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
   headerIcon: { paddingHorizontal: 8 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 18, padding: 24 },
   middle: { textAlign: "center" },
   none: { paddingVertical: 40 },
   list: { flexGrow: 1, padding: 14, gap: 10, paddingBottom: 28 },
   header: { gap: 8 },
-  tabs: { flexDirection: "row", borderRadius: 14, padding: 4 },
-  tab: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   chips: { gap: 6 },
   wrap: { flexDirection: "row", flexWrap: "wrap" },
-  target: { minHeight: 44, justifyContent: "center" },
-  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 5 },
-  chipText: { fontSize: 13, fontWeight: "600" },
   footer: { gap: 10, paddingTop: 10 },
   remove: { alignItems: "center", paddingTop: 14 },
 });

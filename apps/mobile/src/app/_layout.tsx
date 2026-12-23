@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, useColorScheme, View } from "react-native";
 
 import { AuthProvider, useAuth } from "../auth/AuthProvider";
+import { useHeader } from "../header";
 import { usePush } from "../push/push";
 import { useTheme } from "../theme";
 
@@ -17,7 +18,7 @@ export default function RootLayout() {
         colors: {
           ...navigation.colors,
           background: theme.background,
-          card: theme.card,
+          card: theme.background,
           text: theme.text,
           border: theme.border,
           primary: theme.accent,
@@ -35,6 +36,7 @@ export default function RootLayout() {
 function Screens() {
   const { session } = useAuth();
   const theme = useTheme();
+  const header = useHeader();
   usePush(Boolean(session));
   if (session === undefined) {
     return (
@@ -44,7 +46,7 @@ function Screens() {
     );
   }
   return (
-    <Stack screenOptions={{ headerShadowVisible: false, headerStyle: { backgroundColor: theme.background }, headerBackButtonDisplayMode: "minimal" }}>
+    <Stack screenOptions={header}>
       <Stack.Protected guard={session !== null}>
         <Stack.Screen name="(tabs)" options={{ title: "Inbox", headerShown: false }} />
         <Stack.Screen name="pr/[id]" options={{ title: "" }} />

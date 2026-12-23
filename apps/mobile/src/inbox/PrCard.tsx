@@ -25,7 +25,8 @@ export function PrCard({ pr, now, openable }: { pr: PrSummary; now: number; open
       onPress={openable ? () => router.push({ pathname: "/pr/[id]", params: { id: pr.id } }) : undefined}
       style={({ pressed }) => [
         styles.card,
-        { backgroundColor: pressed && openable ? theme.raised : theme.card, borderColor: theme.border },
+        { backgroundColor: theme.card, borderColor: theme.border },
+        pressed && openable && styles.pressed,
       ]}
     >
       <View style={styles.row}>
@@ -58,7 +59,8 @@ export function PrCard({ pr, now, openable }: { pr: PrSummary; now: number; open
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 14, gap: 9 },
+  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, padding: 16, gap: 10 },
+  pressed: { transform: [{ scale: 0.98 }] },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   grow: { flex: 1 },
 });

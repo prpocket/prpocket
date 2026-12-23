@@ -1,11 +1,12 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ActivityIndicator, Alert, AppState, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../../Button";
+import { Dock } from "../../inbox/DockBar";
 import { prSource } from "../../inbox/source";
 import type { ProjectRef, SetupReport } from "../../inbox/types";
+import { PageScroll, Screen } from "../../page";
 import { MONO, useTheme } from "../../theme";
 import { Card, Icon, openLink, text, TextButton } from "../../ui";
 
@@ -15,7 +16,6 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "Something wen
 export default function SetupScreen() {
   const { id, issue } = useLocalSearchParams<{ id: string; issue?: string }>();
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const [pr, setPr] = useState<{ setup: SetupReport; home: ProjectRef } | null>(null);
   const [added, setAdded] = useState<{ url: string; check: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,9 +77,9 @@ export default function SetupScreen() {
     ]);
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <Screen>
       <Stack.Screen options={{ title: "Set up Claude" }} />
-      <ScrollView contentContainerStyle={styles.content}>
+      <PageScroll contentContainerStyle={styles.content}>
         <Text style={[text.title, { color: theme.text }]}>{pr.setup.ready ? "Ready to go" : "One-time setup"}</Text>
         <Text style={[text.body, { color: theme.muted }]}>
           Claude runs in <Text style={{ color: theme.text, fontWeight: "600" }}>{repo}</Text>, on your account. The original project needs nothing.
@@ -142,8 +142,8 @@ export default function SetupScreen() {
             your pull requests.
           </Text>
         </View>
-      </ScrollView>
-      <View style={[styles.dock, { borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 12) }]}>
+      </PageScroll>
+      <Dock>
         <Button
           icon="sync"
           label="Check again"
@@ -154,8 +154,8 @@ export default function SetupScreen() {
             setBusy(null);
           }}
         />
-      </View>
-    </View>
+      </Dock>
+    </Screen>
   );
 }
 
@@ -187,7 +187,6 @@ function Step(props: { number: number; title: string; hint: string; done: boolea
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   content: { padding: 16, gap: 12, paddingBottom: 28 },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
@@ -196,5 +195,4 @@ const styles = StyleSheet.create({
   body: { gap: 10, paddingLeft: 36 },
   code: { fontFamily: MONO, fontSize: 14, borderRadius: 8, overflow: "hidden", paddingHorizontal: 10, paddingVertical: 8 },
   tip: { flexDirection: "row", gap: 12, borderRadius: 16, padding: 14 },
-  dock: { paddingHorizontal: 14, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
 });

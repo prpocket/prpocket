@@ -1,5 +1,6 @@
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 
+import { Chip } from "../Segmented";
 import { useTheme } from "../theme";
 import { Icon } from "../ui";
 import { BADGE_LABEL } from "./logic";
@@ -18,7 +19,7 @@ export function FilterBar({ query, onQuery, badges, badge, onBadge }: Props) {
   const theme = useTheme();
   return (
     <View style={styles.bar}>
-      <View style={[styles.search, { backgroundColor: theme.card, borderColor: theme.border }]}>
+      <View style={[styles.search, { backgroundColor: theme.raised }]}>
         <Icon name="search" color={theme.muted} />
         <TextInput
           accessibilityLabel="Filter by title, repository or number"
@@ -39,23 +40,9 @@ export function FilterBar({ query, onQuery, badges, badge, onBadge }: Props) {
       </View>
       {badges.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.chips}>
-          {badges.map((each) => {
-            const selected = each === badge;
-            return (
-              <Pressable
-                key={each}
-                accessibilityRole="button"
-                accessibilityLabel={`Show only ${BADGE_LABEL[each]}`}
-                accessibilityState={{ selected }}
-                onPress={() => onBadge(selected ? null : each)}
-                style={styles.target}
-              >
-                <View style={[styles.chip, { borderColor: selected ? theme.accent : theme.border, backgroundColor: selected ? theme.accentSoft : theme.card }]}>
-                  <Text style={[styles.label, { color: selected ? theme.accent : theme.muted }]}>{BADGE_LABEL[each]}</Text>
-                </View>
-              </Pressable>
-            );
-          })}
+          {badges.map((each) => (
+            <Chip key={each} label={BADGE_LABEL[each]} hint={`Show only ${BADGE_LABEL[each]}`} on={each === badge} onPress={() => onBadge(each === badge ? null : each)} />
+          ))}
         </ScrollView>
       )}
     </View>
@@ -64,11 +51,7 @@ export function FilterBar({ query, onQuery, badges, badge, onBadge }: Props) {
 
 const styles = StyleSheet.create({
   bar: { gap: 2 },
-  search: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, paddingHorizontal: 12 },
+  search: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 46, borderRadius: 999, paddingHorizontal: 16 },
   input: { flex: 1, fontSize: 16, minHeight: 44, paddingVertical: 0 },
   chips: { gap: 6 },
-  // The chip looks small, but the whole height can be tapped.
-  target: { minHeight: 44, justifyContent: "center" },
-  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 5 },
-  label: { fontSize: 13, fontWeight: "600" },
 });

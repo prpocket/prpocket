@@ -3,15 +3,25 @@ import { Platform, useColorScheme } from "react-native";
 import type { Badge } from "./inbox/types";
 
 const light = {
-  background: "#f4f5f8",
+  background: "#f2f3f9",
   card: "#ffffff",
-  raised: "#eceef3",
-  border: "#e0e3ea",
+  raised: "#e8eaf2",
+  /** The chosen part of a switch. */
+  thumb: "#ffffff",
+  border: "#e1e4ee",
   text: "#171a21",
   muted: "#5c6472",
   accent: "#4b48c8",
   accentSoft: "#e9e8fb",
+  /** Under white text, in both schemes. */
+  accentStrong: "#4b48c8",
   onAccent: "#ffffff",
+  // See glass.tsx. The glow is the colour behind the page, which the glass picks up.
+  glass: "rgba(255,255,255,0.62)",
+  glassSolid: "rgba(252,252,255,0.96)",
+  glassEdge: "rgba(255,255,255,0.9)",
+  glassShadow: "0 10px 30px rgba(28,26,90,0.18), 0 1px 4px rgba(28,26,90,0.10), inset 0 1px 0 rgba(255,255,255,0.9)",
+  glow: "radial-gradient(circle at 12% -4%, rgba(118,108,255,0.24), rgba(118,108,255,0) 46%), radial-gradient(circle at 100% 12%, rgba(64,190,255,0.18), rgba(64,190,255,0) 42%), radial-gradient(circle at 60% 104%, rgba(255,140,200,0.14), rgba(255,140,200,0) 44%)",
   success: "#0f6b2f",
   danger: "#a8162b",
   warning: "#7d4a00",
@@ -32,15 +42,22 @@ const light = {
 };
 
 const dark: typeof light = {
-  background: "#0b0d12",
-  card: "#151820",
-  raised: "#1f232d",
-  border: "#262b36",
+  background: "#090a10",
+  card: "#161923",
+  raised: "#222633",
+  thumb: "#3a3f52",
+  border: "#282d3b",
   text: "#eceff5",
   muted: "#9aa3b2",
   accent: "#a5a3ff",
   accentSoft: "#25244a",
+  accentStrong: "#5b57e0",
   onAccent: "#12112e",
+  glass: "rgba(38,40,58,0.55)",
+  glassSolid: "rgba(33,36,50,0.97)",
+  glassEdge: "rgba(255,255,255,0.16)",
+  glassShadow: "0 12px 34px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.14)",
+  glow: "radial-gradient(circle at 12% -4%, rgba(104,92,255,0.34), rgba(104,92,255,0) 46%), radial-gradient(circle at 100% 12%, rgba(30,140,220,0.22), rgba(30,140,220,0) 42%), radial-gradient(circle at 60% 104%, rgba(190,70,170,0.18), rgba(190,70,170,0) 44%)",
   success: "#7fdc95",
   danger: "#ff9c98",
   warning: "#ffc37a",

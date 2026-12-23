@@ -1,9 +1,10 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "../Button";
 import { USE_SAMPLE_DATA } from "../config";
+import { PageList, Screen } from "../page";
 import { useTheme } from "../theme";
 import { SectionTitle, text, TextButton } from "../ui";
 import { FilterBar } from "./FilterBar";
@@ -56,7 +57,7 @@ export function ListScreen({ role }: { role: Role }) {
   const state = syncing && !refreshing ? " · Checking GitHub…" : syncFailed && !error ? " · Could not check GitHub" : "";
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <Screen>
       {USE_SAMPLE_DATA && (
         <Text style={[styles.banner, { backgroundColor: theme.notice, color: theme.onNotice }]}>Sample data. These are not your pull requests.</Text>
       )}
@@ -77,7 +78,7 @@ export function ListScreen({ role }: { role: Role }) {
           )}
         </View>
       ) : (
-        <SectionList
+        <PageList
           sections={groupInbox(filterPrs(items, query, badge), role)}
           stickySectionHeadersEnabled={false}
           keyboardShouldPersistTaps="handled"
@@ -123,12 +124,11 @@ export function ListScreen({ role }: { role: Role }) {
           }
         />
       )}
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
   banner: { fontSize: 14, fontWeight: "600", textAlign: "center", padding: 10 },
   center: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
   list: { flexGrow: 1, padding: 14, gap: 10 },

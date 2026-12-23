@@ -16,7 +16,7 @@ interface Props {
 
 export function Button({ label, onPress, icon, busy = false, disabled = false, fill = false, kind = "primary" }: Props) {
   const theme = useTheme();
-  const color = kind === "primary" ? theme.onAccent : theme.text;
+  const color = kind === "primary" ? "#ffffff" : theme.text;
   return (
     <Pressable
       accessibilityRole="button"
@@ -28,7 +28,8 @@ export function Button({ label, onPress, icon, busy = false, disabled = false, f
         styles.button,
         fill && styles.fill,
         {
-          backgroundColor: kind === "primary" ? theme.accent : theme.raised,
+          backgroundColor: kind === "primary" ? theme.accentStrong : theme.raised,
+          transform: pressed ? [{ scale: 0.97 }] : [],
           opacity: disabled ? 0.4 : pressed || busy ? 0.75 : 1,
         },
       ]}
@@ -46,7 +47,7 @@ export function Button({ label, onPress, icon, busy = false, disabled = false, f
 }
 
 const styles = StyleSheet.create({
-  button: { minHeight: 50, borderRadius: 14, paddingHorizontal: 20, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
+  button: { minHeight: 50, borderRadius: 999, paddingHorizontal: 20, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
   fill: { flex: 1 },
   label: { fontSize: 16, fontWeight: "600" },
 });

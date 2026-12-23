@@ -1,11 +1,11 @@
 import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, SectionList, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
 import { FileHeader, Line, OPEN_LINES } from "../../../inbox/Diff";
+import { solidHeader } from "../../../header";
 import { Dock, DockBar } from "../../../inbox/DockBar";
 import { ApiError } from "../../../inbox/http";
 import { type DiffLine, parsePatch } from "../../../inbox/logic";
@@ -13,6 +13,7 @@ import { REVIEW_ACTION } from "../../../inbox/review";
 import { type Draft, ReviewSheet } from "../../../inbox/ReviewSheet";
 import { prSource } from "../../../inbox/source";
 import type { PrDetail, PrFiles, ReviewEvent } from "../../../inbox/types";
+import { PageList, Screen } from "../../../page";
 import { useTheme } from "../../../theme";
 import { Icon, openLink, text, TextButton } from "../../../ui";
 
@@ -35,7 +36,6 @@ function openAtFirst({ files }: PrFiles): Map<string, DiffLine[]> {
 export default function FilesScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const { session, signOut } = useAuth();
   // Loaded here, never taken from the link that opened the page: a review must name the PR it goes to.
   const [pr, setPr] = useState<PrDetail | null>(null);
@@ -105,8 +105,8 @@ export default function FilesScreen() {
   const reviewing = pr?.role === "reviewer";
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
-      <Stack.Screen options={{ title: pr ? `Changes in #${pr.number}` : "Changes" }} />
+    <Screen plain>
+      <Stack.Screen options={{ title: pr ? `Changes in #${pr.number}` : "Changes", ...solidHeader(theme) }} />
       {!files ? (
         <View style={styles.center}>
           {error ? (
@@ -122,13 +122,13 @@ export default function FilesScreen() {
           )}
         </View>
       ) : (
-        <SectionList
+        <PageList
           sections={sections}
           keyExtractor={(_, index) => String(index)}
           stickySectionHeadersEnabled
           initialNumToRender={25}
           windowSize={9}
-          contentContainerStyle={[styles.content, { paddingBottom: reviewing ? 20 : insets.bottom + 20 }]}
+          contentContainerStyle={styles.content}
           ListHeaderComponent={
             <View style={styles.summary}>
               <Text style={[text.strong, { color: theme.text }]}>
@@ -207,12 +207,11 @@ export default function FilesScreen() {
           }}
         />
       )}
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
   middle: { textAlign: "center" },
   content: { paddingHorizontal: 14 },

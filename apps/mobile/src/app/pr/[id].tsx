@@ -1,6 +1,6 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "../../auth/AuthProvider";
 import { Button } from "../../Button";
@@ -25,6 +25,8 @@ import { UpdateBranch } from "../../inbox/UpdateBranch";
 import { type Checkup, useCheckup } from "../../inbox/useCheckup";
 import { useLogin } from "../../inbox/useLogin";
 import { useRun } from "../../inbox/useRun";
+import { PageScroll, Screen } from "../../page";
+import { Chip, Segmented } from "../../Segmented";
 import { MONO, type Theme, useTheme } from "../../theme";
 import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton } from "../../ui";
 
@@ -149,7 +151,7 @@ export default function PrScreen() {
   };
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <Screen>
       <Stack.Screen
         options={{
           title: `#${detail.number}`,
@@ -160,7 +162,7 @@ export default function PrScreen() {
           ),
         }}
       />
-      <ScrollView
+      <PageScroll
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
@@ -190,30 +192,17 @@ export default function PrScreen() {
         </Text>
         <Badges badges={detail.badges} />
 
-        <View accessibilityRole="tablist" style={[styles.tabs, { backgroundColor: theme.raised }]}>
-          {(["Overview", "Comments", "Checks"] as const).map((name) => {
-            const on = name === tab;
-            const count = name === "Comments" ? open.length : name === "Checks" ? detail.checks.length : 0;
-            return (
-              <Pressable
-                key={name}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                onPress={() => {
-                  setTab(name);
-                  setPicked(null);
-                }}
-                style={[styles.tab, on && { backgroundColor: theme.card }]}
-              >
-                <Text style={[text.small, { color: on ? theme.text : theme.muted, fontWeight: "600" }]}>
-                  {name}
-                  {count > 0 ? ` ${count}` : ""}
-                </Text>
-                {name === "Checks" && failed > 0 && <View style={[styles.dot, { backgroundColor: theme.danger }]} />}
-              </Pressable>
-            );
+        <Segmented
+          options={(["Overview", "Comments", "Checks"] as const).map((key) => {
+            const count = key === "Comments" ? open.length : key === "Checks" ? detail.checks.length : 0;
+            return { key, label: count > 0 ? `${key} ${count}` : key, alert: key === "Checks" && failed > 0 };
           })}
-        </View>
+          value={tab}
+          onChange={(next) => {
+            setTab(next);
+            setPicked(null);
+          }}
+        />
 
         {tab === "Overview" && step && (
           // Combining commits has its own card just below, with the message and the warning.
@@ -255,7 +244,7 @@ export default function PrScreen() {
         )}
         {tab === "Checks" &&
           (detail.checks.length === 0 ? <Empty icon="checklist" label="No checks reported" /> : <Checks checks={detail.checks} />)}
-      </ScrollView>
+      </PageScroll>
 
       {!mine ? (
         <DockBar
@@ -291,7 +280,7 @@ export default function PrScreen() {
           }}
         />
       )}
-    </View>
+    </Screen>
   );
 }
 
@@ -448,22 +437,9 @@ function Comments({ all, open, now, showAll, onShowAll, picked, onPicked, onAsk 
     <>
       <View style={styles.row}>
         {filtered &&
-          [false, true].map((value) => {
-            const on = value === showAll;
-            return (
-              <Pressable
-                key={String(value)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
-                onPress={() => onShowAll(value)}
-                style={[styles.filter, { borderColor: on ? theme.accent : theme.border, backgroundColor: on ? theme.accentSoft : theme.card }]}
-              >
-                <Text style={[text.small, { color: on ? theme.accent : theme.muted, fontWeight: "600" }]}>
-                  {value ? `All ${all.length}` : `Open ${open.length}`}
-                </Text>
-              </Pressable>
-            );
-          })}
+          [false, true].map((value) => (
+            <Chip key={String(value)} label={value ? `All ${all.length}` : `Open ${open.length}`} on={value === showAll} onPress={() => onShowAll(value)} />
+          ))}
         <View style={styles.grow} />
         {onAsk && !picked && shown.length > 1 && <TextButton label="Select" icon="checklist" onPress={() => onPicked([])} />}
       </View>
@@ -520,7 +496,6 @@ function PickBar({ conversations, open, picked, words, onPicked, onAsk }: PickBa
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
   middle: { textAlign: "center" },
   content: { padding: 16, gap: 12, paddingBottom: 28 },
@@ -529,11 +504,7 @@ const styles = StyleSheet.create({
   tall: { minHeight: 36 },
   spread: { justifyContent: "space-between" },
   grow: { flex: 1 },
-  tabs: { flexDirection: "row", borderRadius: 12, padding: 3, marginTop: 4 },
-  tab: { flex: 1, minHeight: 38, borderRadius: 10, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center" },
-  dot: { width: 7, height: 7, borderRadius: 4 },
   branches: { flexDirection: "row", alignItems: "center", gap: 8, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
   mono: { fontFamily: MONO, fontSize: 13, lineHeight: 18 },
-  filter: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 14, minHeight: 44, justifyContent: "center" },
   empty: { alignItems: "center", gap: 10, paddingVertical: 48 },
 });

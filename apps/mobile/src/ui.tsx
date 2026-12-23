@@ -67,7 +67,7 @@ export function TextButton(props: { label: string; icon?: IconName; onPress: () 
 }
 
 export const text = {
-  title: { fontSize: 22, fontWeight: "700", lineHeight: 28 },
+  title: { fontSize: 24, fontWeight: "800", lineHeight: 30, letterSpacing: -0.4 },
   body: { fontSize: 16, lineHeight: 23 },
   strong: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
   small: { fontSize: 14, lineHeight: 19 },
@@ -75,9 +75,9 @@ export const text = {
 
 const styles = StyleSheet.create({
   center: { alignItems: "center", justifyContent: "center" },
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 16, gap: 10 },
-  section: { flexDirection: "row", gap: 8, paddingTop: 14, paddingBottom: 2, paddingHorizontal: 4 },
-  sectionText: { fontSize: 15, fontWeight: "700" },
+  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, padding: 18, gap: 12 },
+  section: { flexDirection: "row", gap: 8, paddingTop: 16, paddingBottom: 2, paddingHorizontal: 8 },
+  sectionText: { fontSize: 17, fontWeight: "700", letterSpacing: -0.2 },
   textButton: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 },
   textButtonLabel: { fontSize: 15, fontWeight: "600" },
 });

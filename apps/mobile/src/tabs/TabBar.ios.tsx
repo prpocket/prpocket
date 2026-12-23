@@ -1,0 +1,20 @@
+import { NativeTabs } from "expo-router/native-tabs";
+
+import { useTheme } from "../theme";
+import { spokenTitle, type Tab } from "./types";
+
+/** Apple's own tab bar: glass on iOS 26, and it steps aside while the user reads. */
+export function TabBar({ tabs }: { tabs: Tab[] }) {
+  const theme = useTheme();
+  return (
+    <NativeTabs tintColor={theme.accent} badgeBackgroundColor={theme.accentStrong} minimizeBehavior="onScrollDown">
+      {tabs.map((tab) => (
+        <NativeTabs.Trigger key={tab.name} name={tab.name} accessibilityLabel={spokenTitle(tab)}>
+          <NativeTabs.Trigger.Icon sf={tab.sf} />
+          <NativeTabs.Trigger.Label>{tab.title}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Badge hidden={!tab.count}>{String(tab.count ?? "")}</NativeTabs.Trigger.Badge>
+        </NativeTabs.Trigger>
+      ))}
+    </NativeTabs>
+  );
+}
