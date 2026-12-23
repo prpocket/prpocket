@@ -24,7 +24,7 @@ serve(async (request) => {
   const runs = branchDeps(db, github);
   const inbox: InboxDeps = { store: inboxStore(db), runs: runs.store, now: Date.now, github };
   const to = route(request.method, request.url);
-  if (to.name === "detail" || to.name === "files" || to.name === "checkup") startGitHub(github);
+  if (to.name === "detail" || to.name === "files" || to.name === "checkup" || to.name === "tickets") startGitHub(github);
   try {
     if (to.name === "list") return json(await listPrs(inbox, user, to.cursor, to.role));
     if (to.name === "refresh") return json(await refresh(inbox, user));

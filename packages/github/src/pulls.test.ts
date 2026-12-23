@@ -77,7 +77,7 @@ test("a PR's files are read page by page, up to a limit", async () => {
   const file = { filename: "a.ts", status: "modified", additions: 1, deletions: 0, patch: "@@" };
   const pages = (last: number) => fake((url) => ({
     json: [file],
-    headers: Number(url.searchParams.get("page")) < last ? { link: '<https://evil.test/x>; rel="next"' } : {},
+    headers: last > 1 ? { link: `<https://evil.test/x>; rel="next", <https://evil.test/x?page=${last}>; rel="last"` } : {},
   }));
   const two = pages(2);
   const read = await two.client.listFiles(pr);

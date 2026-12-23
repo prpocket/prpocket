@@ -12,7 +12,7 @@ const PATH = `.github/workflows/${FIX_WORKFLOW}`;
 
 export type SetupGitHub = Pick<
   GitHubRest,
-  "getPull" | "getDefaultBranch" | "getBranchSha" | "getFile" | "listRoot" | "createBranch" | "putFile" | "findOwnPull" | "openOwnPull" | "findFork" | "getLogin"
+  "getPull" | "getDefaultBranch" | "getBranchSha" | "getFile" | "listRoot" | "createBranch" | "putFile" | "findOwnPull" | "openOwnPull" | "findFork" | "getLogin" | "deleteBranch"
 >;
 
 const refused = (error: unknown): boolean =>
@@ -44,10 +44,12 @@ export async function openSetupPull(
   const tools = detectTools(files, packageJson);
   if (open) return { url: open, check: tools.check };
 
-  if (!(await github.getBranchSha(setup))) {
-    const sha = await github.getBranchSha({ owner, repo, branch: base });
-    if (!sha) throw new ApiError("setup_incomplete", `${owner}/${repo} has no commits yet.`);
+  const [old, sha] = await Promise.all([github.getBranchSha(setup), github.getBranchSha({ owner, repo, branch: base })]);
+  if (!sha) throw new ApiError("setup_incomplete", `${owner}/${repo} has no commits yet.`);
+  if (old !== sha) {
     try {
+      // Left from an earlier setup. Building on it would conflict with that setup's own merge.
+      if (old) await github.deleteBranch(setup, old);
       await github.createBranch(setup, sha);
     } catch (error) {
       if (refused(error)) throw new ApiError("setup_incomplete", `Install the PRPocket GitHub App on ${owner}/${repo} first.`);

@@ -93,8 +93,9 @@ test("projects are counted in one request, without those that are gone", async (
   });
   assert.deepEqual(await client.countOpen([{ owner: "o", repo: "r" }, { owner: "x", repo: 'gone") { id }' }]), [{ owner: "o", repo: "r", openPulls: 3, openIssues: 5 }]);
   assert.ok(!bodies[0].query.includes("gone"), "names are variables, never part of the query");
+  assert.deepEqual((await client.countOpen([{ owner: "old", repo: "name" }])).map((c) => c.owner), ["old"], "a renamed project is still found by the name it was asked for");
   assert.deepEqual(await client.countOpen([]), []);
-  assert.equal(bodies.length, 1);
+  assert.equal(bodies.length, 2);
 });
 
 test("own projects leave out forks and archived ones", async () => {

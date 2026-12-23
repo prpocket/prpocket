@@ -76,6 +76,7 @@ function world(pulls: FoundPull[] = [found(1)]) {
     fail: null as null | ((n: number) => Error | null),
     calls: [] as string[],
     built: 0,
+    compareFails: null as Error | null,
   };
   const { store, rows, syncs } = memoryStore();
   const note = (name: string, n?: number) => {
@@ -107,7 +108,10 @@ function world(pulls: FoundPull[] = [found(1)]) {
           };
         },
         listIssueComments: async (pr) => (note("issue", pr.number), state.comments),
-        behindBy: async () => 3,
+        behindBy: async () => {
+          if (state.compareFails) throw state.compareFails;
+          return 3;
+        },
         branchCommits: async () => null,
         contains: async () => false,
         listReviewComments: async () => [],
@@ -253,6 +257,8 @@ test("the detail has threads, checks, the head and the fork's setup", async () =
   assert.equal(detail.behindBy, 3);
   assert.deepEqual(detail.badges, ["needs_reply", "approved"]);
   assert.deepEqual((await listPrs(deps, me, null)).items[0].badges, ["needs_reply", "approved"]);
+  state.compareFails = new GitHubError("took too long", 500);
+  assert.equal((await getPr(deps, me, item.id)).behindBy, 0, "the page doesn't need it");
 });
 
 test("another user's PR, a bad id and a closed PR are all not found", async () => {

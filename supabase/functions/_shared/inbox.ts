@@ -392,8 +392,10 @@ export async function listPrs(
   };
 }
 
+type SetupReads = ForkInspector & Pick<GitHubRest, "findFork">;
+
 /** On someone else's PR Claude only reads, from the user's own copy of the project. */
-async function readingSetup(github: InboxGitHub, row: PrRow, login: string): Promise<{ setup: SetupReport; home: Home | null }> {
+export async function readingSetup(github: SetupReads, row: Pick<PrRow, "owner" | "repo">, login: string): Promise<{ setup: SetupReport; home: Home | null }> {
   let home: Home | null;
   try {
     home = await readingHome(github, row, login);
@@ -404,7 +406,7 @@ async function readingSetup(github: InboxGitHub, row: PrRow, login: string): Pro
   return { home, setup: home ? await setupFor(github, { ...home, branch: "" }) : { ready: false, checks: [] } };
 }
 
-async function setupFor(github: InboxGitHub, head: PullDetail["head"]): Promise<SetupReport> {
+async function setupFor(github: ForkInspector, head: PullDetail["head"]): Promise<SetupReport> {
   const unavailable = (status: "missing" | "unknown", message: string): SetupReport => ({
     ready: status !== "missing",
     checks: [{ id: "workflow-file", status, message }],
@@ -426,6 +428,17 @@ async function conversationsFor(github: InboxGitHub, row: PrRow): Promise<{ conv
     if (error instanceof GitHubError && (error.rateLimited || error.status === 401)) throw error;
     console.error("conversations:", error instanceof Error ? error.message : "unknown error");
     return { conversations: [] };
+  }
+}
+
+/** Comparing big branches can take GitHub too long. The page is still worth showing without it. */
+async function behindFor(github: InboxGitHub, row: PrRow, base: string, head: NonNullable<PullDetail["head"]>): Promise<number | null> {
+  try {
+    return await github.behindBy(row, base, head);
+  } catch (error) {
+    if (!(error instanceof GitHubError) || error.rateLimited || error.status === 401) throw error;
+    console.error("behind by:", error.message);
+    return null;
   }
 }
 
@@ -471,7 +484,7 @@ export async function getPr(deps: InboxDeps, user: User, id: string): Promise<Pr
     read,
     extras,
     reading ?? setupFor(github, head).then((setup) => ({ setup, home: head && { owner: head.owner, repo: head.repo } })),
-    head && pull.baseBranch ? github.behindBy(row, pull.baseBranch, head) : null,
+    head && pull.baseBranch ? behindFor(github, row, pull.baseBranch, head) : null,
     // Someone else's branch is not the user's to rewrite.
     theirs ? undefined : offerForPull(github, row, pull, user.login, async () => (await read).checks),
   ]);

@@ -127,7 +127,9 @@ export async function visitPull(store: Pick<ProjectStore, "visit">, github: Pick
   });
   if (!pull?.open) throw new ApiError("not_found", "This pull request is no longer open.");
   const role: Role = pull.author?.toLowerCase() === user.login.toLowerCase() ? "author" : "reviewer";
-  return store.visit(user.id, role, { owner, repo, number, title: pull.title, url: pull.url, updatedAt: pull.updatedAt, ...(pull.author ? { author: pull.author } : {}) });
+  // Its address has the project's name of today. The one we were asked for may be older, and would store the pull request twice.
+  const [, nowOwner = owner, nowRepo = repo] = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\//.exec(pull.url) ?? [];
+  return store.visit(user.id, role, { owner: nowOwner, repo: nowRepo, number, title: pull.title, url: pull.url, updatedAt: pull.updatedAt, ...(pull.author ? { author: pull.author } : {}) });
 }
 
 export type ProjectRoute = { name: "list" } | ({ name: "board"; after: string | null } & ProjectRef) | ({ name: "issues"; after: string | null; filter: string | null } & ProjectRef) | ({ name: "add" | "remove" } & ProjectRef) | ({ name: "open" | "openIssue" | "labels" | "changeLabels"; number: number } & ProjectRef)

@@ -547,10 +547,17 @@ export async function getDiff(deps: RunDeps, userId: string, id: string) {
   const { head, stagingBranch, beforeSha } = run.handle;
   const stagedSha = await github.getBranchSha({ ...head, branch: stagingBranch });
   if (!stagedSha) throw noRun();
-  const compared: Comparison = await github.compare(head.owner, head.repo, beforeSha, stagedSha);
-  const [pr, commits] = await Promise.all([deps.pr(userId, run.prId), github.commitsSince(head.owner, head.repo, beforeSha, stagedSha)]);
+  const [compared, pr, commits] = await Promise.all([
+    github.compare(head.owner, head.repo, beforeSha, stagedSha),
+    deps.pr(userId, run.prId),
+    github.commitsSince(head.owner, head.repo, beforeSha, stagedSha),
+  ]);
   const [merge, oneCommit] = await Promise.all([
-    mergeReview(deps, github, userId, run, compared, commits ?? [], stagedSha),
+    mergeReview(deps, github, userId, run, compared, commits ?? [], stagedSha).catch((error: unknown) => {
+      if (!(error instanceof GitHubError) || error.rateLimited || error.status === 401) throw error;
+      console.error("could not tell a merge apart:", error.message);
+      return null;
+    }),
     pr ? offerForPush(github, pr, beforeSha, stagedSha) : undefined,
   ]);
 

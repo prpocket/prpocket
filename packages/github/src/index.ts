@@ -185,8 +185,16 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     const data = await this.orNull(repoPath(login, repo), [403, 404]);
     if (data === null) return null;
     const { parent } = data as { parent?: { full_name?: unknown } | null };
-    const same = typeof parent?.full_name === "string" && parent.full_name.toLowerCase() === `${owner}/${repo}`.toLowerCase();
+    if (typeof parent?.full_name !== "string") return null;
+    const from = parent.full_name.toLowerCase();
+    // The project may have a new name since it was stored. GitHub leads the old one there.
+    const same = from === `${owner}/${repo}`.toLowerCase() || from === (await this.fullName(owner, repo))?.toLowerCase();
     return same ? { owner: str(obj(data, "owner"), "login"), repo: str(data, "name") } : null;
+  }
+
+  private async fullName(owner: string, repo: string): Promise<string | null> {
+    const data = await this.orNull(repoPath(owner, repo), [403, 404]);
+    return data === null ? null : str(data, "full_name");
   }
 
   async getBranchSha(head: HeadRef): Promise<string | null> {
@@ -809,14 +817,17 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     return toMentions(data.search, key);
   }
 
-  /** Open pull requests and issues of several projects. Those GitHub can't show are left out. */
+  /** Open pull requests and issues of several projects, under the names asked for. Those GitHub can't show are left out. */
   async countOpen(projects: readonly { owner: string; repo: string }[]): Promise<ProjectCounts[]> {
     if (projects.length === 0) return [];
     const variables = Object.fromEntries(projects.flatMap((p, i) => [[`o${i}`, p.owner], [`r${i}`, p.repo]]));
     const { json, headers } = await this.send("POST", "/graphql", { query: countsQuery(projects.length), variables }, true);
     const { data, errors } = (json ?? {}) as { data?: Record<string, Record<string, unknown> | null> | null; errors?: GraphQLError[] };
     if (!data) throw graphQLFailure(errors, headers);
-    return Object.values(data).filter((r) => r !== null).map(toCounts);
+    return projects.flatMap(({ owner, repo }, i) => {
+      const found = data[`p${i}`];
+      return found ? [{ ...toCounts(found), owner, repo }] : [];
+    });
   }
 
   /** Someone's own public projects, most recently pushed first. Forks and archived ones are left out. */
@@ -830,14 +841,15 @@ export class GitHubRest implements GitHubClient, ForkInspector {
 
   /** Every file a pull request changes, as far as `maxPages` pages of 100 go. */
   async listFiles(pr: PrRef, maxPages = 3): Promise<Comparison> {
-    const files: ChangedFile[] = [];
-    for (let page = 1; page <= maxPages; page++) {
+    const read = async (page: number) => {
       const { json, headers } = await this.send("GET", `${repoPath(pr.owner, pr.repo)}/pulls/${pr.number}/files?per_page=100&page=${page}`);
       if (!Array.isArray(json)) throw new GitHubError("unexpected response: not a list", 0);
-      files.push(...json.map(changedFile));
-      if (!/rel="next"/.test(headers.get("link") ?? "")) return { files, truncated: false };
-    }
-    return { files, truncated: true };
+      return { files: json.map(changedFile), headers };
+    };
+    const first = await read(1);
+    const last = lastPage(first.headers);
+    const rest = await Promise.all(Array.from({ length: Math.min(last, maxPages) - 1 }, (_, i) => read(i + 2)));
+    return { files: [first, ...rest].flatMap(({ files }) => files), truncated: last > maxPages };
   }
 
   /** Posts a review as the user, on the commit they read. Answers its address. */
@@ -963,8 +975,7 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       return { items: json as unknown[], headers };
     };
     const first = await read(1);
-    // Only the page number is taken from the header, so the token stays on baseUrl.
-    const last = Number(/[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(first.headers.get("link") ?? "")?.[1] ?? 1);
+    const last = lastPage(first.headers);
     const pages: number[] = [];
     for (let page = Math.max(2, last - maxPages + 2); page <= last; page++) pages.push(page);
     const rest = await Promise.all(pages.map(read));
@@ -1031,7 +1042,10 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const text = await response.text();
+    const text = await response.text().catch(() => {
+      // Cut off halfway, or too slow. Like no answer at all, this says nothing about whether a write worked.
+      throw new GitHubError(`GitHub ${method} ${path} did not finish its answer`, 0);
+    });
     let json: unknown = null;
     if (text) {
       try {
@@ -1087,6 +1101,9 @@ function changedFile(data: unknown): ChangedFile {
     ...(typeof patch === "string" ? { patch } : {}),
   };
 }
+
+/** How many pages a list has. Only the number is taken from the header, so the token stays on baseUrl. */
+const lastPage = (headers: Headers): number => Number(/[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(headers.get("link") ?? "")?.[1] ?? 1);
 
 /** How long a rate limit lasts, from the headers that came with it. */
 function secondsToWait(headers: Headers): number {
