@@ -58,6 +58,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Whoever began to start a run has this long before somebody else tries, with the same request key. */
 const LAUNCH_MS = 2 * 60_000;
 const TEAMS_SHOWN = 50;
+/** After this, a run that GitHub won't tell about stops its team, or the timer would ask for ever. */
+const GIVE_UP_MS = 86_400_000;
 
 const noTeam = () => new ApiError("not_found", "no such team");
 const time = (deps: TeamDeps): string => new Date(deps.now()).toISOString();
@@ -190,6 +192,7 @@ export function newsOf(team: Pick<TeamRow, "step" | "problem" | "why">): TeamNew
 }
 
 const signIn: Problem = { code: "unauthenticated", message: "PRPocket can't reach GitHub as you any more. Sign in again, then go on." };
+const lost: Problem = { code: "github_error", message: "GitHub has not said for a day how this run stands. Look at the repository on GitHub, then try again or stop the team." };
 const signedOut = (error: unknown): boolean => (error instanceof AuthError && error.code === "unauthenticated") || (error instanceof GitHubError && error.status === 401);
 
 function problemOf(error: unknown): Problem {
@@ -264,8 +267,8 @@ export async function advance(deps: TeamDeps, userId: string, id: string): Promi
     try {
       live = await getRun(deps.runs, userId, run.id);
     } catch (error) {
-      if (!signedOut(error)) throw error;
-      await took(await change(deps, userId, team, { problem: signIn }));
+      if (!signedOut(error) && deps.now() - Date.parse(task.at) < GIVE_UP_MS) throw error;
+      await took(await change(deps, userId, team, { problem: signedOut(error) ? signIn : lost }));
       continue;
     }
     let action: Action = next(team, live);

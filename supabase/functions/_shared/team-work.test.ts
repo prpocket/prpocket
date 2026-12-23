@@ -322,6 +322,22 @@ test("GitHub not answering changes nothing, and the page still shows what is kno
   assert.equal(teams[0].problem, null);
 });
 
+test("a run that GitHub won't tell about for a day pauses the team, so that the timer stops asking", async () => {
+  const { deps, of, look, later } = await coding();
+  const { github } = deps.runs;
+  deps.runs.github = async () => ({ ...(await github()), findWorkflowRun: async () => { throw new GitHubError("Resource not accessible by integration", 403); } }) as never;
+  later(23 * 3_600_000);
+  await assert.rejects(() => advance(deps, "u", of));
+  assert.equal((await look()).state, "working");
+  later(2 * 3_600_000);
+  assert.equal((await advance(deps, "u", of)).moved, "team_stuck");
+  const { state, problem } = await look();
+  assert.deepEqual([state, problem?.code], ["paused", "github_error"]);
+  // It can come back.
+  deps.runs.github = github;
+  assert.equal((await tryAgain(deps, "u", of)).state, "working");
+});
+
 test("what the user does to the change meanwhile ends the team, and nothing more is started", async () => {
   const reading = async () => {
     const all = await coding();
