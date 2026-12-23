@@ -4,7 +4,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { go } from "../go";
 import { useTheme } from "../theme";
 import { Icon, SectionTitle, text } from "../ui";
-import { type AssignedItem, type AssignedJira, nameless, pageOf } from "./assigned";
+import { type AssignedItem, type AssignedJira, byAge, nameless, pageOf } from "./assigned";
 import { AssignedName } from "./AssignedName";
 import { AssignedRows } from "./AssignedRows";
 import { LoadNote } from "./LoadNote";
@@ -47,7 +47,7 @@ export function AssignedCard({ assigned }: { assigned: AssignedLook }) {
       {!found && <LoadNote problem={error && `What is assigned to you could not be read. ${error}`} loading={loading} now={now} onRetry={() => void load()} />}
       {(items > 0 || problem) && (
         <>
-          <SectionTitle count={items || undefined}>Assigned to you</SectionTitle>
+          <SectionTitle count={byAge(found?.items ?? [], now).recent.length || undefined}>Assigned to you</SectionTitle>
           <View style={[styles.box, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <AssignedRows assigned={assigned} opening={opening} hint="Opens it" onPress={(item) => void open(item)} />
           </View>

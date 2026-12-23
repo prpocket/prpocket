@@ -41,20 +41,20 @@ test("assigned work is marked, and tickets join it once the user said who they a
   const { demo } = world();
   const read = async () => (await demo.listAssigned())!;
   const first = await read();
-  assert.deepEqual(first.items.map((i) => progressOf(i).map((p) => p.own)), [[], [true], [false]]);
+  assert.deepEqual(first.items.map((i) => progressOf(i).map((p) => p.own)), [[], [true], [false], []]);
   assert.equal(pageOf(first.items[1])?.id, "demo-d");
   assert.deepEqual([nameless(first).length, first.problems], [1, []]);
   await assert.rejects(demo.setJiraPerson(notes, "Nobody"), { code: "invalid_request" });
 
   await demo.setJiraPerson(notes, (await demo.listJiraPeople(notes)).people.find((p) => p.name === "Mona Lisa")!.id);
   const second = await read();
-  assert.deepEqual([nameless(second), second.items.length, second.items[0].ticket], [[], 4, "NOTE-9"]);
+  assert.deepEqual([nameless(second), second.items.length, second.items[0].ticket], [[], 5, "NOTE-9"]);
   await demo.openTicket(notes, "NOTE-9");
   assert.equal((await read()).items[0].startedId, "demo-NOTE-9");
 
   await demo.setJiraPerson(notes, "hubot");
   const failed = await read();
-  assert.deepEqual([failed.problems.length, failed.items.length, (await read()).problems.length], [1, 3, 0]);
+  assert.deepEqual([failed.problems.length, failed.items.length, (await read()).problems.length], [1, 4, 0]);
   await demo.setJiraPerson(notes, null);
   assert.equal(nameless(await read()).length, 0);
 });

@@ -145,6 +145,19 @@ export class Known {
 
 export const boardKey = ({ owner, repo }: ProjectRef): string => `${owner}/${repo}`.toLowerCase();
 
+/** Projects to offer: where the user has open pull requests, then what the server suggests. None that is there already. */
+export function toOffer(pulls: readonly ProjectRef[], suggested: readonly ProjectRef[], added: readonly ProjectRef[]): { project: ProjectRef; contributes: boolean }[] {
+  const seen = new Set(added.map(boardKey));
+  const take = (from: readonly ProjectRef[], contributes: boolean) =>
+    from.flatMap(({ owner, repo }) => {
+      const key = boardKey({ owner, repo });
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [{ project: { owner, repo }, contributes }];
+    });
+  return [...take(pulls, true).slice(0, 5), ...take(suggested, false)];
+}
+
 const FRESH_MS = 20_000;
 
 /** Whether what was read at `at` can be shown without asking again. `changedAt`: when it may last have changed. */

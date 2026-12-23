@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { useTheme } from "../theme";
 import { Icon, text, TextButton } from "../ui";
-import { type AssignedItem, factsOf, nameOf, progressOf } from "./assigned";
+import { type AssignedItem, byAge, factsOf, nameOf, progressOf } from "./assigned";
 import { labelColor } from "./labels";
 import type { AssignedLook } from "./useAssigned";
 
@@ -19,26 +19,33 @@ interface Props {
   onPress: (item: AssignedItem) => void;
 }
 
-/** What is assigned to the user, the newest first and the rest on request, and which sources could not be read. */
+/** What is assigned to the user, the newest first, the rest and what is old on request, and which sources could not be read. */
 export function AssignedRows({ assigned, opening, disabled = false, hint, onPress }: Props) {
   const theme = useTheme();
   const [all, setAll] = useState(false);
   const { found, error, loading, now, load } = assigned;
-  const items = found?.items ?? [];
+  const { recent, older } = byAge(found?.items ?? [], now);
+  const shown = all ? [...recent, ...older] : recent.slice(0, FIRST);
+  const hidden = recent.length + older.length - shown.length;
   const problems = error ? [error] : (found?.problems ?? []).map(({ source, message }) => (message.includes(source) ? message : `${source}: ${message}`));
   return (
     <>
-      {(all ? items : items.slice(0, FIRST)).map((item, i) => (
+      {shown.map((item, i) => (
         <View key={`${item.owner}/${nameOf(item)}`} style={i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border }}>
-          <Row item={item} now={now} busy={item === opening} disabled={disabled || opening !== null} hint={hint} onPress={() => onPress(item)} />
+          <Row item={item} old={older.includes(item)} now={now} busy={item === opening} disabled={disabled || opening !== null} hint={hint} onPress={() => onPress(item)} />
         </View>
       ))}
-      {items.length > FIRST && !all && (
+      {hidden > 0 && (
         <Foot>
-          <TextButton icon="chevron-down" label={`Show all ${items.length}`} onPress={() => setAll(true)} />
+          <TextButton
+            icon="chevron-down"
+            color={recent.length > FIRST ? undefined : theme.muted}
+            label={recent.length > FIRST ? `Show all ${recent.length + older.length}` : `${older.length} older, quiet for over a year`}
+            onPress={() => setAll(true)}
+          />
         </Foot>
       )}
-      {found?.more && (all || items.length <= FIRST) && (
+      {found?.more && hidden === 0 && (
         <Foot>
           <Text style={[text.small, { color: theme.muted }]}>There are more. These have the newest activity.</Text>
         </Foot>
@@ -61,7 +68,7 @@ export function AssignedRows({ assigned, opening, disabled = false, hint, onPres
 
 const Foot = ({ children }: { children: ReactNode }) => <View style={styles.foot}>{children}</View>;
 
-function Row({ item, now, busy, disabled, hint, onPress }: { item: AssignedItem; now: number; busy: boolean; disabled: boolean; hint: string; onPress: () => void }) {
+function Row({ item, old, now, busy, disabled, hint, onPress }: { item: AssignedItem; old: boolean; now: number; busy: boolean; disabled: boolean; hint: string; onPress: () => void }) {
   const theme = useTheme();
   const progress = progressOf(item);
   const labels = item.labels.slice(0, MAX_LABELS);
@@ -75,9 +82,9 @@ function Row({ item, now, busy, disabled, hint, onPress }: { item: AssignedItem;
       onPress={onPress}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? theme.raised : undefined }]}
     >
-      <Icon name={item.ticket ? "bookmark" : "issue-opened"} size={18} color={theme.accent} />
+      <Icon name={item.ticket ? "bookmark" : "issue-opened"} size={18} color={old ? theme.muted : theme.accent} />
       <View style={styles.words}>
-        <Text numberOfLines={2} style={[text.strong, { color: theme.text }]}>
+        <Text numberOfLines={2} style={old ? [text.body, { color: theme.muted }] : [text.strong, { color: theme.text }]}>
           {item.title}
         </Text>
         <Text numberOfLines={1} style={[text.small, { color: theme.muted }]}>

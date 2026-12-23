@@ -25,7 +25,7 @@ export function ReferenceStrip({ references: { items, adding, remove }, busy }: 
                 <Icon name="play" size={14} color="#ffffff" />
               </View>
             )}
-            <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${name.toLowerCase()}`} disabled={busy} onPress={() => remove(key)} style={styles.remove}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${name.toLowerCase()}`} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => remove(key)} style={styles.remove}>
               <View style={[styles.cross, { backgroundColor: theme.text }]}>
                 <Icon name="x" size={14} color={theme.card} />
               </View>
