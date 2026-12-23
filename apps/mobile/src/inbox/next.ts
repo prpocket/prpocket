@@ -203,11 +203,14 @@ function doubts({ report }: RunView): string | null {
   return found.length > 0 ? `Claude says ${listed(found)}.` : null;
 }
 
+/** Where the output starts that the server added for the failing checks. */
+export const CHECK_OUTPUT = /\n\nOutput of the failing check "/;
+
 function afterFailure(pr: PrDetail, run: RunView): NextStep {
   const reason = plainText(run.reason ?? "");
   const open: NextAction = { kind: "run", label: "See what happened", runId: run.id };
   // The server added the checks' output. It adds fresh output again when the checks are attached.
-  const cut = run.instruction.search(/\n\nOutput of the failing check "/);
+  const cut = run.instruction.search(CHECK_OUTPUT);
   const words = cut < 0 ? run.instruction : run.instruction.slice(0, cut).replace(/\n\nFailing checks: .*$/, "");
   const again = (label: string) => ask(pr, label, words, cut < 0 ? [] : [attachChecks(pr.checks)]);
 

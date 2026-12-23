@@ -1,5 +1,5 @@
 // The real data source, following docs/API.md sections 4 and 5.
-import type { Board, CheckupItem, IssuePage, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, ProjectRef, ProjectView, PrSource, RunDiff, RunView, StartedIssue } from "./types.ts";
+import type { Board, CheckupItem, IssuePage, IssueView, Label, LabelChoice, Me, PrDetail, PrFiles, PrPage, ProjectRef, ProjectView, PrSource, RunDiff, RunHistory, RunView, StartedIssue } from "./types.ts";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -146,6 +146,15 @@ export function httpPrSource({ supabaseUrl, getToken, fetch: send = fetch }: Htt
       return answer;
     },
     discardRun: (id) => run(runPath(id, "/discard"), "POST"),
+    async listRuns({ before, filter }) {
+      const query = [before && `before=${encodeURIComponent(before)}`, filter && `filter=${filter}`].filter(Boolean).join("&");
+      const history = (await call(`/runs${query && `?${query}`}`, "GET")) as RunHistory | null;
+      if (!Array.isArray(history?.items)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return history;
+    },
+    async deleteRun(id) {
+      await call(runPath(id), "DELETE");
+    },
     async getDiff(id) {
       const diff = (await call(runPath(id, "/diff"), "GET")) as RunDiff | null;
       if (!Array.isArray(diff?.files) || typeof diff.stagedSha !== "string") {

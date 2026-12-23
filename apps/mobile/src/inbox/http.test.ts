@@ -53,6 +53,15 @@ test("reports a network failure", async () => {
   await assert.rejects(prs.list(), { code: "network" });
 });
 
+test("reads the history page by page, and deletes from it", async () => {
+  const { prs, calls } = source(() => Response.json({ items: [] }));
+  await prs.listRuns({});
+  await prs.listRuns({ before: "2026-12-22T10:00:00.000Z", filter: "questions" });
+  await prs.deleteRun("r1");
+  assert.deepEqual(calls.map((c) => [c.init?.method, c.url.split("/v1")[1]]), [["GET", "/runs"], ["GET", "/runs?before=2026-12-22T10%3A00%3A00.000Z&filter=questions"], ["DELETE", "/runs/r1"]]);
+  await assert.rejects(source(() => Response.json({})).prs.listRuns({}), /unexpected/);
+});
+
 test("starts and confirms runs with a JSON body", async () => {
   const view = { id: "r1", state: "queued", instruction: "fix", createdAt: "2026-12-22T00:00:00Z" };
   const { prs, calls } = source(() => Response.json(view));

@@ -40,6 +40,12 @@ export interface RunView {
   readSha?: string;
   /** Set when an issue is being solved: owner/repo#number. `prId` is then the issue's id. */
   issue?: string;
+  /** Missing from an older backend, like `branch` and `follows`. */
+  about?: RunAbout;
+  /** The branch a push goes to. */
+  branch?: string;
+  /** The earlier run it continues, whether or not it replaces it. */
+  follows?: string;
   instruction: string;
   stagedSha?: string;
   reason?: string;
@@ -48,6 +54,36 @@ export interface RunView {
   stages?: RunStage[];
   createdAt: string;
 }
+
+/** What a run is about, also after the pull request was closed. */
+export interface RunAbout {
+  kind: "pr" | "issue";
+  owner: string;
+  repo: string;
+  /** Missing on an old run whose pull request is gone. `owner` and `repo` are then the user's fork. */
+  number?: number;
+  title?: string;
+}
+
+/** A run in the history. `getRun` has the rest. */
+export interface RunLine extends Pick<RunView, "id" | "prId" | "mode" | "state" | "about" | "branch" | "createdAt"> {
+  /** The start of what the user asked. */
+  asked: string;
+  /** The start of what came of it, as Markdown. */
+  result?: string;
+}
+
+/** `waiting`, `working` and `week` come with the first page only. */
+export interface RunHistory {
+  /** Finished changes that were neither pushed nor discarded. */
+  waiting?: RunLine[];
+  working?: RunLine[];
+  week?: { changes: number; pushed: number; answers: number };
+  items: RunLine[];
+  next?: string;
+}
+
+export type HistoryFilter = "changes" | "questions";
 
 export interface PrSummary {
   id: string;
@@ -331,6 +367,10 @@ export interface PrSource {
   /** Combines the PR's commits into one, replacing the branch's history. Refused when it moved past `headSha`. */
   squash(prId: string, headSha: string): Promise<{ headSha: string }>;
   discardRun(id: string): Promise<RunView>;
+  /** Everything Claude did for the user, newest first. */
+  listRuns(options: { before?: string; filter?: HistoryFilter }): Promise<RunHistory>;
+  /** Forgets a finished run. Nothing changes on GitHub. */
+  deleteRun(id: string): Promise<void>;
   getFiles(prId: string): Promise<PrFiles>;
   /** Posts a review on GitHub as the user. Refused when the PR moved past `headSha`. */
   submitReview(prId: string, event: ReviewEvent, body: string, headSha: string): Promise<{ url: string }>;

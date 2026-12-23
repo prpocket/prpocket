@@ -1,0 +1,59 @@
+import { router } from "expo-router";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+
+import { type Theme, useTheme } from "../theme";
+import { Icon, type IconName, text } from "../ui";
+import { isWorking, linesOf, stateLabel, whereOf } from "./history";
+import type { RunLine, RunView } from "./types";
+
+const look = ({ state, mode }: RunLine, theme: Theme): [IconName, string] =>
+  state === "staged" ? ["check-circle-fill", theme.accent]
+  : state === "failed" ? ["alert", theme.warning]
+  : state === "discarded" ? ["trash", theme.muted]
+  : state === "replaced" ? ["history", theme.muted]
+  : mode === "ask" ? ["comment-discussion", theme.success]
+  : ["check-circle-fill", theme.success];
+
+/** One run in the Claude tab. */
+export function ActivityRow({ run, when }: { run: RunLine & Pick<RunView, "stages">; when: string }) {
+  const theme = useTheme();
+  const { title, detail } = linesOf(run);
+  const working = isWorking(run.state);
+  const stage = run.stages?.find((s) => s.state === "running")?.label;
+  const state = working && stage ? stage : stateLabel(run);
+  const [icon, color] = look(run, theme);
+  return (
+    <Pressable
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={[state, title, whereOf(run), when, detail].filter(Boolean).join(", ")}
+      onPress={() => router.push({ pathname: "/run/[id]", params: { id: run.id } })}
+      style={({ pressed }) => [styles.card, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: run.state === "staged" ? theme.accent : theme.border }]}
+    >
+      <View style={styles.row}>
+        <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
+          {whereOf(run)}
+        </Text>
+        <Text style={[text.small, { color: theme.muted }]}>{when}</Text>
+      </View>
+      <Text numberOfLines={2} style={[text.strong, { color: theme.text }]}>
+        {title}
+      </Text>
+      {detail !== "" && (
+        <Text numberOfLines={2} style={[text.small, { color: theme.muted }]}>
+          {detail}
+        </Text>
+      )}
+      <View style={styles.row}>
+        {working ? <ActivityIndicator size="small" color={theme.accent} /> : <Icon name={icon} size={14} color={color} />}
+        <Text style={[text.small, styles.grow, { color: working ? theme.accent : color, fontWeight: "600" }]}>{state}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 14, gap: 6 },
+  row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  grow: { flex: 1 },
+});

@@ -1,5 +1,5 @@
 // Made-up pull requests, shown until the /prs endpoint exists.
-import type { PrSource, PrSummary } from "./types.ts";
+import type { PrSource, PrSummary, RunLine } from "./types.ts";
 
 const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 
@@ -20,6 +20,17 @@ function pr(number: number, repo: string, title: string, badges: PrSummary["badg
 async function noDetails(): Promise<never> {
   throw new Error("Sample pull requests have no details.");
 }
+
+const run = (id: string, state: RunLine["state"], mode: RunLine["mode"], hours: number, title: string, asked: string, result?: string): RunLine => ({
+  id: `sample-run-${id}`,
+  prId: "sample-412",
+  state,
+  mode,
+  about: { kind: "pr", owner: "example-org", repo: "weather-cli", number: 412, title },
+  asked,
+  ...(result ? { result } : {}),
+  createdAt: ago(hours),
+});
 
 export const samplePrSource: PrSource = {
   async list(_cursor, role) {
@@ -47,6 +58,21 @@ export const samplePrSource: PrSource = {
   getDiff: noDetails,
   confirmRun: noDetails,
   discardRun: noDetails,
+  async listRuns({ filter }) {
+    const units = "Add --units flag for imperial output";
+    const items = [
+      run("3", "confirmed", "change", 6, units, "Add a test for the new flag.", "Added two tests for --units, and both pass."),
+      run("4", "answered", "ask", 7, units, "Why does the lint check fail?", "The help text is longer than 80 characters."),
+      run("5", "failed", "change", 30, units, "Rename the flag.", "The run was stopped before it finished."),
+    ];
+    return {
+      waiting: [run("1", "staged", "change", 1, units, "Do what the reviewer asked.", "The flag now accepts metric and imperial, and the README shows both.")],
+      working: [run("2", "running", "ask", 0.05, "Fix broken anchor links in the install guide", "Which links are broken?")],
+      week: { changes: 2, pushed: 1, answers: 1 },
+      items: items.filter((r) => !filter || r.mode === (filter === "changes" ? "change" : "ask")),
+    };
+  },
+  deleteRun: noDetails,
   getFiles: noDetails,
   squash: noDetails,
   submitReview: noDetails,

@@ -2,11 +2,9 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { type Theme, useTheme } from "../theme";
 import { Card, Icon, type IconName, text } from "../ui";
+import { ITEM_LABEL, TESTS_LABEL } from "./history";
 import { plainText } from "./logic";
 import type { RunReport } from "./types";
-
-const ITEM = { done: "Done", partly: "Partly done", not_done: "Not done" } as const;
-const TESTS = { passed: "Tests passed", failed: "Tests failed", not_run: "Tests not run" } as const;
 
 const itemLook = (status: RunReport["items"][number]["status"], theme: Theme): [IconName, string] =>
   status === "done" ? ["check-circle-fill", theme.success] : status === "partly" ? ["circle", theme.warning] : ["x", theme.danger];
@@ -28,9 +26,9 @@ export function ReportCard({ report }: { report: RunReport }) {
       )}
       {report.items.map((item, i) => {
         const [icon, color] = itemLook(item.status, theme);
-        return <Line key={i} icon={icon} color={color} label={ITEM[item.status]} detail={item.text} />;
+        return <Line key={i} icon={icon} color={color} label={ITEM_LABEL[item.status]} detail={item.text} />;
       })}
-      {report.tests && <Line icon={testLook(report.tests.result, theme)[0]} color={testLook(report.tests.result, theme)[1]} label={TESTS[report.tests.result]} detail={report.tests.note} />}
+      {report.tests && <Line icon={testLook(report.tests.result, theme)[0]} color={testLook(report.tests.result, theme)[1]} label={TESTS_LABEL[report.tests.result]} detail={report.tests.note} />}
       {report.unsure.length > 0 && (
         <View style={[styles.notice, { backgroundColor: theme.notice }]}>
           <Text style={[text.small, { color: theme.onNotice, fontWeight: "700" }]}>Check this before you push</Text>
