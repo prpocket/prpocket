@@ -42,6 +42,10 @@ Agreed in [API.md](API.md), being built in parallel. Move a line to "Done" once 
 - For maintainers: a Manage sheet, waiting checks, and search on the board. Not yet tried on GitHub.
 - History of Claude's work: built, not yet tested on a phone.
 - Line comments, suggestions, replies and resolving: built, to be tested on a real project.
+- Workflow 9: screenshots and screen recordings as part of a task, and starting from a pasted link to a ticket or issue. Not yet tried in a real run or on a phone.
+- One app with two modes, contributing and maintaining, instead of two apps. Settings moved behind the gear in Profile. Not yet tried on a phone.
+- The inbox: built from what PRPocket follows, because GitHub doesn't let apps like this one read its own notifications. Not yet tried on a phone.
+- Profiles: not yet tried with a real sign-in.
 - Workflow 8: the choice between Claude, Codex and Gemini. The workflow's own steps and Gemini's limits were tested on a computer. Neither Codex nor Gemini has had a real run on GitHub yet.
 - Workflow 7: model choice, second opinion, retry with a stronger model.
 - Public Jira tickets: read, and solve with Claude.

@@ -20,6 +20,8 @@ This page covers the backend the PRPocket maintainers run. If someone else runs 
 | Which of your forks were ready for which AI when last checked | To open pages without asking GitHub each time | It is used for an hour, and stays until it is checked again or you delete your account |
 | When your inbox was last refreshed | To limit how often we ask GitHub | Until you delete your account |
 | For each run: the full instruction, the repository, branch and commit ids, the project, number and title of the pull request or issue, which AI and model strength you chose, its state, a link to the log, the AI's report or answer, which earlier run it continues, and the reason if it made no change | To follow the run and show it again | Until you delete the run or your account, even after the pull request closes |
+| Your inbox: what kind of news, when, whether you read or cleared it, which AI, and the repository, number and title. Never a comment or an AI's words | To show you what happened | Until 30 days after you read or clear it, 90 days at most, or until you delete your account |
+| Pictures you add to a task, and moments of a video | So your AI can see them | Until PRPocket sees the run end, 23 hours at most. Only their number stays with the run |
 | If you turn notifications on: an address for your phone, made by Expo, and when we last looked for news for you | To send you notifications | Until you turn them off, sign out with a connection, or delete your account |
 | Which kinds of notification you turned off or on again, and when | To send only what you want | Until you delete your account |
 | Short-lived sign-in codes | To finish signing in safely | They work for 2 to 10 minutes. Unused ones are removed at a later sign-in |
@@ -35,9 +37,9 @@ The backend also writes short technical logs when something fails. They can name
 
 Your PRPocket session, in the iOS Keychain or Android Keystore. Signing out removes it. On an iPhone it can outlive the app, so sign out before you uninstall.
 
-Your saved replies for reviews. They never leave the phone unless you post one, and they stay there when you sign out, for the next time you sign in with the same account. Delete them where you write a review, or by deleting your account. Your choice of AI and your last choice of model are kept the same way.
+Your saved replies for reviews. They never leave the phone unless you post one, and they stay there when you sign out, for the next time you sign in with the same account. Delete them where you write a review, or by deleting your account. Your choice of AI, your last choice of model and whether you mostly contribute or maintain are kept the same way.
 
-A short copy of your lists (the first 15 pull requests in each, your projects, the issues you started on, and the projects it suggests) and your GitHub username, in the same protected storage as your session, so the app opens at once. It holds no comments, code or tokens. Signing out or deleting your account removes it; on an iPhone it can outlive the app, like the session. A note that you have seen the welcome stays until you delete your account.
+A short copy of your lists (the first 15 pull requests in each, your projects, the issues you started on, and the projects it suggests) your newest inbox news, a copy of your own public GitHub profile and your GitHub username, in the same protected storage as your session, so the app opens at once. It holds no comments, code or tokens. Signing out or deleting your account removes it; on an iPhone it can outlive the app, like the session. A note that you have seen the welcome stays until you delete your account.
 
 The app loads profile pictures straight from github.com, so GitHub sees your phone's IP address.
 
@@ -50,6 +52,10 @@ While notifications are on, the backend reads your pull requests from GitHub eve
 - **Expo**, and then **Apple** or **Google**, deliver notifications if you turn them on. They receive your phone's address, the pull request's repository, number and title (for an issue, its repository and number), and what happened, such as "A check failed". Never a comment or the AI's words. ([Expo's privacy policy](https://expo.dev/privacy))
 - **Atlassian or Apache**: for a project with a public Jira, PRPocket's backend asks that Jira for tickets, without your name or account.
 - **The maker of the AI you choose** receives your instruction, the earlier request and result when you reply, and the project's code when it runs. That is Anthropic for Claude, OpenAI for Codex and Google for Gemini. If you ask about someone else's pull request, that includes its description, commits and code. For an issue or a Jira ticket, it includes its text and the comments you pick. This happens in GitHub Actions in **your own fork**, with **your own** account there. PRPocket's backend never contacts them. With a free Gemini key, Google may use what is sent to improve its products and people may read it; see [its terms](https://ai.google.dev/gemini-api/terms). (Privacy policies: [Anthropic](https://www.anthropic.com/legal/privacy), [OpenAI](https://openai.com/policies/privacy-policy/), [Google](https://policies.google.com/privacy))
+
+**Pictures you add** can be private, such as a chat. They go to PRPocket's backend and from there only to the run they belong to and the maker of your AI. They are never put in the repository, its log or anywhere with a public address. What the AI writes about them can be public. A video stays on your phone; only a few moments of it are sent, as pictures. With a free Gemini key, Google may use them to improve its products. Database backups, if any, expire on their own schedule.
+
+**Profiles** are read from GitHub when you open them and are not stored on the backend.
 
 **In a public fork, a run is public.** Anyone may read its log, which includes your instruction and the AI's report or answer. A reply also repeats the earlier request and result there. Don't write anything private in an instruction.
 

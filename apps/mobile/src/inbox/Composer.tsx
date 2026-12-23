@@ -95,9 +95,9 @@ export function Composer(props: Props) {
         <View style={styles.bar}>
           {references && <AddReferences references={references} busy={busy} />}
           {onMode ? (
-            <Pill icon={mode === "ask" ? "comment-discussion" : "pencil"} label={mode === "ask" ? "Just ask" : "Change code"} about={`What ${ai} may do`} open={open === "mode"} disabled={busy} onPress={() => flip("mode")} />
+            <Pill icon={mode === "ask" ? "comment-discussion" : "pencil"} label={mode === "ask" ? "Ask" : "Change"} about={`What ${ai} may do`} open={open === "mode"} disabled={busy} onPress={() => flip("mode")} />
           ) : (
-            mode === "ask" && <Pill icon="comment-discussion" label="Just ask" />
+            mode === "ask" && <Pill icon="comment-discussion" label="Ask" />
           )}
           <Pill icon="zap" label={model} about={`${ai}'s model`} open={open === "model"} disabled={busy} onPress={() => flip("model")} />
           <View style={styles.grow} />

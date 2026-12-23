@@ -51,6 +51,10 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 
 **New, still being tested**
 
+- **Start with a ticket and screenshots**: paste a link to a GitHub issue or a public Jira ticket, add up to six pictures and a screen recording, and send. Your AI works on it in your fork. The pictures are never put in the repository or its log, and are deleted when the run ends.
+- **Two modes, Contributing and Maintaining**: switch in one tap, and see what waits in the other.
+- **An inbox** of what happened on your pull requests and runs, to open, mark as read or clear.
+- **A profile page** for you and the people you work with: the last year, streaks, and which projects merged your pull requests.
 - **Choose your AI**: Claude, Codex or Gemini. Claude is the one that has done real work so far. Codex and Gemini are built, but have not had a real run on GitHub yet, and they can't resolve merge conflicts.
 - Notifications when your AI finishes, a maintainer writes, a review is requested, a check fails, or there is a conflict or an approval.
 - A report on each change: what is done, what isn't, and whether the tests passed.
