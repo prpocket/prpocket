@@ -33,7 +33,7 @@ serve(async (request) => {
     if (to.name === "setup") {
       // Claude works in the user's own copy, as it does when they read someone else's pull request.
       const issue = await storedWork(store, user.id, to.id);
-      return json(await openSetupPull({ pr: async () => ({ owner: issue.owner, repo: issue.repo, number: issue.number ?? 0, role: "reviewer" }), github }, user.id, to.id));
+      return json(await openSetupPull({ pr: async () => ({ owner: issue.owner, repo: issue.repo, number: issue.number ?? 0, role: "reviewer" }), github, backend: Deno.env.get("SUPABASE_URL") }, user.id, to.id));
     }
     if (to.name === "answer") return json(await answerIssue({ issues: store, github }, user, to.id, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "close") {

@@ -99,7 +99,7 @@ function world() {
     visit: async () => ISSUE,
     remove: async () => void (state.removed = true),
   };
-  const deps: RunDeps = { store, pr: async () => null, anyPr: async () => null, github: async () => github as never, now: () => Date.parse("2026-12-22T10:00:00Z"), newId: () => id(state.next++) };
+  const deps: RunDeps = { store, pr: async () => null, anyPr: async () => null, github: async () => github as never, references: { bind: async () => true, release: async () => undefined, drop: async () => undefined }, now: () => Date.parse("2026-12-22T10:00:00Z"), newId: () => id(state.next++) };
   const jira = { getTicket: async () => ({ key: "WEB-12", url: issue.url, title: "Dark mode", state: "todo", createdAt: "2026-12-01T00:00:00Z", body: "b", author: "Hubot", comments: [], totalComments: 0 }) } as unknown as Jira;
   const issueDeps: IssueDeps = { store: issues, runs: store, github: async () => github as never, jira };
   let keys = 100;

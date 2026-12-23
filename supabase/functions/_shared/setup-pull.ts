@@ -20,7 +20,7 @@ const refused = (error: unknown): boolean =>
   error instanceof GitHubError && !error.rateLimited && (error.status === 403 || error.status === 404);
 
 export async function openSetupPull(
-  deps: { pr: RunDeps["anyPr"]; github: () => Promise<SetupGitHub> },
+  deps: { pr: RunDeps["anyPr"]; github: () => Promise<SetupGitHub>; backend?: string },
   userId: string,
   prId: string,
 ): Promise<{ url: string; check: string | null }> {
@@ -64,7 +64,7 @@ export async function openSetupPull(
     }
   }
   try {
-    await github.putFile(setup, PATH, fixWorkflow(tools), "Add the PRPocket workflow");
+    await github.putFile(setup, PATH, fixWorkflow(tools, deps.backend), "Add the PRPocket workflow");
   } catch (error) {
     if (refused(error)) {
       throw new ApiError(

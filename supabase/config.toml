@@ -15,6 +15,9 @@ verify_jwt = false
 verify_jwt = false
 [functions.projects]
 verify_jwt = false
+# By the app with a session, and by a workflow run with GitHub's token. It checks both itself.
+[functions.references]
+verify_jwt = false
 [functions.runs]
 verify_jwt = false
 # Called by the database's timer, which proves itself with its own key.

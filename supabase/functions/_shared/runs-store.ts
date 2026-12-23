@@ -24,6 +24,7 @@ export const toRun = (r: Record<string, any>): RunRow => ({
   agent: r.agent ?? null,
   logUrl: r.log_url,
   about: r.about ?? null,
+  references: r.reference_count ?? 0,
   createdAt: r.created_at,
 });
 
@@ -36,8 +37,9 @@ export function runStore(db: ReturnType<typeof admin>): RunStore {
         id: run.id, user_id: userId, pr_id: run.prId, request_key: run.requestKey,
         instruction: run.instruction, state: "queued", created_at: run.createdAt,
         mode: run.mode, follows: run.follows, about: run.about, model: run.model,
-        // Left out for Claude, so that this also works on a database without the column.
+        // Left out for Claude and without pictures, so that this also works on a database without the columns.
         ...(run.agent ? { agent: run.agent } : {}),
+        ...(run.references ? { reference_count: run.references } : {}),
       });
       if (!error) return "created";
       if (error.code !== "23505") throw new Error(`database: ${error.message}`);

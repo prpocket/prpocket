@@ -259,6 +259,13 @@ test("an older run is looked for around the time it was started", async () => {
   assert.ok(decodeURIComponent(calls[2].url).endsWith("&created=2026-12-22T09:55:00.000Z..2026-12-22T10:30:00.000Z"));
 });
 
+test("a workflow run tells what it is called", async () => {
+  const { calls, client } = fake((c) => (c.url.endsWith("/7") ? { json: { display_title: "PRPocket id1" } } : { status: 404, json: { message: "Not Found" } }));
+  assert.equal(await client.getWorkflowRunTitle("me", "app", "7"), "PRPocket id1");
+  assert.match(calls[0].url, /\/repos\/me\/app\/actions\/runs\/7$/);
+  assert.equal(await client.getWorkflowRunTitle("me", "app", "8"), null);
+});
+
 test("a missing workflow file is an error, not an empty result", async () => {
   const { client } = fake(() => ({ status: 404, json: { message: "Not Found" } }));
   await assert.rejects(

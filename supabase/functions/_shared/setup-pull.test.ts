@@ -33,6 +33,8 @@ test("opens a setup PR inside the fork, and only there", async () => {
   assert.equal(calls[0][2], "d1");
   assert.match(String(calls[1][3]), /\(npm ci\)/);
   assert.equal(calls[2][2], "dev");
+  await openSetupPull({ ...deps, backend: "https://backend.example" }, "u", PR);
+  assert.match(String(calls.at(-2)![3]), /SERVER: https:\/\/backend\.example\/functions\/v1\/references\n/);
 });
 
 test("a newer workflow starts from the fork's newest code, not from the branch of the setup before", async () => {
