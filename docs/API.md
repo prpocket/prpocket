@@ -164,6 +164,7 @@ interface RunAbout {          // stored with the run, so it stays after the PR c
   kind: "pr" | "issue";
   owner: string; repo: string;
   number?: number;            // missing on an old run whose PR is gone; owner and repo are then the fork
+  ticket?: string;            // the key of a Jira ticket, in place of a number
   title?: string;             // as it was when the run started
 }
 
@@ -282,7 +283,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /issues/:id/close` | `{ reason: "completed" \| "not_planned" }` | `204` |
 | `POST /issues/:id/runs` | As for a pull request, without `includeFailures` | `RunView` |
 | `POST /issues/:id/setup` | | As for a pull request |
-| `DELETE /issues/:id` | | `204`: takes it off the list. Its branch is deleted only when nothing was pushed to it. `run_active` while a run is open |
+| `DELETE /issues/:id` | | `204`: takes it off the list. Its branch is deleted only when nothing was pushed to it. `run_active` while a run is open, a question too |
 | `GET /runs?before=&filter=` | | `RunHistory`: all the user's runs. `filter` is `changes` or `questions` and applies to `items` only |
 | `GET /runs/:id` | | `RunView` |
 | `DELETE /runs/:id` | | `204`: forgets a finished run. Nothing changes on GitHub. `run_active` while it is working or waiting, or while a later change that builds on it is |
