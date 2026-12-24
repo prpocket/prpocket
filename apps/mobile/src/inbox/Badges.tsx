@@ -7,12 +7,12 @@ import type { Badge } from "./types";
 
 export const BADGE_ICON: Record<Badge, IconName> = {
   needs_reply: "comment-discussion",
-  ci_failing: "x-circle",
-  conflict: "git-merge",
+  ci_failing: "x-circle-fill",
+  conflict: "alert-fill",
   bot_review: "dependabot",
-  approved: "check-circle",
+  approved: "check-circle-fill",
   ci_waiting: "hourglass",
-  stale: "clock",
+  stale: "clock-fill",
   review_requested: "eye",
   new_commits: "git-commit",
 };
