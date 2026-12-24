@@ -419,11 +419,16 @@ interface ProfileView {
     counted: number;                // projects are counted from this many, the newest (at most 300)
   };
 }
+interface MergedLately {            // the user's own pull requests, merged in public projects in the last 30 days
+  pulls: { owner: string; repo: string; number: number; title: string; url: string; mergedAt: string }[];   // newest first, at most 100
+  total: number;                    // can be more than in the list
+}
 ```
 
 - Read from GitHub each time, and stored nowhere. The app keeps the user's own on the phone, to show it at once.
 - Three GraphQL requests and one REST request at the same time. Every optional field can be missing: GitHub had nothing, refused it, or didn't answer that part. Only without the person themselves is there an error.
 - **Public only, for the user's own profile too.** Private repositories are left out, and private work is taken out of `total` and `reviews`. GitHub mixes it into the days without saying which. Then `hasPrivate` is true, and the app says so. Organisations come from REST, because GraphQL adds memberships that aren't public.
+- `MergedLately` is one search each time, also stored nowhere. The app shows the newest 10, and makes a text of the last 7 days that the user can share. It hides the section when there is nothing, or when the backend doesn't know the route.
 - Following someone needs the "Followers" permission, which PRPocket doesn't ask for. The app opens GitHub for that.
 
 ## 4. Endpoints
@@ -514,6 +519,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `GET /me/notifications` | | `{ kinds: { claude, comments, reviews, checks, conflicts, approvals } }`: each `true` or `false`. An older backend answers as for `GET /me`, without `kinds` |
 | `PUT /me/notifications` | `{ kind, on: boolean }` | The same, as it is now. `invalid_request` for a kind it doesn't know |
 | `GET /me/profile` | | `ProfileView` of the user |
+| `GET /me/merged` | | `MergedLately` of the user |
 | `GET /me/people/:login` | | `ProfileView` of anyone on GitHub. `not_found` when no person has this name, which includes organisations and bots |
 | `GET /me/news?before=&filter=unread` | | `{ items: NewsItem[], unread, next? }`: the user's inbox, newest first, 30 at a time. `before` is the `next` of the page before. `unread` counts all of it. See [The inbox](#the-inbox) |
 | `PUT /me/news` | `{ ids \| prId \| runId \| teamId \| until, as: "read" \| "unread" \| "done" }` | `204`. Marks news, named in exactly one way. `done` clears it |

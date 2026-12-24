@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GitHubError } from "../../../packages/github/src/index.ts";
 import type { ProfilePerson, ProfileRepo } from "../../../packages/github/src/profile.ts";
-import { getProfile, MAX_PROJECTS, type ProfileGitHub, profileRoute } from "./profile.ts";
+import { getMerged, getProfile, isMergedRoute, MAX_PROJECTS, type ProfileGitHub, profileRoute } from "./profile.ts";
 
 const repo = (name: string, stars = 1): ProfileRepo => ({ owner: "octocat", repo: name, stars, forks: 0, isFork: false });
 const person: ProfilePerson = { login: "Octocat", name: "Mona Lisa", pinned: [], popular: [repo("notes-app", 9), repo("empty", 0)], recent: [repo("ui-kit")] };
@@ -61,4 +61,17 @@ test("a request says whose profile it is for", () => {
   assert.deepEqual(route("/me/profile"), { login: null });
   assert.deepEqual(route("/me/people/notifications"), { login: "notifications" });
   for (const other of ["/me", "/me/notifications", "/me/people", "/me/people/a/b"]) assert.equal(route(other), undefined, other);
+});
+
+test("what was merged lately is the user's own, from the last 30 days", async () => {
+  const asked: unknown[] = [];
+  const deps = {
+    github: async () => ({ listMergedLately: async (...about: [string, string]) => (asked.push(about), { pulls: [], total: 0 }) }),
+    now: () => Date.parse("2026-12-24T10:00:00Z"),
+  };
+  assert.deepEqual(await getMerged(deps, { login: "octocat" }), { pulls: [], total: 0 });
+  await assert.rejects(getMerged(deps, { login: "octocat is:private" }), { code: "invalid_request" });
+  assert.deepEqual(asked, [["octocat", "2026-11-24"]]);
+  const at = (path: string) => isMergedRoute(`https://backend.example/functions/v1${path}?x=1`);
+  assert.deepEqual([at("/me/merged"), at("/me"), at("/me/people/merged"), at("/me/merged/x")], [true, false, false, false]);
 });
