@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useAgent } from "../agent";
@@ -64,6 +64,8 @@ export function AnswerReviewers({ run }: { run: RunView }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
+  // A double tap can open the question twice, and both can be answered with yes.
+  const sending = useRef(false);
   const pushed = run.state === "confirmed" && run.mode !== "ask" && !run.issue;
   const { prId } = run;
 
@@ -107,6 +109,8 @@ export function AnswerReviewers({ run }: { run: RunView }) {
   const onlyResolve = ready.length > 0 && ready.every(({ draft }) => draft.replied);
 
   const send = async () => {
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     for (const { thread } of ready) sent.add(sentKey(run, thread));
     const waiting = new Set(ready.map((r) => r.thread));
@@ -117,6 +121,7 @@ export function AnswerReviewers({ run }: { run: RunView }) {
       if (e instanceof ApiError && e.code === "unauthenticated") void signOut();
     });
     for (const thread of waiting) sent.delete(sentKey(run, thread));
+    sending.current = false;
     setBusy(false);
   };
   const confirm = () => {
