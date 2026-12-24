@@ -83,7 +83,25 @@ test("Codex and Gemini are told where a question finds what changed", async () =
   assert.match(await sent("gemini"), /^fix the failing test\n\nIf this asks .*open \.prpocket\/changes\.diff first/);
   assert.match(await sent("codex", { references: 1 }), /changes\.diff[\s\S]*If the pictures alone/);
   assert.equal(await sent("claude"), "fix the failing test");
-  assert.equal(await sent("gemini", { mode: "change" }), "fix the failing test");
+  assert.equal(await sent("codex", { mode: "change" }), "fix the failing test");
+});
+
+test("Gemini is told what its CLI refuses, and gets a word with @ as it is", async () => {
+  const sent = async (agent: AgentId, instruction: string, mode: "ask" | "change" = "change") => {
+    const { state, client } = fakeGitHub();
+    await new WorkflowAdapter(client, () => "id1", agent).dispatch({ ...task, mode, instruction });
+    return (state.started[0] as { inputs: { instruction: string } }).inputs.instruction;
+  };
+  assert.match(await sent("gemini", "Add a test"), /^Add a test\n\nTwo limits here\.[\s\S]*exactly as written[\s\S]*pom\.xml/);
+  // Its CLI would look for a file with "Test" in its name and attach it.
+  const java = await sent("gemini", "Use @Test, not \\@Ignore, in a@b.example @ noon");
+  assert.ok(java.startsWith('Use \\@Test, not \\@Ignore, in a\\@b.example @ noon\n\nWhere this says "\\@", read a plain "@".\n\nTwo limits'));
+  assert.match(await sent("gemini", "What does @Test do?", "ask"), /^What does \\@Test do\?/);
+  for (const agent of ["claude", "codex"] as const) assert.equal(await sent(agent, "Use @Test"), "Use @Test");
+
+  const { state, client } = fakeGitHub();
+  await new WorkflowAdapter(client, () => "id1", "gemini").read({ pr: task.pr, home: { owner: "me", repo: "app" }, sha: "c".repeat(40), instruction: "Is @Test right?" });
+  assert.match((state.started[0] as { inputs: { instruction: string } }).inputs.instruction, /^Is \\@Test right\?/);
 });
 
 test("workflow dispatch runs in the fork, from its default branch", async () => {
@@ -169,7 +187,9 @@ test("the project's own check is only asked for on request, and its result comes
   const { state, client } = fakeGitHub();
   const adapter = new WorkflowAdapter(client, () => "id1", "gemini");
   const run = await adapter.dispatch({ ...task, check: true });
-  assert.deepEqual((state.started[0] as { inputs: object }).inputs, { branch: "fix/total", instruction: "fix the failing test", request_id: "id1", mode: "checked", agent: "gemini" });
+  const { instruction, ...inputs } = (state.started[0] as { inputs: Record<string, string> }).inputs;
+  assert.match(instruction, /^fix the failing test\n/);
+  assert.deepEqual(inputs, { branch: "fix/total", request_id: "id1", mode: "checked", agent: "gemini" });
   assert.deepEqual([run.check, run.mode, run.stagingBranch], [true, undefined, "prpocket/fix-id1"]);
   state.run = done("success");
   const sha = "b".repeat(40);

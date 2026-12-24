@@ -36,6 +36,16 @@ export function explainFailure(agent: AgentId, reason: string): string {
   if (agent === "gemini" && /quota|resource_exhausted|rate limit/i.test(reason)) {
     return "Your Gemini key has reached its limit. The free one allows a number of requests each day, and only the Flash models. Try again tomorrow, or choose the Automatic model.";
   }
+  // Workflows made before 24 December 2026 pass on only the first characters of an answer from Google, which is JSON.
+  if (agent === "gemini" && /^Gemini said:\s*\{?\\?$/.test(reason)) {
+    return "Google refused the request, and the reason got lost on the way. Most often the key saved as GEMINI_API_KEY is wrong. The log on GitHub says which.";
+  }
+  if (agent === "gemini" && /^Gemini said: Operation cancelled\.?$/.test(reason)) {
+    return "Gemini didn't finish within 25 minutes, so it was stopped and nothing was changed. Ask for a smaller part of the task, or try again.";
+  }
+  if (agent === "gemini" && /is not found for API version|requested entity was not found|model not found/i.test(reason)) {
+    return "Google doesn't offer this model to your key. Choose the Automatic model and try again.";
+  }
   if (agent === "codex" && /^Codex stopped with an error/.test(reason)) {
     return "Codex stopped with an error. Most often the key saved as OPENAI_API_KEY is wrong, or its OpenAI account has no credit left. The log on GitHub says which.";
   }
