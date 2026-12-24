@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Asking, changesNothing, isFresh, Known, parsePending, pendingId, Recent, toOffer } from "./known.ts";
+import type { PrDetail, RunView } from "./types.ts";
 
 test("a page read seconds ago is not read again, unless something changed since it was asked for", () => {
   assert.equal(isFresh(undefined, 0, 1000), false);
@@ -70,4 +71,19 @@ test("a page opened from a project keeps its title under the real id, until it i
   assert.equal(known.glimpses.get("real")?.value.title, "Dark mode");
   known.lose("real");
   assert.equal(known.ids.get(pending), undefined);
+});
+
+test("after a push, the pull request knows it before it is read again", () => {
+  const known = new Known("u");
+  const run = (id: string, state: RunView["state"]): RunView => ({ id, prId: "pr", state }) as RunView;
+  known.sawPull({ id: "pr", title: "Dark mode", latestRun: run("change", "staged"), latestQuestion: run("question", "running") } as PrDetail, 5);
+  known.sawRun(run("change", "confirmed"));
+  known.sawRun(run("question", "answered"));
+  // An older run is not the last one.
+  known.sawRun(run("older", "failed"));
+  // Nothing is kept for a page that was never read.
+  known.sawRun({ ...run("change", "failed"), prId: "other" });
+  const seen = known.prs.get("pr")!;
+  assert.deepEqual([seen.value.latestRun?.state, seen.value.latestQuestion?.state, seen.value.title, seen.at], ["confirmed", "answered", "Dark mode", 5]);
+  assert.equal(known.prs.get("other"), undefined);
 });

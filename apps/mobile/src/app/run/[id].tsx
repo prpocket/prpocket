@@ -50,10 +50,11 @@ export default function RunScreen() {
 }
 
 function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (agent?: AgentId) => void }) {
+  const [known] = useState(knownNow);
   const { name: ai } = useAgent();
   const theme = useTheme();
   const [run, setRun] = useState<RunView | null>(() => {
-    const started = knownNow().started.get(id);
+    const started = known.started.get(id);
     return started && isFresh(started.at, 0, Date.now()) ? started.value : null;
   });
   const [diff, setDiff] = useState<RunDiff | null>(null);
@@ -64,6 +65,10 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
   const [error, setError] = useState<string | null>(null);
   const [reply, setReply] = useState<{ to?: RunView; mode: RunMode; words: string; again?: boolean; another?: boolean; model?: ModelPick } | null>(null);
   useRun(run, setRun);
+  // So that going back after a push doesn't ask to read the change again.
+  useEffect(() => {
+    if (run) known.sawRun(run);
+  }, [known, run]);
 
   const load = useCallback(
     () =>

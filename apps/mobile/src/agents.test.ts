@@ -53,6 +53,8 @@ test("a run is told about by whoever did it", () => {
   assert.equal(runLabel({ state: "running", mode: "change", agent: "codex" }), "Codex is working");
   assert.equal(runLabel({ state: "running", mode: "ask", agent: "gemini" }), "Gemini is reading the code");
   assert.equal(runLabel({ state: "running", mode: "ask", references: 1 }), "Claude is looking at your picture");
+  assert.equal(runLabel({ state: "running", mode: "change", stages: [{ label: "Checking the result", state: "done" }] }), "Claude is finishing up");
+  assert.equal(runLabel({ state: "running", mode: "change", stages: [] }), "Claude is working");
   assert.equal(runLabel({ state: "staged", mode: "change" }), "Claude's change is ready");
   const during = (label: string, state: "running" | "failed") => runLabel({ state: "running", mode: "ask", stages: [{ label: "Starting a machine", state: "done" }, { label, state }] });
   assert.deepEqual([during("Getting your code", "running"), during("Reading the code", "running"), during("Reading the code", "failed")], ["Claude is getting ready", "Claude is reading the code", "Claude ran into a problem"]);

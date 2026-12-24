@@ -46,7 +46,7 @@ import { useLogin } from "../../inbox/useLogin";
 import { useSeenNews } from "../../inbox/useNews";
 import { settled } from "../../inbox/soon";
 import { useSoon } from "../../inbox/useSoon";
-import { useGone } from "../../inbox/gone";
+import { setGone, useGone } from "../../inbox/gone";
 import { useRerun } from "../../inbox/useRerun";
 import { useRun } from "../../inbox/useRun";
 import { PageScroll, Screen } from "../../page";
@@ -195,6 +195,10 @@ function PullRequest({ opened }: { opened: string }) {
   useFocusEffect(
     useCallback(() => {
       const seen = known.prs.get(id);
+      // The page of a run says at once what became of it, before this one is read again.
+      const newer = (last?: RunView) => (shown: RunView | null) => (last && shown?.id === last.id ? last : shown);
+      setRun(newer(seen?.value.latestRun));
+      setQuestion(newer(seen?.value.latestQuestion));
       const working = seen?.value.latestRun && isActive(seen.value.latestRun.state);
       if (working || !isFresh(seen?.at, known.wroteAt, Date.now())) void load();
     }, [known, id, load]),
@@ -215,12 +219,13 @@ function PullRequest({ opened }: { opened: string }) {
   const mine = detail.role !== "reviewer";
   const waiting = detail.checks.some((c) => c.state === "waiting_approval");
   // One run at a time, so there is nothing to offer while one is going.
-  const canAsk = mine && detail.setup.ready && !(run && isActive(run.state)) && !team;
+  const canAsk = mine && !closed && detail.setup.ready && !(run && isActive(run.state)) && !team;
   const ask = (a: Attachment) => {
     setAttached((list) => (list.some((x) => x.id === a.id) ? list : [...list, a]));
     setAsking(true);
   };
-  const step = nextStep(detail, run, checkup.items, now, agent);
+  // Closed, it asks nothing of anyone.
+  const step = closed ? null : nextStep(detail, run, checkup.items, now, agent);
   const update = async () => {
     setUpdating(true);
     let failure: string | null = null;
@@ -352,16 +357,16 @@ function PullRequest({ opened }: { opened: string }) {
           // Combining commits has its own card just below, with the message and the warning.
           <NextStep step={step.action?.kind === "squash" ? { ...step, action: undefined } : step} busy={updating || again.busy} onAction={follow} />
         )}
-        {mine && tab !== "Comments" && !(tab === "Overview" && step?.action?.kind === "update") && canUpdateBranch(detail, run) && <UpdateBranch pr={detail} onUpdated={load} />}
-        {mine && tab !== "Comments" && !(run && isActive(run.state)) && <SquashBranch pr={detail} onDone={load} />}
-        {mine && detail.setup.ready && detail.setup.outdated && (
+        {mine && !closed && tab !== "Comments" && !(tab === "Overview" && step?.action?.kind === "update") && canUpdateBranch(detail, run) && <UpdateBranch pr={detail} onUpdated={load} />}
+        {mine && !closed && tab !== "Comments" && !(run && isActive(run.state)) && <SquashBranch pr={detail} onDone={load} />}
+        {mine && !closed && detail.setup.ready && detail.setup.outdated && (
           <TextButton
             label={"A better workflow is available. Update"}
             icon="zap"
             onPress={() => go({ pathname: "/setup/[id]", params: { id: detail.id } })}
           />
         )}
-        {tab === "Overview" && !mine && (
+        {tab === "Overview" && !mine && !closed && (
           <ExplainCard
             pr={detail}
             question={question}
@@ -389,7 +394,7 @@ function PullRequest({ opened }: { opened: string }) {
           />
         )}
         {tab === "Checks" && waiting && detail.canTriage && !mine && !closed && <Button icon="hourglass" label="See what would run" onPress={() => setStarting(true)} />}
-        {tab === "Checks" && canRerun(detail, run) && <Button kind="quiet" icon="sync" label="Run the failed checks again" busy={again.busy} onPress={() => void again.rerun(detail)} />}
+        {tab === "Checks" && !closed && canRerun(detail, run) && <Button kind="quiet" icon="sync" label="Run the failed checks again" busy={again.busy} onPress={() => void again.rerun(detail)} />}
         {tab === "Checks" &&
           (detail.checks.length === 0 ? <Empty icon="checklist" label="No checks reported" /> : <Checks checks={detail.checks} />)}
       </PageScroll>
@@ -416,6 +421,7 @@ function PullRequest({ opened }: { opened: string }) {
             setManaging(false);
             const isClosed = change ? change.state === "closed" : closed;
             setClosed(isClosed);
+            if (change) setGone(detail.id, isClosed);
             if (change?.id && change.id !== detail.id) router.replace({ pathname: "/pr/[id]", params: { id: change.id } });
             else if (changed && !isClosed) {
               const { labels, assignees, draft } = pr.detail;

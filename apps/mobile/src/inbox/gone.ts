@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-// Runs the user deleted, hidden from the moment they said so. Ids are never used twice.
+// Runs the user deleted and pull requests they closed, hidden from the moment that is done. Ids are never used twice.
 let gone: ReadonlySet<string> = new Set();
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
@@ -8,8 +8,9 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-/** `on` is false when it could not be deleted after all. */
+/** `on` is false when it is there after all: it could not be deleted, or was opened again. */
 export function setGone(id: string, on: boolean): void {
+  if (gone.has(id) === on) return;
   gone = new Set(on ? [...gone, id] : [...gone].filter((one) => one !== id));
   for (const listener of listeners) listener();
 }

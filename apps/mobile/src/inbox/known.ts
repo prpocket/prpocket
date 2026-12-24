@@ -114,6 +114,15 @@ export class Known {
     this.readAt = Date.now();
   }
 
+  /** A run that moved on, also as the last one of its pull request. That page would show the old one until it is read again. */
+  sawRun(run: RunView): void {
+    const seen = run.prId ? this.prs.get(run.prId) : undefined;
+    if (!seen) return;
+    const { latestRun, latestQuestion } = seen.value;
+    if (latestRun?.id === run.id) this.prs.set(seen.value.id, { ...seen.value, latestRun: run }, seen.at);
+    else if (latestQuestion?.id === run.id) this.prs.set(seen.value.id, { ...seen.value, latestQuestion: run }, seen.at);
+  }
+
   sawChoices(choices: Choices | undefined): void {
     this.choices = choices;
   }

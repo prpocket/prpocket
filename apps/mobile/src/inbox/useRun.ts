@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { isActive } from "./logic";
+import { knownNow } from "./remember";
 import { prSource } from "./source";
 import type { RunView } from "./types";
 
@@ -13,10 +14,13 @@ export function useRun(run: RunView | null, onChange: (run: RunView) => void) {
   useEffect(() => {
     if (!id || !waiting) return;
     let stopped = false;
+    const known = knownNow();
     const check = () =>
       prSource.getRun(id).then(
         (next) => {
-          if (!stopped) onChange(next);
+          if (stopped) return;
+          known.sawRun(next);
+          onChange(next);
         },
         () => undefined,
       );

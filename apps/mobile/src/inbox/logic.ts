@@ -64,6 +64,7 @@ export function runLabel(run: Pick<RunView, "state" | "mode"> & Partial<Pick<Run
   if (state === "queued") return `${name} is starting`;
   if (state === "running" && run.stages?.some((s) => s.state === "failed")) return `${name} ran into a problem`;
   if (state === "running" && run.stages?.some((s) => s.state === "running" && READYING.test(s.label))) return `${name} is getting ready`;
+  if (state === "running" && run.stages?.length && run.stages.every((s) => s.state === "done")) return `${name} is finishing up`;
   if (state === "running" && mode === "ask" && run.references) return `${name} is looking at your ${run.references === 1 ? "picture" : "pictures"}`;
   if (state === "running") return mode === "ask" ? `${name} is reading the code` : `${name} is working`;
   if (state === "staged") return `${name}'s change is ready`;

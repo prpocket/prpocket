@@ -1,6 +1,7 @@
-import { createContext, use, useCallback, useEffect, useRef, useState } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 
+import { setGone, useGone } from "./gone";
 import { ApiError } from "./http";
 import { isFresh } from "./known";
 import { isStale, mergePage, ofRole, sortInbox } from "./logic";
@@ -71,7 +72,11 @@ export function useInbox(source: PrSource, onSignedOut: () => void) {
         askedAt.current[role] = asked;
         const list = { items: sortInbox(items), syncedAt: page.syncedAt };
         update(role, { ...list, nextCursor: page.nextCursor, error: null });
-        for (const pr of items) known.glimpses.set(pr.id, pr, asked);
+        for (const pr of items) {
+          known.glimpses.set(pr.id, pr, asked);
+          // It was opened again somewhere else.
+          if (asked > known.wroteAt) setGone(pr.id, false);
+        }
         keep(known, { [role]: list });
         return page.syncedAt;
       } catch (e) {
@@ -167,7 +172,14 @@ export function useInbox(source: PrSource, onSignedOut: () => void) {
     void show([role]);
   };
 
-  return { lists, refreshing, syncing: syncs > 0, syncFailed, now, open, refresh, retry, loadMore };
+  // One that was closed here leaves at once, not when the list has been read again.
+  const gone = useGone();
+  const shown = useMemo(() => {
+    const without = (list: List): List => (list.items?.some((pr) => gone.has(pr.id)) ? { ...list, items: list.items.filter((pr) => !gone.has(pr.id)) } : list);
+    return { author: without(lists.author), reviewer: without(lists.reviewer) };
+  }, [lists, gone]);
+
+  return { lists: shown, refreshing, syncing: syncs > 0, syncFailed, now, open, refresh, retry, loadMore };
 }
 
 export const InboxContext = createContext<ReturnType<typeof useInbox> | null>(null);
