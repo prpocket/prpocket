@@ -3,16 +3,16 @@ import Octicons from "@expo/vector-icons/Octicons";
 import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Image, Linking, Pressable, type PressableProps, StyleSheet, Switch, Text, type TextStyle, View, type ViewStyle } from "react-native";
 
+import { AgentMark } from "./AgentMark";
 import { type Theme, useTheme } from "./theme";
 
 export type IconName = ComponentProps<typeof Octicons>["name"];
 
-export const Icon = ({ name, size = 16, color }: { name: IconName; size?: number; color: string }) => (
-  <Octicons name={name} size={size} color={color} accessible={false} importantForAccessibility="no" />
-);
-
-/** The sparkle stands for Claude, so what carries it has Claude's colour. */
+/** The sparkle stands for the AI, so it is drawn as the AI's own mark, and what carries it has the AI's colour. */
 export const isAgents = (icon?: IconName) => icon === "sparkle-fill";
+
+export const Icon = ({ name, size = 16, color }: { name: IconName; size?: number; color: string }) =>
+  isAgents(name) ? <AgentMark size={size} color={color} /> : <Octicons name={name} size={size} color={color} accessible={false} importantForAccessibility="no" />;
 
 /** An icon in front of a line of text, on the pages that explain the app. */
 export const markColor = (icon: IconName, theme: Theme) => (isAgents(icon) ? theme.agentMark : theme.accent);

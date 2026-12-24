@@ -1,5 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
 
+import { AgentMark } from "../AgentMark";
+import { type MarkState, markOf } from "../mark";
 import { AgentScope } from "../agent";
 import { go } from "../go";
 import { useTheme } from "../theme";
@@ -53,7 +55,7 @@ export function PrCard({ pr, now }: { pr: PrSummary; now: number }) {
         )}
         {run && (
           <AgentScope agent={pr.activeRun?.agent}>
-            <RunLine label={run} />
+            <RunLine label={run} state={markOf(pr.activeRun!.state)} />
           </AgentScope>
         )}
       </View>
@@ -61,11 +63,11 @@ export function PrCard({ pr, now }: { pr: PrSummary; now: number }) {
   );
 }
 
-function RunLine({ label }: { label: string }) {
+function RunLine({ label, state }: { label: string; state: MarkState }) {
   const theme = useTheme();
   return (
     <View style={styles.row}>
-      <Icon name="sparkle-fill" size={14} color={theme.agentMark} />
+      <AgentMark state={state} size={16} />
       <Text style={[text.small, { color: theme.agent, fontWeight: "600" }]}>{label}</Text>
     </View>
   );

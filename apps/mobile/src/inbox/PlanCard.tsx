@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { AgentMark } from "../AgentMark";
 import { type Agent, agentOf, setupFor } from "../agents";
 import { useAgent } from "../agent";
 import { Button } from "../Button";
@@ -191,7 +192,7 @@ function Line({ label, agent = false, onPress }: { label: string; agent?: boolea
   const theme = useTheme();
   return (
     <Pressable accessibilityRole="button" hitSlop={4} onPress={onPress} style={({ pressed }) => [styles.row, styles.line, pressed && styles.pressed]}>
-      {agent && <ActivityIndicator size="small" color={theme.agent} />}
+      {agent && <AgentMark state="working" />}
       <Text numberOfLines={2} style={[text.small, styles.grow, { color: agent ? theme.agent : theme.muted, fontWeight: agent ? "600" : "400" }]}>
         {label}
       </Text>
