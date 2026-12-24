@@ -1,5 +1,6 @@
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
+import { AgentMark } from "../AgentMark";
 import { useTheme } from "../theme";
 import { Icon, text } from "../ui";
 import type { RunStage } from "./types";
@@ -27,7 +28,7 @@ function Stage({ stage }: { stage: RunStage }) {
     <View accessible accessibilityLabel={`${stage.label}, ${stage.state}`} style={styles.row}>
       <View style={styles.mark}>
         {running ? (
-          <ActivityIndicator size="small" color={theme.agentMark} />
+          <AgentMark state="working" size={20} />
         ) : stage.state === "done" ? (
           <Icon name="check-circle-fill" size={16} color={theme.success} />
         ) : stage.state === "failed" ? (

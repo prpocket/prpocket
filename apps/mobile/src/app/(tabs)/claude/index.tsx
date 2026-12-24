@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import { useAgent } from "../../../agent";
+import { AgentMark } from "../../../AgentMark";
 import { Button } from "../../../Button";
 import { go } from "../../../go";
 import { ActivityRow } from "../../../inbox/ActivityRow";
@@ -98,7 +99,10 @@ export default function ClaudeScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={theme.accent} />}
         ListHeaderComponent={
           <View style={styles.header}>
-            <Text style={[styles.greeting, { color: theme.agent }]}>{greeting(new Date(now).getHours(), login)}</Text>
+            <View style={styles.hello}>
+              <AgentMark state={working.length > 0 ? "working" : "idle"} size={32} />
+              <Text style={[styles.greeting, { color: theme.agent }]}>{greeting(new Date(now).getHours(), login)}</Text>
+            </View>
             <AskBox
               recent={newest?.prId}
               onStarted={(run) => {
@@ -161,7 +165,8 @@ const styles = StyleSheet.create({
   list: { flexGrow: 1, padding: 14, gap: 10, paddingBottom: 28 },
   header: { gap: 12 },
   search: { gap: 6 },
-  greeting: { fontSize: 22, lineHeight: 28, fontWeight: "600", letterSpacing: -0.3, paddingHorizontal: 4 },
+  hello: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 4 },
+  greeting: { flex: 1, fontSize: 22, lineHeight: 28, fontWeight: "600", letterSpacing: -0.3 },
   week: { paddingHorizontal: 6 },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 2 },
   loading: { marginTop: 24 },

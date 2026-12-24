@@ -1,10 +1,11 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { AgentMark } from "./AgentMark";
 import { chooseAgent, useChoice } from "./agent";
 import { type Agent, AGENT_LIST } from "./agents";
 import { feelChoice } from "./haptics";
 import { useTheme, useThemeOf } from "./theme";
-import { Icon, text } from "./ui";
+import { text } from "./ui";
 
 /** Which AI the user works with, with what each one needs. The whole app takes its name and its colour. */
 export function AgentPicker() {
@@ -35,7 +36,7 @@ function Row({ agent, on }: { agent: Agent; on: boolean }) {
       style={({ pressed }) => [styles.row, { backgroundColor: on ? own.agentSoft : theme.card, borderColor: on ? own.agentMark : theme.border }, pressed && styles.pressed]}
     >
       <View style={[styles.badge, { backgroundColor: on ? own.agentStrong : own.agentSoft }]}>
-        <Icon name="sparkle-fill" size={18} color={on ? "#ffffff" : own.agentMark} />
+        <AgentMark agent={agent.id} size={22} color={on ? "#ffffff" : undefined} />
       </View>
       <View style={styles.grow}>
         <View style={styles.line}>

@@ -1,6 +1,7 @@
 
 import { AgentScope, useAgent } from "../agent";
 import { go } from "../go";
+import { markOf } from "../mark";
 import { DockBar } from "./DockBar";
 import { isActive, runLabel } from "./logic";
 import type { PrDetail, RunView } from "./types";
@@ -31,7 +32,7 @@ function Bar({ pr, run, onAsk }: { pr: PrDetail; run: RunView | null; onAsk: () 
         agent
         icon="check-circle-fill"
         solid={staged}
-        working={!staged}
+        mark={staged ? undefined : markOf(run.state)}
         label={runLabel(run)}
         hint={staged ? "Read it, then push it to the PR" : `${elapsed} · ${stage ?? "you can leave this page"}`}
         onPress={() => go({ pathname: "/run/[id]", params: { id: run.id, branch: pr.head.branch } })}
