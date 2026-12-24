@@ -23,6 +23,13 @@ const SETUP: SetupReport = {
   ready: true, version: 12, agents: ["claude", "codex", "gemini"],
   checks: (["app-access", "workflow-file", "workflow-version", "actions", "secret"] as const).map((id) => ({ id, status: "ok", message: "" })),
 };
+/** What was merged lately, and how many hours ago. */
+const MERGED: [owner: string, repo: string, number: number, title: string, hours: number][] = [
+  ["hubot", "notes-app", 71, "Keep the cursor in place when a note is saved", 3],
+  ["hubot", "notes-app", 64, "Show dates in the reader's own time zone", 50],
+  ["hubot", "ui-kit", 18, "Buttons say when they are busy", 121],
+  ["hubot", "notes-app", 52, "Fix a typo in the setup guide", 420],
+];
 /** How long the AI seems to work. Long enough to see the steps, short enough to wait for. */
 export const DEMO_RUN_MS = 14_000;
 const STAGES: [string, number][] = [["Getting your code", 0.15], ["Preparing the project", 0.4], ["Working on the issue", 0.85], ["Checking the result", 1]];
@@ -666,6 +673,10 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       const found = profiles().find((p) => p.login === login.toLowerCase());
       if (!found) throw missing("person");
       return found;
+    },
+    async listMerged() {
+      const pulls = MERGED.map(([owner, repo, number, title, hours]) => ({ owner, repo, number, title, url: `https://github.com/${owner}/${repo}/pull/${number}`, mergedAt: at(hours) }));
+      return { pulls, total: pulls.length };
     },
     async deleteAccount() {},
     addPhone: async () => ({ welcome: "not_needed" }),

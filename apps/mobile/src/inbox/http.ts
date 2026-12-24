@@ -3,6 +3,7 @@ import type { AgentId } from "../agents.ts";
 import { assignedCalls } from "./assigned.ts";
 import { editCalls } from "./edit.ts";
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
+import { readMerged } from "../profile/merged.ts";
 import { readProfile } from "../profile/profile.ts";
 import { teamCalls } from "../team/http.ts";
 import { ticketCalls } from "./ticketsHttp.ts";
@@ -300,6 +301,7 @@ export function httpPrSource({ supabaseUrl, region, agent, getToken, onWrite, on
       if (!profile) throw new ApiError("unknown", 200, "PRPocket's server can't show profiles yet. Try again later.");
       return profile;
     },
+    listMerged: async () => readMerged(await call("/me/merged", "GET")),
     async deleteAccount() {
       await call("/me", "DELETE");
     },

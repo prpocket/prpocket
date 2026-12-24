@@ -5,15 +5,16 @@ import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { Avatar, Card, Icon, type IconName, openLink, SectionTitle, text, TextButton } from "../ui";
 import { Graph } from "./Graph";
-import { type Contributions, many, mergedUrl, personUrl, type Profile, type ProfileRepo, type PullWork, repoUrl, short, streaksOf, withCommas } from "./profile";
+import { type Contributions, many, mergedUrl, personUrl, type Profile, type ProfileRepo, type PullWork, repoUrl, shareText, short, streaksOf, withCommas } from "./profile";
 import { ShareSheet } from "./ShareSheet";
 
-/** Everything about one person. The page around it scrolls. */
-export function ProfileView({ profile, onRetry }: { profile: Profile; onRetry: () => void }) {
+/** Everything about one person. The page around it scrolls. `children` go right below who it is. */
+export function ProfileView({ profile, onRetry, children }: { profile: Profile; onRetry: () => void; children?: ReactNode }) {
   const { login, contributions, pulls, pinned, recent } = profile;
   return (
     <>
       <Person profile={profile} />
+      {children}
       <SectionTitle>The last year</SectionTitle>
       {contributions ? <Year contributions={contributions} /> : <Missing what="The contribution graph" onRetry={onRetry} />}
       <SectionTitle>Pull requests</SectionTitle>
@@ -43,7 +44,7 @@ export function ProfileView({ profile, onRetry }: { profile: Profile; onRetry: (
 }
 
 /** One part that GitHub didn't answer. The others show all the same. */
-function Missing({ what, onRetry }: { what: string; onRetry: () => void }) {
+export function Missing({ what, onRetry }: { what: string; onRetry: () => void }) {
   const theme = useTheme();
   return (
     <Card>
@@ -134,7 +135,7 @@ function Person({ profile }: { profile: Profile }) {
         {isYou && <Button fill icon="share-android" label="Share" onPress={() => setSharing(true)} />}
         <Button fill kind="quiet" icon="mark-github" label={isYou ? "GitHub" : "Open or follow on GitHub"} onPress={() => openLink(personUrl(login))} />
       </View>
-      {sharing && <ShareSheet profile={profile} onClose={() => setSharing(false)} />}
+      {sharing && <ShareSheet title="Share your profile" message={shareText(profile)} onClose={() => setSharing(false)} />}
     </Card>
   );
 }

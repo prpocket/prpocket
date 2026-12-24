@@ -4,6 +4,7 @@ import type { Assigned } from "./assigned.ts";
 import type { ManageView } from "./manage.ts";
 import { News } from "./news.ts";
 import type { Saved } from "./saved.ts";
+import type { MergedLately } from "../profile/merged.ts";
 import type { Profile } from "../profile/profile.ts";
 import type { LinkedTicket } from "./tickets.ts";
 import type { Badge, Board, CheckupItem, Choices, IssueView, Me, PrDetail, ProjectRef, RunView } from "./types.ts";
@@ -96,6 +97,8 @@ export class Known {
   choices?: Choices;
   /** What is assigned to the user, once it was read. */
   assigned?: Seen<Assigned>;
+  /** The user's pull requests that were merged lately, once they were read. Null from an older backend. */
+  merged?: Seen<MergedLately | null>;
   /** When this app last changed something. */
   wroteAt = 0;
   /** When a page was last read. That also brings the server's lists up to date. */
@@ -129,6 +132,10 @@ export class Known {
 
   sawAssigned(value: Assigned, at: number): void {
     this.assigned = { value, at };
+  }
+
+  sawMerged(value: MergedLately | null, at: number): void {
+    this.merged = { value, at };
   }
 
   sawMe(me: Me): void {

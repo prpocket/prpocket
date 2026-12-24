@@ -1,5 +1,6 @@
 // Copied from docs/API.md section 3.
 import type { AgentId } from "../agents.ts";
+import type { MergedLately } from "../profile/merged.ts";
 import type { AssignedSource } from "./assigned.ts";
 import type { EditSource, Reaction } from "./edit.ts";
 import type { ManageView, Person, StateChange, WaitingChecks } from "./manage.ts";
@@ -568,6 +569,8 @@ export interface PrSource extends TicketSource, EditSource, AssignedSource, Team
   me(): Promise<Me>;
   /** Anyone's GitHub profile, or the user's own. Public things only. */
   getProfile(login?: string): Promise<Profile>;
+  /** The user's own pull requests that were merged in the last 30 days. Null from an older backend. */
+  listMerged(): Promise<MergedLately | null>;
   /** Removes everything PRPocket stores about the user, and their account. */
   deleteAccount(): Promise<void>;
   /** Sends notifications to this phone. `welcome` says whether the first one went out. */
