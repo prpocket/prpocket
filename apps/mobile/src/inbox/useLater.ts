@@ -23,7 +23,7 @@ function save(next: Later[]): void {
   later = next;
   tell();
   // If the phone can't store it, it still counts until the app is closed.
-  if (owner && !inDemo()) SecureStore.setItemAsync(keyOf(owner), JSON.stringify(next)).catch(() => undefined);
+  if (owner) SecureStore.setItemAsync(keyOf(owner), JSON.stringify(next)).catch(() => undefined);
 }
 
 export const notNow = (pr: PrSummary, until: number | null): void => save(putOff(later, pr, until));
@@ -37,11 +37,12 @@ export const forgetLater = (userId: string): Promise<void> => SecureStore.delete
 /** Brings back what this user of the phone put off, before the card suggests anything. */
 export function useStoredLater(userId: string | undefined): void {
   useLayoutEffect(() => {
-    owner = userId ?? null;
+    // The demo starts afresh each time and stores nothing.
+    owner = userId && !inDemo() ? userId : null;
     later = [];
-    if (userId && !inDemo()) {
+    if (owner) {
       try {
-        later = tidyLater(readLater(SecureStore.getItem(keyOf(userId))), [], Date.now());
+        later = tidyLater(readLater(SecureStore.getItem(keyOf(owner))), [], Date.now());
       } catch {
         // Nothing can be read, so nothing is put off.
       }
