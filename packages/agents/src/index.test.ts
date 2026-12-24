@@ -62,6 +62,17 @@ const done = (conclusion: string | null): WorkflowRun => ({
   url: "https://example.test/run",
 });
 
+test("a question with pictures may be about the pictures alone", async () => {
+  const sent = async (more: object) => {
+    const { state, client } = fakeGitHub();
+    await new WorkflowAdapter(client, () => "id1").dispatch({ ...task, ...more });
+    return (state.started[0] as { inputs: { instruction: string } }).inputs.instruction;
+  };
+  assert.match(await sent({ mode: "ask", references: 1 }), /^fix the failing test\n\nIf the pictures alone answer/);
+  assert.equal(await sent({ mode: "ask" }), "fix the failing test");
+  assert.equal(await sent({ references: 1 }), "fix the failing test");
+});
+
 test("workflow dispatch runs in the fork, from its default branch", async () => {
   const { state, client } = fakeGitHub();
   const run = await new WorkflowAdapter(client, () => "id1").dispatch(task);

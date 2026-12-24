@@ -540,7 +540,7 @@ export async function getRun(deps: RunDeps, userId: string, id: string): Promise
       note: "note" in status && status.note ? status.note : null,
       ...("check" in status && status.check ? { check: status.check } : {}),
     });
-  const work = { instruction: run.instruction, mode: run.mode, onIssue: run.about?.kind === "issue", follows: run.follows !== null };
+  const work = { instruction: run.instruction, mode: run.mode, onIssue: run.about?.kind === "issue", follows: run.follows !== null, pictures: run.references };
   const stages = nameStages(stagesOf(steps, run.handle.check), work, status.state === "failed");
   return { ...(await withRelated(deps, userId, saved)), ...(status.state === "staged" || status.state === "answered" ? {} : { stages }) };
 }

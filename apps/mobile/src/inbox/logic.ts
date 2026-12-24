@@ -57,13 +57,14 @@ export const onlyAnswered = ({ state, mode, instruction = "", reason = "" }: Pic
 /** The stages before the agent has anything to do. */
 const READYING = /^(Starting a machine|Getting your code|Preparing the project)$/;
 
-export function runLabel(run: Pick<RunView, "state" | "mode"> & Partial<Pick<RunView, "instruction" | "reason" | "agent" | "stages">>): string {
+export function runLabel(run: Pick<RunView, "state" | "mode"> & Partial<Pick<RunView, "instruction" | "reason" | "agent" | "stages" | "references">>): string {
   const { state, mode } = run;
   const { name } = agentOf(run);
   if (state === "answered" || onlyAnswered(run)) return `${name} answered`;
   if (state === "queued") return `${name} is starting`;
   if (state === "running" && run.stages?.some((s) => s.state === "failed")) return `${name} ran into a problem`;
   if (state === "running" && run.stages?.some((s) => s.state === "running" && READYING.test(s.label))) return `${name} is getting ready`;
+  if (state === "running" && mode === "ask" && run.references) return `${name} is looking at your ${run.references === 1 ? "picture" : "pictures"}`;
   if (state === "running") return mode === "ask" ? `${name} is reading the code` : `${name} is working`;
   if (state === "staged") return `${name}'s change is ready`;
   if (state === "failed" && mode === "ask") return "No answer";

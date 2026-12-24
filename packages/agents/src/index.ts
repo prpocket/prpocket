@@ -126,6 +126,12 @@ export const FIX_WORKFLOW = "prpocket-fix.yml";
 export const runTitle = (requestId: string): string => `PRPocket ${requestId}`;
 export const stagingBranchFor = (requestId: string): string => `prpocket/fix-${requestId}`;
 
+/** Goes with a question that has pictures. The workflow's own words are about code, and not every picture is. */
+const ABOUT_PICTURES = `
+
+If the pictures alone answer this question, answer it in one to three sentences and stop there. Then don't look at the code,
+and don't list what you checked or couldn't confirm. Never mention the folder or the file names of the pictures.`;
+
 function cleanInstruction(instruction: string): string {
   const trimmed = instruction.trim();
   if (!trimmed) throw new Error("instruction must not be empty");
@@ -177,7 +183,7 @@ export class WorkflowAdapter implements AgentAdapter {
       // GitHub refuses inputs a workflow doesn't know, so older copies only get the first three.
       inputs: {
         branch,
-        instruction: text,
+        instruction: mode === "ask" && references ? text + ABOUT_PICTURES : text,
         request_id: runId,
         ...(mode === "ask" ? { mode } : check ? { mode: "checked" } : {}),
         ...(start ? { start: start.branch } : {}),

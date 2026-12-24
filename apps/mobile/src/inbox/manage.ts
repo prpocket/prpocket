@@ -1,7 +1,7 @@
 // Looking after one issue or pull request: who is on it, whether it is open, and the checks
 // that wait for a maintainer. The shapes are copied from docs/API.md section 3.
 import { ApiError } from "./http.ts";
-import type { ProjectRef } from "./types.ts";
+import type { ProjectRef, SetupReport } from "./types.ts";
 
 export interface Person {
   login: string;
@@ -113,6 +113,10 @@ export function peopleToOffer(first: readonly Person[], found: readonly Person[]
   const seen = new Set(taken.map((login) => login.toLowerCase()));
   return [...first, ...found].filter(({ login }) => !seen.has(login.toLowerCase()) && seen.add(login.toLowerCase()));
 }
+
+/** Whether PRPocket is known to have no access to the item's own repository. It is only looked into where the AI works. */
+export const lacksAccess = ({ owner, repo, home, setup }: ProjectRef & { home?: ProjectRef; setup?: SetupReport }): boolean =>
+  home !== undefined && `${home.owner}/${home.repo}`.toLowerCase() === `${owner}/${repo}`.toLowerCase() && (setup?.checks.some((c) => c.id === "app-access" && c.status === "missing") ?? false);
 
 /** What went wrong. After a write without an answer, it may have worked. */
 export function explain(error: unknown, writing: boolean): string {

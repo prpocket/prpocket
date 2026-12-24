@@ -1,9 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ApiError, httpPrSource } from "./http.ts";
-import { explain, peopleToOffer, personQuestion, runNames, startQuestion, stateQuestion } from "./manage.ts";
+import { explain, lacksAccess, peopleToOffer, personQuestion, runNames, startQuestion, stateQuestion } from "./manage.ts";
 
 const item = { owner: "octocat", repo: "notes-app", number: 12 };
+
+test("a missing access is only known for the user's own repository", () => {
+  const setup = { ready: false, checks: [{ id: "app-access", status: "missing" as const, message: "" }] };
+  const home = { owner: "Octocat", repo: "notes-app" };
+  assert.equal(lacksAccess({ ...item, home, setup }), true);
+  assert.equal(lacksAccess({ ...item, home, setup: { ready: true, checks: [] } }), false);
+  // About the user's fork, and nothing about the project itself.
+  assert.equal(lacksAccess({ ...item, home: { owner: "hubot", repo: "notes-app" }, setup }), false);
+  assert.equal(lacksAccess({ ...item, setup }), false);
+});
 
 test("every question names the number and the project", () => {
   const all = [

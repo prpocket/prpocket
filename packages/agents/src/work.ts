@@ -7,6 +7,8 @@ export interface Work {
   onIssue: boolean;
   /** Goes on from an earlier run. */
   follows: boolean;
+  /** How many pictures went along. */
+  pictures?: number;
 }
 
 // The app's own requests come first: their words are known. After that, only what is clear from the user's words.
@@ -36,10 +38,11 @@ function wordsOf(instruction: string): string {
 }
 
 /** What Claude is doing for this request, in a few words. */
-export function doingOf({ instruction, mode, onIssue, follows }: Work): string {
+export function doingOf({ instruction, mode, onIssue, follows, pictures = 0 }: Work): string {
   const words = wordsOf(instruction);
   const known = (mode === "ask" ? QUESTIONS : CHANGES).find(([pattern]) => pattern.test(words))?.[1];
   if (known) return known;
+  if (mode === "ask" && pictures > 0) return pictures === 1 ? "Looking at your picture" : "Looking at your pictures";
   if (mode === "ask") return onIssue ? "Reading the issue and the code" : "Reading the code";
   return follows ? "Continuing the change" : onIssue ? "Working on the issue" : "Making the change";
 }

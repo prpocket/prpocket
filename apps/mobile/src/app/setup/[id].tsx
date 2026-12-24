@@ -17,6 +17,8 @@ import { Card, Icon, openLink, text, TextButton } from "../../ui";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
+const sameProject = (a: ProjectRef, b: ProjectRef) => `${a.owner}/${a.repo}`.toLowerCase() === `${b.owner}/${b.repo}`.toLowerCase();
+
 /** Where the key of an AI comes from, and what to know about it. Claude's is explained in its step. */
 const KEYS: Record<Exclude<AgentId, "claude">, { title: string; hint: string; label: string; url: string }> = {
   codex: {
@@ -35,12 +37,12 @@ export default function SetupScreen() {
   const { id, issue } = useLocalSearchParams<{ id: string; issue?: string }>();
   const theme = useTheme();
   // The page this was opened from has mostly just read it. It is read again behind that.
-  const [pr, setPr] = useState<{ setup: SetupReport; home: ProjectRef } | null>(() => {
+  const [pr, setPr] = useState<{ setup: SetupReport; home: ProjectRef; own: boolean } | null>(() => {
     const known = knownNow();
     const pull = issue ? undefined : known.prs.get(id)?.value;
     const seen = issue ? known.issues.get(id)?.value : pull;
     const home = seen?.home ?? pull?.head;
-    return seen && home ? { setup: seen.setup, home } : null;
+    return seen && home ? { setup: seen.setup, home, own: sameProject(seen, home) } : null;
   });
   const [added, setAdded] = useState<{ url: string; check: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,9 +52,9 @@ export default function SetupScreen() {
 
   const load = useCallback(
     () =>
-      (issue ? prSource.getIssue(id) : prSource.get(id).then((pr) => ({ setup: pr.setup, home: pr.home ?? pr.head }))).then(
-        ({ setup, home }) => {
-          if (home) setPr({ setup, home });
+      (issue ? prSource.getIssue(id) : prSource.get(id).then((pr) => ({ owner: pr.owner, repo: pr.repo, setup: pr.setup, home: pr.home ?? pr.head }))).then(
+        ({ owner, repo, setup, home }) => {
+          if (home) setPr({ setup, home, own: sameProject({ owner, repo }, home) });
           setError(home ? null : "You have no fork of this project yet. Create it on GitHub first.");
         },
         (e) => setError(message(e)),
@@ -96,7 +98,7 @@ export default function SetupScreen() {
     );
   }
 
-  const { home } = pr;
+  const { home, own } = pr;
   const setup = setupFor(pr.setup, agent.id);
   const { name: ai } = agent;
   const key = agent.id === "claude" ? null : KEYS[agent.id];
@@ -135,7 +137,7 @@ export default function SetupScreen() {
       <PageScroll contentContainerStyle={styles.content}>
         <Text style={[text.title, { color: theme.text }]}>{!setup.ready ? "One-time setup" : outdated ? "An update is ready" : "Ready to go"}</Text>
         <Text style={[text.body, { color: theme.muted }]}>
-          {ai} runs in <Text style={{ color: theme.text, fontWeight: "600" }}>{repo}</Text>, on your account. The original project needs nothing.
+          {ai} runs in <Text style={{ color: theme.text, fontWeight: "600" }}>{repo}</Text>, on your account.{own ? "" : " The original project needs nothing."}
         </Text>
         <Segmented role="radio" label="Which AI runs here" options={AGENT_LIST.map((a) => ({ key: a.id, label: a.name, hint: a.needs }))} value={agent.id} onChange={chooseAgent} />
         {error && (
@@ -158,7 +160,7 @@ export default function SetupScreen() {
                 : "No test command was found, so changes are made without a test. Review and merge the pull request."
               : outdated
                 ? "The new version can run Claude, Codex and Gemini, alone or as a team, and Claude no longer needs its own GitHub app. If you edited the file, check your changes in the pull request."
-                : "PRPocket opens a pull request in your fork, fitted to this project."
+                : `PRPocket opens a pull request in ${own ? "this repository" : "your fork"}, fitted to the project.`
           }
         >
           {added ? (
@@ -167,7 +169,7 @@ export default function SetupScreen() {
             <TextButton icon="git-pull-request" label={busy === "add" ? "Opening…" : "Open the setup pull request"} disabled={!access || busy !== null} onPress={add} />
           )}
         </Step>
-        <Step number={3} title="Turn on Actions" done={status("actions") === "ok"} hint="Forks have GitHub Actions off until you enable them.">
+        <Step number={3} title="Turn on Actions" done={status("actions") === "ok"} hint={own ? "Your AI runs in GitHub Actions. This says Done once the workflow is merged and Actions is on." : "Forks have GitHub Actions off until you enable them."}>
           <TextButton link icon="link-external" label="Open the Actions tab" onPress={() => openLink(`${github}/actions`)} />
         </Step>
         {key && (
@@ -198,13 +200,15 @@ export default function SetupScreen() {
 
         <TextButton link icon="link-external" label="Runs won't start? Check the Actions tab" onPress={() => openLink(`${github}/actions`)} />
 
-        <View style={[styles.tip, { backgroundColor: theme.accentSoft }]}>
-          <Icon name="light-bulb" size={18} color={theme.accent} />
-          <Text style={[text.small, styles.grow, { color: theme.text }]}>
-            From now on, start new branches from the original project, not from your fork&apos;s default branch. Otherwise the workflow file will show up in
-            your pull requests.
-          </Text>
-        </View>
+        {!own && (
+          <View style={[styles.tip, { backgroundColor: theme.accentSoft }]}>
+            <Icon name="light-bulb" size={18} color={theme.accent} />
+            <Text style={[text.small, styles.grow, { color: theme.text }]}>
+              From now on, start new branches from the original project, not from your fork&apos;s default branch. Otherwise the workflow file will show up in
+              your pull requests.
+            </Text>
+          </View>
+        )}
       </PageScroll>
       <Dock>
         <Button

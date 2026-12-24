@@ -4,13 +4,13 @@ import { ActivityIndicator, Alert, Share, StyleSheet, Text, TextInput } from "re
 import { useAuth } from "../auth/AuthProvider";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
-import { openLink, SectionTitle, text, TextButton } from "../ui";
+import { Card, openLink, SectionTitle, text, TextButton } from "../ui";
 import { ApiError } from "./http";
 import { LabelsSheet } from "./LabelsSheet";
 import { draftQuestion, type ItemText, lockQuestion, wholeText } from "./edit";
 import { readManage } from "./useManageAhead";
 import { knownNow } from "./remember";
-import { explain, manageKey, type ManageView, type Milestone, personQuestion, type Question, type StateChange, stateQuestion } from "./manage";
+import { explain, lacksAccess, manageKey, type ManageView, type Milestone, personQuestion, type Question, type StateChange, stateQuestion } from "./manage";
 import { OptionRow, Options } from "./OptionRow";
 import { PeoplePicker, PersonRow } from "./PeoplePicker";
 import { SavedReplies } from "./SavedReplies";
@@ -19,7 +19,7 @@ import { prSource } from "./source";
 import { InOrder, withPerson } from "./soon";
 import { TextSheet } from "./TextSheet";
 import { INSTALL_URL, useInstalled } from "./useInstalled";
-import type { Label, ProjectRef } from "./types";
+import type { Label, ProjectRef, SetupReport } from "./types";
 import { useLogin } from "./useLogin";
 
 type List = "assignees" | "reviewers";
@@ -36,7 +36,7 @@ export interface Managed {
 }
 
 interface Props {
-  item: ProjectRef & { number: number; title: string; body?: string; url: string };
+  item: ProjectRef & { number: number; title: string; body?: string; url: string; home?: ProjectRef; setup?: SetupReport };
   /** Only for pull requests: the words to close with. Kept by the screen, so closing the sheet doesn't lose them. */
   goodbye?: { words: string; onWords: (words: string) => void };
   onClose: (managed: Managed) => void;
@@ -78,6 +78,9 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
   // GitHub refuses every change from here where PRPocket isn't installed, so those lead to its own page.
   const installed = useInstalled(owner, true);
   const outside = installed === false;
+  // Until the user has been to GitHub to give it. If they didn't, GitHub's refusal says so.
+  const [asked, setAsked] = useState(false);
+  const noAccessYet = !outside && !asked && lacksAccess(item);
   const onGitHub = () => openLink(item.url);
   // Labels and people show at once and are sent one after the other.
   const [queue] = useState(() => new InOrder());
@@ -267,6 +270,22 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
       )}
       {!view && !error && <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Loading" />}
       {busy && <ActivityIndicator color={theme.accent} accessibilityLabel="Sending to GitHub" />}
+      {noAccessYet && (
+        <Card>
+          <Text style={[text.strong, { color: theme.text }]}>Give PRPocket access first</Text>
+          <Text style={[text.small, { color: theme.muted }]}>
+            GitHub refuses changes from here, because {repo} is not among the repositories you chose for PRPocket.
+          </Text>
+          <Button
+            icon="link-external"
+            label="Choose repositories"
+            onPress={() => {
+              openLink(INSTALL_URL);
+              setAsked(true);
+            }}
+          />
+        </Card>
+      )}
       {outside && view && (
         <Text style={[text.small, { color: theme.muted }]}>
           {owner} hasn&apos;t added PRPocket, so GitHub lets you change these only on its own page.

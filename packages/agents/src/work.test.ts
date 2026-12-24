@@ -29,6 +29,8 @@ test("a question is never called a change", () => {
     ["Draft a short, friendly answer to each of the review comments below.", "Writing a draft"],
     ["Give a second opinion on your change", "Reviewing the change"],
     ["Where is the total rounded?", "Reading the code"],
+    ["Which one is this?", "Looking at your picture", { pictures: 1 }],
+    ["Why do the checks fail?", "Looking into the failing checks", { pictures: 2 }],
     ["Which files is this about?", "Reading the issue and the code", { onIssue: true }],
   ];
   for (const [words, label, more] of rows) assert.equal(doingOf(work(words, { mode: "ask", ...more })), label, words);
