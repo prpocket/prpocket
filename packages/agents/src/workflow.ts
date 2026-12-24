@@ -73,6 +73,11 @@ function steps(tools: Tools): string {
 `;
 }
 
+const NOT_THE_CHANGE = `          # Whatever installing left behind is not part of the change.
+          git checkout -q -- .
+          git ls-files --others --exclude-standard --directory -- . ':(exclude).prpocket' | sed 's|^|/|' >> .git/info/exclude
+`;
+
 /** The same for the agents whose commands run without a network: everything is in place before they start. */
 function readySteps(tools: Tools): string {
   if (tools.kind === "maven") {
@@ -81,7 +86,7 @@ function readySteps(tools: Tools): string {
         run: |
           ${NO_IDENTITY}
           ./mvnw -B -q test-compile dependency:go-offline || true
-
+${NOT_THE_CHANGE}
 `;
   }
   if (tools.kind === "none" || !tools.install) return "";
@@ -96,10 +101,7 @@ function readySteps(tools: Tools): string {
         run: |
           ${NO_IDENTITY}
           ${tools.kind === "npm" ? "" : "corepack enable && "}${INSTALL[tools.kind]}
-          # Whatever installing left behind is not part of the change.
-          git checkout -q -- .
-          git ls-files --others --exclude-standard --directory -- . ':(exclude).prpocket' | sed 's|^|/|' >> .git/info/exclude
-
+${NOT_THE_CHANGE}
 `;
 }
 
@@ -259,14 +261,19 @@ const LOOK = ["read_file", "list_directory", "glob", "grep_search"];
 /** Everything a Gemini tool may do. Tools that are not named don't exist for it: no web, and no other commands. */
 const geminiSettings = (tools: readonly string[]): string =>
   JSON.stringify({
-    tools: { core: tools },
+    // A quiet test suite, such as Maven's with -q, would be stopped after five minutes without a word.
+    tools: { core: tools, shell: { inactivityTimeout: 600 } },
     general: { enableAutoUpdate: false },
     privacy: { usageStatisticsEnabled: false },
     telemetry: { enabled: false },
     skills: { enabled: false },
     hooksConfig: { enabled: false },
     experimental: { enableAgents: false },
-    security: { auth: { selectedType: "gemini-api-key" }, environmentVariableRedaction: { enabled: true } },
+    security: {
+      auth: { selectedType: "gemini-api-key" },
+      // Without CI, some test commands wait for changes for ever.
+      environmentVariableRedaction: { enabled: true, allowed: ["CI", "JAVA_HOME"] },
+    },
   });
 
 /** Before the project's own Node is set up, which may be too old for it. */
@@ -318,7 +325,9 @@ const agentSteps = (task: string, changes: { check: string | null } | null): str
           message=$(jq -r '.response // .error.message // empty' "$RUNNER_TEMP/gemini.json" 2> /dev/null | head -c 20000 || true)
           if [ -z "$message" ]; then
             tail -n 40 "$RUNNER_TEMP/gemini.err"
-            message=$(grep -o '"message": *"[^"]*"' "$RUNNER_TEMP/gemini.err" | tail -n 1 | cut -d '"' -f 4 || true)
+            # What Google answers is JSON, inside the message.
+            message=$(grep -E '^ *"message": ".*",?$' "$RUNNER_TEMP/gemini.err" | tail -n 1 | sed -E 's/^ *"message": //; s/,$//' \\
+              | jq -r 'def plain: . as $all | (try (fromjson | .error.message) catch null) | if type == "string" then plain else $all end; plain' || true)
           fi
           end="end-$(openssl rand -hex 16)"
           printf 'message<<%s\\n%s\\n%s\\n' "$end" "$message" "$end" >> "$GITHUB_OUTPUT"

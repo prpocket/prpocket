@@ -101,6 +101,11 @@ test("a refused key says which one to replace", () => {
   assert.match(explainFailure("gemini", "Gemini said: API key not valid. Please pass a valid API key."), new RegExp(AGENTS.gemini.secrets[0]));
   assert.match(explainFailure("gemini", "Gemini said: You exceeded your current quota"), /limit/);
   assert.match(explainFailure("codex", failureReason("failure", [{ name: "Run openai/codex-action@v1", status: "completed", conclusion: "failure", startedAt: null, completedAt: null }], "Codex")), /OPENAI_API_KEY/);
+  // All that a workflow made earlier passes on when Google answers with JSON.
+  assert.match(explainFailure("gemini", "Gemini said: {\\"), /GEMINI_API_KEY/);
+  assert.match(explainFailure("gemini", "Gemini said: Operation cancelled."), /25 minutes/);
+  assert.match(explainFailure("gemini", "Gemini said: models/x is not found for API version v1beta"), /Automatic/);
+  assert.equal(explainFailure("gemini", "Gemini said: SUMMARY: the model not used is gone"), "Gemini said: SUMMARY: the model not used is gone");
   assert.equal(explainFailure("codex", "Codex said: The task is unclear."), "Codex said: The task is unclear.");
 });
 

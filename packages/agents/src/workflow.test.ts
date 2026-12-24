@@ -27,6 +27,23 @@ test("tools are detected from the project's files", () => {
   assert.deepEqual(seen(["Cargo.toml"], null), ["none", null, false]);
 });
 
+test("what a project's install leaves behind is no part of a change", () => {
+  for (const tools of [detectTools(["mvnw", "pom.xml"], null), detectTools(["package-lock.json"], pkg({ test: "jest" }))]) {
+    const install = /- name: Install dependencies\n[\s\S]*?(?=\n\n)/.exec(fixWorkflow(tools))![0];
+    assert.match(install, /(mvnw|npm ci)[\s\S]*git checkout -q -- \.[\s\S]*\.git\/info\/exclude/);
+  }
+});
+
+test("Gemini's check sees CI and Java, and may be quiet for ten minutes", () => {
+  const settings = [...fixWorkflow(detectTools(["mvnw", "pom.xml"], null)).matchAll(/settings='(\{.*\})'/g)].map((m) => JSON.parse(m[1]));
+  assert.equal(settings.length, 3);
+  for (const { tools, security } of settings) {
+    assert.equal(tools.shell.inactivityTimeout, 600);
+    assert.deepEqual(security.environmentVariableRedaction, { enabled: true, allowed: ["CI", "JAVA_HOME"] });
+  }
+  assert.deepEqual(settings.filter((s) => s.tools.core.includes("run_shell_command(./mvnw -B -q test)")).length, 1);
+});
+
 test("every generated workflow passes the setup check and allows only its own command", async () => {
   for (const tools of [
     detectTools(["package-lock.json", ".nvmrc"], pkg({ test: "jest" })),

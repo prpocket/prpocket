@@ -138,6 +138,23 @@ const ABOUT_CHANGES = `
 If this asks what the branch or the pull request changes or does, open .prpocket/changes.diff first. Only what is in that file
 was changed. Everything else was there before, so don't say it was added or changed.`;
 
+/** Goes with a change by Gemini. Its CLI refuses these by itself, and the model would try them again and again. */
+const ABOUT_LIMITS = `
+
+Two limits here. If this names a command to check your change, run it exactly as written and nothing else: with a pipe, a
+redirect, cd or a second command it is refused. If it is stopped because it printed nothing for minutes, don't run it again, and
+report TESTS: not run. And build files can't be edited: package.json, lock files, pom.xml, Gradle files, Makefile, Dockerfile and
+the like. If the task needs that, don't work around it: do the rest, and give the exact edit under NOT DONE.`;
+
+/**
+ * Gemini's CLI takes "@Test" for a file to attach: it searches one with that in its name, and puts its path in place of the word.
+ * A backslash stops that, and stays in the text.
+ */
+function withoutAttaching(text: string): string {
+  const escaped = text.replace(/(?<!\\)@(?=\S)/g, "\\@");
+  return escaped === text ? text : `${escaped}\n\nWhere this says "\\@", read a plain "@".`;
+}
+
 function cleanInstruction(instruction: string): string {
   const trimmed = instruction.trim();
   if (!trimmed) throw new Error("instruction must not be empty");
@@ -169,6 +186,13 @@ export class WorkflowAdapter implements AgentAdapter {
     return this.agent === "claude" ? {} : { agent: this.agent };
   }
 
+  /** What the agent is told, with what this one needs to know. */
+  private told(text: string, mode: RunMode, pictures = false): string {
+    const own = this.agent === "gemini" ? withoutAttaching(text) : text;
+    if (mode === "ask") return own + (this.chosen.agent ? ABOUT_CHANGES : "") + (pictures ? ABOUT_PICTURES : "");
+    return this.agent === "gemini" ? own + ABOUT_LIMITS : own;
+  }
+
   async dispatch({ head, instruction, mode = "change", start, model, references, check = false }: AgentTask): Promise<RunHandle> {
     if (check && mode === "ask") throw new Error("a question has no change to check");
     const text = cleanInstruction(instruction);
@@ -189,7 +213,7 @@ export class WorkflowAdapter implements AgentAdapter {
       // GitHub refuses inputs a workflow doesn't know, so older copies only get the first three.
       inputs: {
         branch,
-        instruction: mode === "ask" ? text + (this.chosen.agent ? ABOUT_CHANGES : "") + (references ? ABOUT_PICTURES : "") : text,
+        instruction: this.told(text, mode, Boolean(references)),
         request_id: runId,
         ...(mode === "ask" ? { mode } : check ? { mode: "checked" } : {}),
         ...(start ? { start: start.branch } : {}),
@@ -221,7 +245,7 @@ export class WorkflowAdapter implements AgentAdapter {
       workflow: FIX_WORKFLOW,
       ref: branch,
       // `branch` is required, but only names the queue here.
-      inputs: { branch: pull, instruction: text, request_id: runId, mode: "ask", pull, commit: sha, ...(model ? { model } : {}), ...this.chosen },
+      inputs: { branch: pull, instruction: this.agent === "gemini" ? withoutAttaching(text) : text, request_id: runId, mode: "ask", pull, commit: sha, ...(model ? { model } : {}), ...this.chosen },
     });
     return { adapter: this.name, ...this.chosen, runId, head: { ...home, branch }, beforeSha: sha, mode: "ask", pull };
   }
