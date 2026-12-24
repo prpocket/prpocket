@@ -51,7 +51,7 @@ export const SIMILAR_QUERY = `query($search: String!) {
 
 type Raw = Record<string, any>;
 
-/** Those that share at least two of the words, and more than half of them. The most alike first, then the newest. */
+/** Those that share at least three of the words, or both if there are only two. The most alike first, then the newest. */
 export function toSimilar(search: Raw, { owner, repo, number }: { owner: string; repo: string; number: number }, words: readonly string[]): SimilarIssue[] {
   const name = `${owner}/${repo}`.toLowerCase();
   const wanted = words.map(stem);
@@ -61,7 +61,7 @@ export function toSimilar(search: Raw, { owner, repo, number }: { owner: string;
       const has = new Set(split(String(issue.title)).map(stem));
       return { issue, shared: wanted.filter((word) => has.has(word)).length };
     })
-    .filter(({ shared }) => shared >= 2 && shared > wanted.length / 2)
+    .filter(({ shared }) => shared >= Math.min(3, wanted.length))
     .sort((a, b) => b.shared - a.shared || b.issue.number - a.issue.number)
     .slice(0, MOST_FOUND)
     .map(({ issue }) => ({

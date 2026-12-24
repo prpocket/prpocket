@@ -483,7 +483,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /projects/:owner/:repo/waiting/:number` | `{ headSha, runs: id[] }` | `{ started }`: starts those checks. `branch_moved` when the pull request is no longer at `headSha` |
 | `GET /issues/:id` | | `IssueView` |
 | `GET /issues/:id/pull` | | `{ title, body, template, url }`: a start for the text of the pull request: the project's template (`template: true`) with the issue filled in, or what the AI reported. `url` is GitHub's page for opening it, to which the app adds the text. `invalid_request` before there is a branch |
-| `GET /issues/:id/similar` | | `{ items: { number, title, url, state: "open" \| "done" \| "closed", at }[] }`: at most 3 issues of the same project, open or closed, that share most of the telling words of the title. `done` was closed as solved. `at` is when it was closed, or opened if it is open. One GitHub search, no AI. Always empty for a ticket. The app asks once per visit and shows nothing when it fails |
+| `GET /issues/:id/similar` | | `{ items: { number, title, url, state: "open" \| "done" \| "closed", at }[] }`: at most 3 issues of the same project, open or closed, that share at least three telling words of the title (both, if it has two). `done` was closed as solved. `at` is when it was closed, or opened if it is open. One GitHub search, no AI. Always empty for a ticket. The app asks once per visit and shows nothing when it fails |
 | `POST /issues/:id/comments` | `{ body }` | `{ url }`: posts an answer as the user |
 | `POST /issues/:id/close` | `{ reason: "completed" \| "not_planned" }` | `204` |
 | `POST /issues/:id/runs` | As for a pull request, without `includeFailures` | `RunView` |

@@ -26,18 +26,18 @@ test("a title can't add anything to the search", () => {
 test("keeps the three most alike, without the issue itself, other projects and private ones", () => {
   const nodes = [
     issue(12, "Export button does nothing"),
-    issue(3, "Exporting: the button is hidden"),
+    issue(3, "Exporting: the button does nothing"),
     issue(4, "Export button does nothing on phones", { state: "CLOSED", stateReason: "COMPLETED", closedAt: "2026-12-05T00:00:00Z" }),
-    issue(5, "Button is grey"),
-    issue(6, "Nothing on export", { state: "CLOSED", stateReason: "NOT_PLANNED", closedAt: "2026-12-06T00:00:00Z" }),
-    issue(2, "The export button is slow"),
+    issue(5, "Export button is grey"),
+    issue(6, "Nothing happens on export with the button", { state: "CLOSED", stateReason: "NOT_PLANNED", closedAt: "2026-12-06T00:00:00Z" }),
+    issue(2, "Nothing on the phone after the export button"),
     issue(7, "Export button does nothing", { repository: { nameWithOwner: "hubot/other", isPrivate: false } }),
     issue(8, "Export button does nothing", { repository: { nameWithOwner: "octocat/notes-app", isPrivate: true } }),
     null,
   ];
-  const found = toSimilar({ nodes }, at, ["export", "button", "nothing"]);
-  assert.deepEqual(found.map((i) => [i.number, i.state, i.at.slice(0, 10)]), [[4, "done", "2026-12-05"], [6, "closed", "2026-12-06"], [3, "open", "2026-12-01"]]);
-  assert.deepEqual(toSimilar({ nodes: [issue(3, "Dark mode")] }, at, ["dark", "mode", "editor", "toolbar"]), []);
+  const found = toSimilar({ nodes }, at, ["export", "button", "nothing", "phones"]);
+  assert.deepEqual(found.map((i) => [i.number, i.state, i.at.slice(0, 10)]), [[4, "done", "2026-12-05"], [2, "open", "2026-12-01"], [6, "closed", "2026-12-06"]]);
+  assert.deepEqual(toSimilar({ nodes: [issue(3, "Dark mode")] }, at, ["dark", "mode", "editor"]), []);
 });
 
 test("searches once, and not at all for a title that says too little", async () => {
