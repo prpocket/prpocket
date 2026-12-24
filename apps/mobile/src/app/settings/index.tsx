@@ -14,6 +14,7 @@ import { LoadNote } from "../../inbox/LoadNote";
 import { forgetModel } from "../../inbox/ModelChoice";
 import { forget, keep, knownNow } from "../../inbox/remember";
 import { forgetReplies } from "../../inbox/SavedReplies";
+import { forgetLater } from "../../inbox/useLater";
 import { prSource } from "../../inbox/source";
 import { forgetMode } from "../../mode";
 import { ModeSwitch } from "../../ModeSwitch";
@@ -90,7 +91,7 @@ export default function SettingsScreen() {
     setBusy("delete");
     try {
       await prSource.deleteAccount();
-      if (session) await Promise.all([forgetReplies(session.user.id), forgetModel(session.user.id), forgetAgent(session.user.id), forgetMode(session.user.id), forgetTeamPick(session.user.id), forgetWelcome(session.user.id)]);
+      if (session) await Promise.all([forgetReplies(session.user.id), forgetModel(session.user.id), forgetAgent(session.user.id), forgetMode(session.user.id), forgetLater(session.user.id), forgetTeamPick(session.user.id), forgetWelcome(session.user.id)]);
       forget();
     } catch (e) {
       setBusy(null);
