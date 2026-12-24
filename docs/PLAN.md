@@ -86,6 +86,7 @@ Tried on small test repositories in December 2026:
 - Large or difficult fixes.
 - Diffs near GitHub's size limits.
 - Android devices.
+- A change by Gemini, two AIs on one task, a team, and a Maven project.
 
 ## Risks
 

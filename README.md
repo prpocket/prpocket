@@ -51,6 +51,10 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 
 **New, still being tested**
 
+- **Merged lately**: your profile shows which of your pull requests public projects merged in the last 30 days, and turns your last 7 days into a short text you can share.
+- **Not now**: put off the suggestion on My PRs until later today, tomorrow, next week or until something changes. It comes back sooner if something urgent happens.
+- **Answer the reviewers after a push**: reply to the conversations a change was about, and resolve them, from one card.
+- **Looks similar**: an issue's page shows issues of the same project that look like it, open or closed.
 - **Release notes**: what was merged since a project's latest release, sorted and ready to paste as Markdown.
 - **Two AIs on the same task**: ask a second AI for its own try, compare the two and push the one you prefer.
 - **A team of AIs on one task**: one plans, you approve, one writes the code, a machine runs the project's tests, and one reviews. You read and push the result. It has not had a real run on GitHub yet.
@@ -59,7 +63,7 @@ Doing more for maintainers is a main goal. [Tell us what would help you](https:/
 - **Two modes, Contributing and Maintaining**: switch in one tap, and see what waits in the other.
 - **An inbox** of what happened on your pull requests and runs, to open, mark as read or clear.
 - **A profile page** for you and the people you work with: the last year, streaks, and which projects merged your pull requests.
-- **Choose your AI**: Claude, Codex or Gemini. Claude is the one that has done real work so far. Codex and Gemini are built, but have not had a real run on GitHub yet, and they can't resolve merge conflicts.
+- **Choose your AI**: Claude, Codex or Gemini. Claude is the one that has done real work so far. Gemini has answered its first real question, but has not changed code on GitHub yet, and Codex has not had a real run. Neither can resolve merge conflicts, and Gemini can't edit build files such as `package.json` or `pom.xml`: it tells you the edit instead.
 - Notifications when your AI finishes, a maintainer writes, a review is requested, a check fails, or there is a conflict or an approval.
 - A report on each change: what is done, what isn't, and whether the tests passed.
 - Asking a question without changing code, and replying to it to improve a change.

@@ -35,9 +35,15 @@ This page covers the backend the PRPocket maintainers run. If someone else runs 
 
 The backend also writes short technical logs when something fails. They can name a repository, a branch or a GitHub username, never a token. Supabase keeps those logs, and its own records of requests and sign-ins, for a limited time that depends on its plan.
 
+Your profile page asks GitHub which of your public pull requests were merged in the last 30 days. PRPocket's server doesn't store the answer, and the app keeps it only in memory. The weekly summary leaves your phone only when you share it, to where you choose.
+
+When you open an issue, PRPocket searches GitHub, as you, for a few words of its title in the same project. The result is not stored on our server.
+
 ## What is stored on your phone
 
 Your PRPocket session, in the iOS Keychain or Android Keystore. Signing out removes it. On an iPhone it can outlive the app, so sign out before you uninstall.
+
+Which pull requests you put off with "Not now": their ids in PRPocket, until when, and their badges and last update at that moment. They stay on the phone and are deleted with your account.
 
 Your saved replies for reviews. They never leave the phone unless you post one, and they stay there when you sign out, for the next time you sign in with the same account. Delete them where you write a review, or by deleting your account. Your choice of AI, your last choice of model and whether you mostly contribute or maintain are kept the same way.
 
