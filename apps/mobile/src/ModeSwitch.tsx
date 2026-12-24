@@ -61,7 +61,7 @@ export function ModeButton() {
       }}
       style={({ pressed }) => [styles.button, pressed && styles.pressed]}
     >
-      <Icon name="arrow-switch" color={theme.accent} />
+      <Icon name={MODE_ICON[other]} color={theme.accent} />
       <Text numberOfLines={1} style={[text.small, styles.strong, { color: theme.accent }]}>
         {MODES[other].list}
       </Text>
