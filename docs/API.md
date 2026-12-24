@@ -253,6 +253,7 @@ The agents are `claude`, `codex` and `gemini` (`packages/agents/src/agents.ts`).
 - `setup.version` is the workflow's version in the fork, and `setup.agents` lists the agents that have a key there. `setup.ready` is about Claude, as it always was; the app works out the others from these two.
 - Codex and Gemini need version 8 of the workflow. An older copy gets `setup_incomplete`.
 - They can't merge. The app doesn't offer them a merge conflict, and the workflow tells them to change nothing and say so. Only Claude resolves conflicts.
+- Gemini's program refuses to edit build files (`package.json`, lock files, `pom.xml`, Gradle files, `Dockerfile` and the like) and runs only the project's check, without pipes or redirects. The backend tells it so with each change. It also puts a backslash before each `@` in the task, or the program would take `@Test` for a file to attach.
 - A follow-up may use another agent than the run it replies to.
 
 ### Pictures and videos
