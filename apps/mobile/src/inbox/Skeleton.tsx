@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AccessibilityInfo, Animated, type DimensionValue, StyleSheet, View } from "react-native";
 
 import { useTheme } from "../theme";
-import { Card } from "../ui";
+import { Card, MARK } from "../ui";
 
 /** Grey lines where text will be. */
 function Bar({ width, height = 14 }: { width: DimensionValue; height?: number }) {
@@ -33,16 +33,14 @@ export function Skeleton({ label, cards = 4, page = false }: { label: string; ca
   return (
     <Animated.View accessible accessibilityRole="progressbar" accessibilityLabel={label} style={[styles.list, { opacity }]}>
       {Array.from({ length: cards }, (_, i) => (
-        <Card key={i}>
-          {!page && (
-            <View style={styles.row}>
-              <View style={[styles.dot, { backgroundColor: theme.raised }]} />
-              <Bar width="45%" height={12} />
-            </View>
-          )}
-          <Bar width={i % 2 ? "70%" : "90%"} />
-          <Bar width={i % 2 ? "85%" : "55%"} />
-          {page && <Bar width="75%" />}
+        <Card key={i} style={page ? undefined : styles.row}>
+          {!page && <View style={[styles.mark, { backgroundColor: theme.raised }]} />}
+          <View style={styles.lines}>
+            {!page && <Bar width="45%" height={12} />}
+            <Bar width={i % 2 ? "70%" : "90%"} />
+            <Bar width={i % 2 ? "85%" : "55%"} />
+            {page && <Bar width="75%" />}
+          </View>
         </Card>
       ))}
     </Animated.View>
@@ -51,6 +49,7 @@ export function Skeleton({ label, cards = 4, page = false }: { label: string; ca
 
 const styles = StyleSheet.create({
   list: { gap: 10 },
-  row: { flexDirection: "row", alignItems: "center", gap: 8 },
-  dot: { width: 20, height: 20, borderRadius: 10 },
+  row: { flexDirection: "row", padding: 14 },
+  lines: { flexGrow: 1, flexShrink: 1, gap: 12 },
+  mark: { width: MARK, height: MARK, borderRadius: MARK / 2 },
 });
