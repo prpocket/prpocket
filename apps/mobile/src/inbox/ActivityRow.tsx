@@ -1,7 +1,9 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { AgentScope } from "../agent";
+import { AgentMark } from "../AgentMark";
 import { go } from "../go";
+import { markOf } from "../mark";
 import { type Theme, useTheme } from "../theme";
 import { Icon, type IconName, text } from "../ui";
 import { type Chat, resultOf, titleOf } from "./chats";
@@ -62,7 +64,7 @@ function Row({ chat, when }: { chat: Chat; when: string }) {
         </Text>
       )}
       <View style={styles.row}>
-        {working ? <ActivityIndicator size="small" color={theme.agent} /> : <Icon name={icon} size={14} color={color} />}
+        {working ? <AgentMark state={markOf(run.state)} size={20} /> : <Icon name={icon} size={14} color={color} />}
         <Text style={[text.small, styles.grow, { color: working ? theme.agent : color, fontWeight: "600" }]}>{state}</Text>
         {messages > 1 && (
           <>

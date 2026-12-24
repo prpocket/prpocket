@@ -1,5 +1,6 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { AgentMark } from "../AgentMark";
 import { go } from "../go";
 import { whereOf } from "../inbox/history";
 import { useTheme, useThemeOf } from "../theme";
@@ -40,7 +41,7 @@ export function TeamCard({ team, when, waits }: { team: TeamLine; when: string; 
         {title}
       </Text>
       <View style={styles.row}>
-        {working ? <ActivityIndicator size="small" color={own.agentMark} /> : <Icon name={icon} size={14} color={color} />}
+        {working ? <AgentMark agent={atWork(team)} state="working" size={20} /> : <Icon name={icon} size={14} color={color} />}
         <Text style={[text.small, styles.grow, { color: working ? own.agent : color, fontWeight: "600" }]}>{label}</Text>
         <View style={styles.team}>
           {PARTS.filter((part) => part === "tester" || helpers[part]).map((part) => (

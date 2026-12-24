@@ -1,8 +1,10 @@
 import { type ReactNode, useContext, useLayoutEffect } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AgentMark } from "../AgentMark";
 import { Glass } from "../glass";
+import type { MarkState } from "../mark";
 import { DockRoom } from "../page";
 import { useTheme } from "../theme";
 import { Icon, type IconName, isAgents, text } from "../ui";
@@ -33,10 +35,11 @@ export function Dock({ children, row = false }: { children: ReactNode; row?: boo
   );
 }
 
-/** The one main action of a screen, always in reach. */
-export function DockBar(props: { icon: IconName; label: string; hint: string; onPress: () => void; solid?: boolean; working?: boolean; agent?: boolean }) {
+/** The one main action of a screen, always in reach. With `mark` it shows the AI at work in place of the icon. */
+export function DockBar(props: { icon: IconName; label: string; hint: string; onPress: () => void; solid?: boolean; mark?: MarkState; agent?: boolean }) {
   const theme = useTheme();
   const { solid = false, agent = isAgents(props.icon) } = props;
+  const mark = props.mark ?? (isAgents(props.icon) ? "idle" : null);
   const strong = agent ? theme.agentStrong : theme.accentStrong;
   const color = solid ? "#ffffff" : theme.text;
   return (
@@ -44,7 +47,7 @@ export function DockBar(props: { icon: IconName; label: string; hint: string; on
       <Pressable accessibilityRole="button" accessibilityLabel={`${props.label}. ${props.hint}`} onPress={props.onPress} style={({ pressed }) => pressed && styles.pressed}>
         <Glass interactive tint={solid ? strong : undefined} style={styles.bar}>
           <View style={[styles.badge, { backgroundColor: solid ? "rgba(255,255,255,0.2)" : strong }]}>
-            {props.working ? <ActivityIndicator color="#ffffff" /> : <Icon name={props.icon} size={20} color="#ffffff" />}
+            {mark ? <AgentMark state={mark} size={26} color="#ffffff" /> : <Icon name={props.icon} size={20} color="#ffffff" />}
           </View>
           <View style={styles.grow}>
             <Text style={[text.strong, { color }]}>{props.label}</Text>

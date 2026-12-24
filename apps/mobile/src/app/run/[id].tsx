@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
 
 import type { AgentId } from "../../agents";
+import { AgentMark } from "../../AgentMark";
 import { AgentScope, ChosenScope, chosenAgent, useAgent } from "../../agent";
 import { go } from "../../go";
 import { Button } from "../../Button";
@@ -28,6 +29,7 @@ import type { RunDiff, RunMode, RunView } from "../../inbox/types";
 import { canCompare } from "../../inbox/tries";
 import { useSeenNews } from "../../inbox/useNews";
 import { useElapsed, useRun } from "../../inbox/useRun";
+import { markOf } from "../../mark";
 import { PageScroll, Screen } from "../../page";
 import { CheckCard, TeamLink } from "../../team/RunParts";
 import { showHidden } from "../../inbox/visible";
@@ -190,7 +192,7 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
           <Card>
             <View style={styles.row}>
               {working ? (
-                <ActivityIndicator color={theme.agentMark} />
+                <AgentMark state={markOf(run.state)} size={26} />
               ) : (
                 <Icon
                   name={answered ? "comment-discussion" : run.state === "failed" ? "alert" : run.state === "discarded" ? "trash" : run.state === "replaced" ? "history" : aside ? "git-compare" : "check-circle-fill"}
@@ -226,7 +228,7 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
         {run?.answer && (
           <Card>
             <View style={styles.row}>
-              <Icon name="sparkle-fill" size={18} color={theme.agentMark} />
+              <AgentMark state="done" size={22} />
               <Text accessibilityRole="header" style={[text.strong, { color: theme.agent }]}>
                 {ai}
               </Text>

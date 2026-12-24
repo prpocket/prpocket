@@ -33,6 +33,7 @@ import type { IssueView, RunView, SetupReport } from "../../inbox/types";
 import { useLogin } from "../../inbox/useLogin";
 import { useManageAhead } from "../../inbox/useManageAhead";
 import { useRun } from "../../inbox/useRun";
+import { markOf } from "../../mark";
 import { PageScroll, Screen } from "../../page";
 import { atWork as teamAgent } from "../../team/team";
 import { TeamBar } from "../../team/TeamBar";
@@ -329,7 +330,7 @@ function Issue({ opened }: { opened: string }) {
           agent
           icon="check-circle-fill"
           solid={active.state === "staged"}
-          working={active.state !== "staged"}
+          mark={active.state === "staged" ? undefined : markOf(active.state)}
           label={runLabel(active)}
           hint={active.state === "staged" ? "Read it, then push it to your branch" : "You can leave this page"}
           onPress={() => openRun(active)}

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { AgentScope } from "../agent";
+import { AgentMark } from "../AgentMark";
 import { go } from "../go";
 import { useTheme } from "../theme";
 import { Icon, text } from "../ui";
@@ -23,7 +24,7 @@ export function Bubble({ value }: { value: string }) {
   );
 }
 
-const Mark = () => <Icon name="sparkle-fill" size={14} color={useTheme().agentMark} />;
+const Mark = () => <AgentMark size={16} />;
 
 /** What was said before in this chat, oldest first. */
 export function EarlierTurns({ run, branch }: { run: RunView; branch?: string }) {

@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { useAgent } from "../agent";
+import { AgentMark } from "../AgentMark";
 import { Button } from "../Button";
+import { markOf } from "../mark";
 import { useTheme } from "../theme";
-import { Card, Icon, text, TextButton } from "../ui";
+import { Card, text, TextButton } from "../ui";
 import { isActive, plainText, runLabel } from "./logic";
 import { isOpinion, modelLabel, SECOND_OPINION } from "./models";
 import { StartSheet } from "./StartSheet";
@@ -35,7 +37,7 @@ export function SecondOpinion({ run, prId, onOpen, onFix }: Props) {
   return (
     <Card>
       <View style={styles.row}>
-        {working ? <ActivityIndicator color={theme.agentMark} /> : <Icon name="sparkle-fill" size={18} color={theme.agentMark} />}
+        <AgentMark state={question ? markOf(question.state) : "idle"} size={22} />
         <Text accessibilityRole="header" style={[text.strong, styles.grow, { color: theme.text }]}>
           {question?.team ? "What the Reviewer said" : question && !opinion ? "Your last question" : "Second opinion"}
         </Text>

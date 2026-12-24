@@ -10,7 +10,7 @@ export function TeamBar({ team }: { team: TeamLine }) {
   if (state === "working") {
     return (
       <AgentScope agent={atWork(team)}>
-        <DockBar agent working icon="people" label="Your team is at work" hint={teamLabel(team)} onPress={open} />
+        <DockBar agent mark="working" icon="people" label="Your team is at work" hint={teamLabel(team)} onPress={open} />
       </AgentScope>
     );
   }
