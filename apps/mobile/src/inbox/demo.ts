@@ -3,10 +3,11 @@
 import { type AgentId, AGENTS } from "../agents.ts";
 import type { AssignedItem, JiraPerson } from "./assigned.ts";
 import { ApiError } from "./http.ts";
-import { EXPLAIN, isActive } from "./logic.ts";
+import { buildInstruction, EXPLAIN, isActive } from "./logic.ts";
 import { withReaction } from "./edit.ts";
 import type { ManageView, Milestone, Person } from "./manage.ts";
 import { isOpinion } from "./models.ts";
+import { attachConversation, groupComments } from "./review.ts";
 import type { Profile, ProfileRepo } from "../profile/profile.ts";
 import { demoTeams, type TeamOutcome } from "../team/demo.ts";
 import type { TeamLine } from "../team/team.ts";
@@ -18,6 +19,8 @@ import { demoNotes } from "./demo-notes.ts";
 const HOME = "https://github.com/prpocket/prpocket";
 const ME = "octocat";
 const SHA = "d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0d3m0";
+/** The newest commit of a pull request once a change was pushed to it. */
+const PUSHED = "5e1f7c25e1f7c25e1f7c25e1f7c25e1f7c25e1f7";
 /** In the demo, everything is ready for every AI, except that one pull request has no key for Gemini. */
 const SETUP: SetupReport = {
   ready: true, version: 12, agents: ["claude", "codex", "gemini"],
@@ -220,7 +223,8 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
   finished(addRun({ id: "demo-run-4", prId: "demo-e", mode: "change", state: "staged", agent: "codex", model: "stronger", instruction: guide, createdAt: at(29), outcome: { files: [DIALOG, TEST], report: { summary: "The dialog shows an error, and a new test is the example of how to run just one.", items: [{ status: "done", text: "Say what to do when the dialog's test fails" }, { status: "done", text: "Say how to run a single test" }], tests: { result: "passed", note: "npm test, 215 tests" }, unsure: [] } } }));
   addRun({ id: "demo-run-0", prId: "demo-b", mode: "ask", state: "failed", reason: "It took too long and was stopped.", instruction: "Which files are in conflict, and why?", createdAt: at(28), outcome: {} });
   finished(addRun({ id: "demo-run-1", prId: "demo-a", mode: "ask", state: "answered", instruction: "Why does the check fail on Windows only?", createdAt: at(5), outcome: { answer: "Because of the path in `scripts/copy.js`, line 14.\n\nIt joins folders with `/`, so the check on line 21 never matches on Windows." } }));
-  finished(addRun({ id: "demo-run-2", prId: "demo-a", mode: "change", state: "staged", instruction: "Do what hubot asked: rename the method and show an error.", createdAt: at(0.4), outcome: { report: REPORT, files: [SERVICE, DIALOG] } }));
+  const asked = groupComments(pulls[0].threads).flatMap((c) => (c.path ? (attachConversation(c) ?? []) : []));
+  finished(addRun({ id: "demo-run-2", prId: "demo-a", mode: "change", state: "staged", instruction: buildInstruction("Do what hubot asked.", asked), createdAt: at(0.4), outcome: { report: REPORT, files: [SERVICE, DIALOG] } }));
 
   const find = <T extends { id: string }>(list: T[], id: string, what: string): T => {
     const found = list.find((one) => one.id === id);
@@ -417,7 +421,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       if (other) other.state = "discarded";
       const target = pulls.find((p) => p.id === run.prId);
       if (target) {
-        Object.assign(target, { badges: [], updatedAt: at(0), checks: target.checks.map((c) => ({ ...c, state: "passed" })) });
+        Object.assign(target, { headSha: PUSHED, badges: [], updatedAt: at(0), checks: target.checks.map((c) => ({ ...c, state: "passed" })) });
       } else find(issues, run.prId, "issue").openUrl = HOME;
       return view(run);
     },
