@@ -29,7 +29,7 @@ serve(async (request) => {
   try {
     if (to.name === "detail") return json(await getIssue(deps, user, to.id));
     if (to.name === "pull") return json(await draftPull(deps, user, to.id));
-    if (to.name === "similar") return json(await similarIssues(deps, user, to.id));
+    if (to.name === "similar") return json(await similarIssues({ store, github }, user, to.id));
     if (to.name === "startRun") return json(await startIssueRun(runs, store, user.id, to.id, (await request.json().catch(() => null)) ?? {}));
     if (to.name === "setup") {
       // Claude works in the user's own copy, as it does when they read someone else's pull request.
