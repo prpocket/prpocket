@@ -1,7 +1,7 @@
 // The small parts every screen shares.
 import Octicons from "@expo/vector-icons/Octicons";
-import { type ComponentProps, type ReactNode, useState } from "react";
-import { Image, Linking, Pressable, StyleSheet, Switch, Text, type TextStyle, View, type ViewStyle } from "react-native";
+import { type ComponentProps, type ReactNode, useRef, useState } from "react";
+import { AccessibilityInfo, Animated, Image, Linking, Pressable, type PressableProps, StyleSheet, Switch, Text, type TextStyle, View, type ViewStyle } from "react-native";
 
 import { type Theme, useTheme } from "./theme";
 
@@ -42,6 +42,47 @@ export function Card({ children, style }: { children: ReactNode; style?: ViewSty
   const theme = useTheme();
   return <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }, style]}>{children}</View>;
 }
+
+/** A card that is one button. It gives way a little under the finger, unless the phone asks for less motion. */
+export function PressCard({ children, style, ...props }: Omit<PressableProps, "children" | "style" | "onPressIn" | "onPressOut"> & { children: ReactNode; style?: ViewStyle }) {
+  const theme = useTheme();
+  const [scale] = useState(() => new Animated.Value(1));
+  const held = useRef(false);
+  const spring = (toValue: number) => Animated.spring(scale, { toValue, speed: 40, bounciness: 4, useNativeDriver: true }).start();
+  const hold = () => {
+    held.current = true;
+    AccessibilityInfo.isReduceMotionEnabled().then(
+      (reduced) => {
+        if (!reduced && held.current) spring(0.98);
+      },
+      () => undefined,
+    );
+  };
+  const letGo = () => {
+    held.current = false;
+    spring(1);
+  };
+  return (
+    <Animated.View style={{ transform: [{ scale }] }}>
+      <Pressable
+        accessibilityRole="button"
+        {...props}
+        onPressIn={hold}
+        onPressOut={letGo}
+        style={({ pressed }) => [styles.card, { backgroundColor: pressed ? theme.raised : theme.card, borderColor: theme.border }, style]}
+      >
+        {children}
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+/** What a card is about, as an icon on a soft circle. */
+export const Mark = ({ icon, background, text: color }: { icon: IconName; background: string; text: string }) => (
+  <View style={[styles.mark, styles.center, { backgroundColor: background }]}>
+    <Icon name={icon} size={18} color={color} />
+  </View>
+);
 
 export function SectionTitle({ children, count }: { children: string; count?: number }) {
   const theme = useTheme();
@@ -86,10 +127,14 @@ export const text = {
   small: { fontSize: 14, lineHeight: 19 },
 } satisfies Record<string, TextStyle>;
 
+/** The size of a `Mark`. */
+export const MARK = 38;
+
 const styles = StyleSheet.create({
   toggle: { alignSelf: "center" },
   center: { alignItems: "center", justifyContent: "center" },
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, padding: 18, gap: 12 },
+  mark: { width: MARK, height: MARK, borderRadius: MARK / 2 },
   section: { flexDirection: "row", gap: 8, paddingTop: 16, paddingBottom: 2, paddingHorizontal: 8 },
   sectionText: { fontSize: 17, fontWeight: "700", letterSpacing: -0.2 },
   textButton: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 },

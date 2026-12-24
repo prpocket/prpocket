@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { AgentScope } from "../agent";
 import { type Theme, useTheme } from "../theme";
-import { Icon, type IconName, text } from "../ui";
+import { Icon, type IconName, Mark, text } from "../ui";
 import { BADGE_ICON } from "./Badges";
 import { whereOf } from "./history";
 import { timeAgo } from "./logic";
@@ -59,9 +59,7 @@ function Row({ item, now, onOpen, onRead, onDone }: Props) {
         onPress={() => onOpen(item)}
         style={({ pressed }) => [styles.main, pressed && styles.pressed]}
       >
-        <View style={[styles.icon, { backgroundColor: look.background }]}>
-          <Icon name={look.icon} size={18} color={look.text} />
-        </View>
+        <Mark {...look} />
         <View style={styles.words}>
           <Text numberOfLines={1} style={[text.small, { color: theme.muted }]}>
             {[where, when].filter(Boolean).join(" · ")}
@@ -93,7 +91,6 @@ const styles = StyleSheet.create({
   card: { flexDirection: "row", borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, overflow: "hidden" },
   main: { flex: 1, flexDirection: "row", gap: 12, paddingVertical: 14, paddingLeft: 14 },
   pressed: { opacity: 0.6 },
-  icon: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
   words: { flex: 1, gap: 3 },
   what: { fontSize: 16, lineHeight: 22 },
   actions: { justifyContent: "space-between", paddingVertical: 4, paddingRight: 4 },

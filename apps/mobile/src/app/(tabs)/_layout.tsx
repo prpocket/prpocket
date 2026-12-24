@@ -11,14 +11,16 @@ import { InboxContext, useInbox } from "../../inbox/useInbox";
 import { useUnread } from "../../inbox/useNews";
 import { startIn, useMode } from "../../mode";
 import { firstMode, type Mode, MODES } from "../../modes";
-import { MODE_ICON } from "../../ModeSwitch";
 import { AgentWorks } from "../../page";
 import { TabBar } from "../../tabs/TabBar";
-import type { Tab } from "../../tabs/types";
+import type { TabLook } from "../../tabs/types";
 
-const SF: Record<Mode, Tab["sf"]> = {
-  contributing: { default: "arrow.triangle.pull", selected: "arrow.triangle.pull" },
-  maintaining: { default: "eye", selected: "eye.fill" },
+// Apple's sign for a pull request has no dots at its ends and looks cut off, so the app brings GitHub's own shape.
+const LOOK: Record<Mode, TabLook> = {
+  contributing: {
+    image: { default: require("../../../assets/tabs/pull-request.png"), selected: require("../../../assets/tabs/pull-request-selected.png") },
+  },
+  maintaining: { icon: { default: "eye", selected: "eye" }, sf: { default: "eye", selected: "eye.fill" } },
 };
 
 // The lists live here, so the tabs can count them, and signing out forgets them.
@@ -47,11 +49,11 @@ export default function TabsLayout() {
           <TabBar
             tabs={[
               // One tab with two faces: Apple's tab bar draws every tab anew when one of them appears or disappears.
-              { name: "(mine)", title: list, icon: MODE_ICON[mode], sf: SF[mode], count: countForYou(inbox.lists[role].items ?? [], role) },
-              { name: "projects", title: "Projects", icon: "repo", sf: { default: "folder", selected: "folder.fill" } },
-              { name: "claude", title: `${ai}`, icon: "sparkle-fill", sf: { default: "sparkles", selected: "sparkles" }, agent: true, count: activity.count },
-              { name: "inbox", title: "Inbox", icon: "inbox", sf: { default: "tray", selected: "tray.fill" }, count: unread },
-              { name: "me", title: "Profile", icon: "person", sf: { default: "person.crop.circle", selected: "person.crop.circle.fill" } },
+              { name: "(mine)", title: list, look: LOOK[mode], count: countForYou(inbox.lists[role].items ?? [], role) },
+              { name: "projects", title: "Projects", look: { icon: { default: "file-directory", selected: "file-directory-fill" }, sf: { default: "folder", selected: "folder.fill" } } },
+              { name: "claude", title: `${ai}`, look: { icon: { default: "sparkle-fill", selected: "sparkle-fill" }, sf: { default: "sparkles", selected: "sparkles" } }, agent: true, count: activity.count },
+              { name: "inbox", title: "Inbox", look: { icon: { default: "inbox", selected: "inbox" }, sf: { default: "tray", selected: "tray.fill" } }, count: unread },
+              { name: "me", title: "Profile", look: { icon: { default: "person", selected: "person-fill" }, sf: { default: "person.crop.circle", selected: "person.crop.circle.fill" } } },
             ]}
           />
         </AgentWorks>

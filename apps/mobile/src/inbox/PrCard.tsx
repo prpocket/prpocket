@@ -1,11 +1,11 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { AgentScope } from "../agent";
 import { go } from "../go";
 import { useTheme } from "../theme";
-import { Avatar, Icon, text } from "../ui";
-import { Badges } from "./Badges";
-import { BADGE_LABEL, knownBadges, runLabel, timeAgo } from "./logic";
+import { Avatar, Icon, Mark, PressCard, text } from "../ui";
+import { BADGE_ICON, Badges } from "./Badges";
+import { BADGE_LABEL, knownBadges, prState, runLabel, timeAgo } from "./logic";
 import type { PrSummary } from "./types";
 
 export function PrCard({ pr, now }: { pr: PrSummary; now: number }) {
@@ -14,47 +14,50 @@ export function PrCard({ pr, now }: { pr: PrSummary; now: number }) {
   const run = pr.activeRun ? runLabel(pr.activeRun) : null;
   const updated = timeAgo(pr.updatedAt, now);
   const author = pr.role === "reviewer" ? pr.author : undefined;
+  const state = prState(pr.badges);
   const spoken = [pr.title, where, author && `opened by ${author}`, ...knownBadges(pr.badges).map((b) => BADGE_LABEL[b]), run, pr.muted && "notifications muted", `updated ${updated}`];
 
   return (
-    <Pressable
+    <PressCard
       accessible
-      accessibilityRole="button"
       accessibilityLabel={spoken.filter(Boolean).join(", ")}
       accessibilityHint="Opens the pull request"
       onPress={() => go({ pathname: "/pr/[id]", params: { id: pr.id } })}
-      style={({ pressed }) => [
-        styles.card,
-        { backgroundColor: theme.card, borderColor: theme.border },
-        pressed && styles.pressed,
-      ]}
+      style={styles.card}
     >
-      <View style={styles.row}>
-        <Avatar login={pr.owner} size={20} />
-        <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
-          {pr.repo} #{pr.number}
-        </Text>
-        {pr.muted && <Icon name="bell-slash" size={14} color={theme.muted} />}
-        <Text style={[text.small, { color: theme.muted }]}>{updated}</Text>
-      </View>
-      <Text numberOfLines={3} style={[text.strong, { color: theme.text }]}>
-        {pr.title}
-      </Text>
-      {author && (
+      <Mark icon={state === "open" ? "git-pull-request" : BADGE_ICON[state]} {...(state === "open" ? theme.open : theme.badge[state])} />
+      <View style={styles.words}>
         <View style={styles.row}>
-          <Avatar login={author} size={18} />
+          <Avatar login={pr.owner} size={16} />
           <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
-            Opened by {author}
+            {pr.repo} #{pr.number}
           </Text>
+          {pr.muted && <Icon name="bell-slash" size={14} color={theme.muted} />}
+          <Text style={[text.small, { color: theme.muted }]}>{updated}</Text>
         </View>
-      )}
-      <Badges badges={pr.badges} />
-      {run && (
-        <AgentScope agent={pr.activeRun?.agent}>
-          <RunLine label={run} />
-        </AgentScope>
-      )}
-    </Pressable>
+        <Text numberOfLines={3} style={[text.strong, { color: theme.text }]}>
+          {pr.title}
+        </Text>
+        {author && (
+          <View style={styles.row}>
+            <Avatar login={author} size={16} />
+            <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
+              Opened by {author}
+            </Text>
+          </View>
+        )}
+        {knownBadges(pr.badges).length > 0 && (
+          <View style={styles.badges}>
+            <Badges badges={pr.badges} />
+          </View>
+        )}
+        {run && (
+          <AgentScope agent={pr.activeRun?.agent}>
+            <RunLine label={run} />
+          </AgentScope>
+        )}
+      </View>
+    </PressCard>
   );
 }
 
@@ -69,8 +72,9 @@ function RunLine({ label }: { label: string }) {
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, padding: 16, gap: 10 },
-  pressed: { transform: [{ scale: 0.98 }] },
-  row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  card: { flexDirection: "row", padding: 14 },
+  words: { flex: 1, gap: 4 },
+  badges: { paddingTop: 4 },
+  row: { flexDirection: "row", alignItems: "center", gap: 6 },
   grow: { flex: 1 },
 });

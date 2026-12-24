@@ -6,7 +6,7 @@ import { Button } from "../Button";
 import { go } from "../go";
 import { PageList, PageScroll, Screen } from "../page";
 import { useTheme } from "../theme";
-import { Avatar, Card, Icon, SectionTitle, text, TextButton } from "../ui";
+import { Avatar, Card, Icon, type IconName, Mark, SectionTitle, text, TextButton } from "../ui";
 import { AskSheet } from "./AskSheet";
 import { countOf } from "./board";
 import { DemoNote } from "./DemoNote";
@@ -22,8 +22,9 @@ import type { Badge, PrDetail, Role } from "./types";
 import { useSharedActivity } from "./useActivity";
 import { useSharedInbox } from "./useInbox";
 
-const WORDS: Record<Role, { loading: string; empty: string; explain: string; next: string; action: string }> = {
+const WORDS: Record<Role, { icon: IconName; loading: string; empty: string; explain: string; next: string; action: string }> = {
   author: {
+    icon: "git-pull-request",
     loading: "Loading your pull requests.",
     empty: "No open pull requests",
     explain: "Pull requests you open on public GitHub projects appear here, with what each one needs from you.",
@@ -31,6 +32,7 @@ const WORDS: Record<Role, { loading: string; empty: string; explain: string; nex
     action: "Find something to work on",
   },
   reviewer: {
+    icon: "eye",
     loading: "Loading pull requests to review.",
     empty: "Nothing to review",
     explain:
@@ -89,6 +91,7 @@ export function ListScreen({ role }: { role: Role }) {
     <Screen>
       {items === null && error ? (
         <View style={styles.center}>
+          <Mark icon="alert" {...theme.badge.ci_waiting} />
           <Text accessibilityRole="alert" style={[styles.body, { color: theme.muted }]}>
             {error}
           </Text>
@@ -130,6 +133,7 @@ export function ListScreen({ role }: { role: Role }) {
           ListEmptyComponent={
             filtering ? (
               <View style={styles.center}>
+                <Mark icon="search" background={theme.raised} text={theme.muted} />
                 <Text style={[styles.body, { color: theme.muted }]}>{nextCursor && !error ? "Looking through the rest…" : "No pull requests match."}</Text>
                 <TextButton label="Clear the filter" onPress={clear} />
               </View>
@@ -169,6 +173,7 @@ function Nothing({ role }: { role: Role }) {
   const busy = role === "reviewer" ? (knownNow().saved.projects?.items ?? []).filter((p) => p.openPulls) : [];
   return (
     <Card>
+      <Mark icon={words.icon} background={theme.accentSoft} text={theme.accent} />
       <Text accessibilityRole="header" style={[text.strong, { color: theme.text }]}>
         {words.empty}
       </Text>

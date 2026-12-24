@@ -75,6 +75,10 @@ export function runLabel(run: Pick<RunView, "state" | "mode"> & Partial<Pick<Run
 /** Badges this version of the app knows. A newer backend may send more. */
 export const knownBadges = (badges: readonly Badge[]): Badge[] => badges.filter((b) => ORDER.includes(b));
 
+/** What stands between a pull request and its merge, in one word. */
+export const prState = (badges: readonly Badge[]): "conflict" | "ci_failing" | "approved" | "open" =>
+  (["conflict", "ci_failing", "approved"] as const).find((state) => badges.includes(state)) ?? "open";
+
 const urgency = (pr: PrSummary): number => Math.min(ORDER.length, ...knownBadges(pr.badges).map((b) => ORDER.indexOf(b)));
 
 /** By most urgent badge, then most recently updated. Does not change the input. */

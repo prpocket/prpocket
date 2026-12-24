@@ -35,6 +35,8 @@ const light = {
   notice: "#fff1c2",
   onNotice: "#4d3800",
   diff: { add: "#e2f6e7", addText: "#0b4d22", del: "#fde8e8", delText: "#7c1020", hunk: "#eceef8", hunkText: "#4a4f63" },
+  /** An open pull request with nothing in its way yet. */
+  open: { background: "#e4f3e9", text: "#0f6b2f" },
   badge: {
     needs_reply: { background: "#dfecff", text: "#0a4594" },
     ci_failing: { background: "#ffe3e2", text: "#8e0c22" },
@@ -73,6 +75,7 @@ const dark: typeof light = {
   notice: "#3d2f00",
   onNotice: "#ffe58a",
   diff: { add: "#10301b", addText: "#b6f0c4", del: "#3b161b", delText: "#ffc9c7", hunk: "#1c2030", hunkText: "#a5adc4" },
+  open: { background: "#182a24", text: "#7fdc95" },
   badge: {
     needs_reply: { background: "#12305a", text: "#afd3ff" },
     ci_failing: { background: "#4a151b", text: "#ffc1bc" },
