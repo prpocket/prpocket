@@ -115,7 +115,7 @@ export function ListScreen({ role }: { role: Role }) {
             <View style={styles.header}>
               <DemoNote />
               {role === "author" && items.length > 0 && !filtering && (
-                <PlanCard items={items} onStarted={started} onEdit={(pr, { action }) => action?.kind === "ask" && setEditing({ pr, words: action.words, attached: action.attachments })} />
+                <PlanCard items={items} now={now} onStarted={started} onEdit={(pr, { action }) => action?.kind === "ask" && setEditing({ pr, words: action.words, attached: action.attachments })} />
               )}
               {items.length > 0 && <FilterBar query={query} onQuery={setQuery} badges={badges} badge={badge} onBadge={setChosen} />}
               <LoadNote problem={error} loading={syncing} now={now} onRetry={() => retry(role)} />

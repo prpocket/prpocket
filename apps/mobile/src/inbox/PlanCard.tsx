@@ -9,11 +9,14 @@ import { useTheme } from "../theme";
 import { Card, Icon, openLink, text, TextButton } from "../ui";
 import { pickModel, workLabel } from "./auto";
 import { buildInstruction } from "./logic";
+import { splitPlan } from "./later";
+import { LaterSheet } from "./LaterSheet";
 import { useModel } from "./ModelChoice";
 import { EDIT_REQUEST, type NextStep, nextStep } from "./next";
 import { hasAgent, inShort, planOf } from "./plan";
 import { knownNow } from "./remember";
 import type { PrDetail, PrSummary } from "./types";
+import { bringBack, notNow, tidy, useLater } from "./useLater";
 import { useSend } from "./useSend";
 import { readPull } from "./useWork";
 
@@ -62,19 +65,24 @@ const open = (id: string) => go({ pathname: "/pr/[id]", params: { id } });
 const openRun = (id: string) => go({ pathname: "/run/[id]", params: { id } });
 
 /** What to start with today, and one button that does it. */
-export function PlanCard({ items, onEdit, onStarted }: { items: PrSummary[]; onEdit: (pr: PrDetail, step: NextStep) => void; onStarted: () => void }) {
+export function PlanCard({ items, now, onEdit, onStarted }: { items: PrSummary[]; now: number; onEdit: (pr: PrDetail, step: NextStep) => void; onStarted: () => void }) {
   const agent = useAgent();
   const { name: ai, limits } = agent;
   const theme = useTheme();
-  const wanted = useMemo(() => planOf(items), [items]);
+  const later = useLater();
+  const { wanted, off } = useMemo(() => splitPlan(planOf(items), later), [items, later]);
+  // Also as time passes, which is when `now` changes.
+  useEffect(() => tidy(items, now), [items, now]);
+  const [choosing, setChoosing] = useState<PrSummary | null>(null);
   const { first, looking } = useFirst(wanted, agent);
   const [pick] = useModel();
-  const { busy, error, send } = useSend();
+  const { busy, error, send, forgetError } = useSend();
   const working = items.filter(hasAgent);
 
   // Until it is read, the list says roughly what it needs.
   const pr = first?.pr ?? (looking ? wanted[0] : undefined);
   const then = wanted.filter((one) => one.id !== pr?.id).slice(0, THEN);
+  const listed = items.find((one) => one.id === pr?.id);
   const action = first?.step.action;
   const starts = action?.kind === "ask" && action.label !== EDIT_REQUEST;
 
@@ -134,10 +142,29 @@ export function PlanCard({ items, onEdit, onStarted }: { items: PrSummary[]; onE
         <View style={styles.row}>
           <Icon name="check-circle-fill" size={20} color={theme.success} />
           <View style={styles.grow}>
-            <Text style={[text.strong, { color: theme.text }]}>Nothing needs you now</Text>
-            <Text style={[text.small, { color: theme.muted }]}>{wanted.length > 0 ? "What is left waits for the checks or for other people." : "Your open pull requests wait on others."}</Text>
+            <Text style={[text.strong, { color: theme.text }]}>{off.length > 0 ? "Nothing else for now" : "Nothing needs you now"}</Text>
+            <Text style={[text.small, { color: theme.muted }]}>{off.length > 0 ? "What you put off comes back by itself." : wanted.length > 0 ? "What is left waits for the checks or for other people." : "Your open pull requests wait on others."}</Text>
           </View>
         </View>
+      )}
+      {(listed || off.length > 0) && (
+        <View style={[styles.row, styles.later]}>
+          <View style={styles.grow}>
+            {off.length > 0 && <Quiet label={`${off.length} put off. Show`} says={`${off.length} put off. Suggest ${off.length === 1 ? "it" : "them"} again`} onPress={bringBack} />}
+          </View>
+          {listed && <Quiet label="Not now" says={`Not now. Suggest ${workLabel(listed)} later`} disabled={busy} onPress={() => setChoosing(listed)} />}
+        </View>
+      )}
+      {choosing && (
+        <LaterSheet
+          name={workLabel(choosing)}
+          onClose={() => setChoosing(null)}
+          onPick={(until) => {
+            notNow(choosing, until);
+            forgetError();
+            setChoosing(null);
+          }}
+        />
       )}
       {(working.length > 0 || (pr && then.length > 0)) && (
         <View style={[styles.rest, { borderColor: theme.border }]}>
@@ -148,6 +175,15 @@ export function PlanCard({ items, onEdit, onStarted }: { items: PrSummary[]; onE
         </View>
       )}
     </Card>
+  );
+}
+
+function Quiet({ label, says, disabled = false, onPress }: { label: string; says: string; disabled?: boolean; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={says} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.quiet, (pressed || disabled) && styles.pressed]}>
+      <Text style={[text.small, { color: theme.muted, fontWeight: "600" }]}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -170,6 +206,9 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   under: { alignItems: "center" },
   rest: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8 },
+  // Each button is 44 high for the finger. The card need not grow by all of it.
+  later: { marginVertical: -8 },
+  quiet: { minHeight: 44, minWidth: 44, alignSelf: "flex-start", justifyContent: "center" },
   line: { minHeight: 36 },
   pressed: { opacity: 0.6 },
   grow: { flex: 1 },

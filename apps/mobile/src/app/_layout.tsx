@@ -6,6 +6,7 @@ import { useAgent, useStoredAgent } from "../agent";
 import { AuthProvider, useAuth } from "../auth/AuthProvider";
 import { useHeader } from "../header";
 import { inDemo } from "../inbox/demo-mode";
+import { useStoredLater } from "../inbox/useLater";
 import { useStoredMode } from "../mode";
 import { usePush } from "../push/push";
 import { useStoredTeamPick } from "../team/pick";
@@ -46,6 +47,7 @@ function Screens() {
   usePush(Boolean(session) && !inDemo());
   useStoredAgent(session?.user.id);
   useStoredMode(session?.user.id);
+  useStoredLater(session?.user.id);
   useStoredTeamPick(session?.user.id);
   useWelcome(session?.user.id);
   if (session === undefined) {
