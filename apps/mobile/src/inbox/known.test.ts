@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Asking, changesNothing, isFresh, Known, parsePending, pendingId, Recent, toOffer } from "./known.ts";
-import type { PrDetail, RunView } from "./types.ts";
+import type { IssueView, PrDetail, RunView } from "./types.ts";
 
 test("a page read seconds ago is not read again, unless something changed since it was asked for", () => {
   assert.equal(isFresh(undefined, 0, 1000), false);
@@ -86,4 +86,27 @@ test("after a push, the pull request knows it before it is read again", () => {
   const seen = known.prs.get("pr")!;
   assert.deepEqual([seen.value.latestRun?.state, seen.value.latestQuestion?.state, seen.value.title, seen.at], ["confirmed", "answered", "Dark mode", 5]);
   assert.equal(known.prs.get("other"), undefined);
+});
+
+test("an issue knows its runs too, a new one takes the last one's place, and a late answer changes nothing", () => {
+  const known = new Known("u");
+  const run = (id: string, state: RunView["state"], hour: number, more: Partial<RunView> = {}): RunView => ({ id, prId: "i", mode: "change", state, instruction: "", createdAt: `2027-01-01T0${hour}:00:00Z`, ...more });
+  let told = 0;
+  const stop = known.watchRuns(() => told++);
+  known.issues.set("i", { id: "i", latestRun: run("a", "failed", 1) } as IssueView, 5);
+  const last = () => [known.issues.get("i")?.value.latestRun, known.issues.get("i")?.value.latestQuestion].map((r) => r && `${r.id} ${r.state}`);
+  known.sawRun(run("b", "queued", 2), 10);
+  known.sawRun(run("q", "running", 2, { mode: "ask" }), 10);
+  assert.deepEqual(last(), ["b queued", "q running"]);
+  known.sawRun(run("b", "discarded", 2), 30);
+  // Asked for before it was discarded.
+  known.sawRun(run("b", "staged", 2), 20);
+  // One that ended may have been followed by the change it replaced, so the server says which is the last.
+  known.sawRun(run("c", "discarded", 3), 40);
+  assert.deepEqual(last(), ["b discarded", "q running"]);
+  assert.equal(told, 4);
+  known.sawRun(run("c", "discarded", 3), 50);
+  stop();
+  known.sawRun(run("d", "queued", 4), 60);
+  assert.equal(told, 4);
 });

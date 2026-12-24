@@ -6,7 +6,9 @@ import { useAuth } from "../auth/AuthProvider";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { openLink, text, TextButton } from "../ui";
+import { setGone } from "./gone";
 import { ApiError } from "./http";
+import { itemKey } from "./known";
 import { insertReply } from "./replies";
 import { SavedReplies } from "./SavedReplies";
 import { Sheet } from "./Sheet";
@@ -46,7 +48,10 @@ export function AnswerSheet({ issue, body, onBody, onClose, onDone }: Props) {
         posted = true;
         onBody("");
       }
-      if (reason) await prSource.closeIssue(issue.id, reason);
+      if (reason) {
+        await prSource.closeIssue(issue.id, reason);
+        setGone(itemKey(issue, issue.number), true);
+      }
       onDone();
     } catch (e) {
       const code = e instanceof ApiError ? e.code : "unknown";

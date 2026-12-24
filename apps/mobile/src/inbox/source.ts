@@ -8,8 +8,8 @@ import { createDemo } from "./demo";
 import { inDemo, setDemo } from "./demo-mode";
 import { ApiError, httpPrSource } from "./http";
 import { changesNothing } from "./known";
-import { noteWrite } from "./remember";
-import type { PrSource } from "./types";
+import { knownNow, noteWrite } from "./remember";
+import type { PrSource, RunView } from "./types";
 
 const unreachable = () => new ApiError("network", 0, "Could not reach PRPocket. Check your connection.");
 
@@ -59,5 +59,20 @@ export function leaveDemo(): void {
   demo = null;
 }
 
+const RUN_CALLS: ReadonlySet<PropertyKey> = new Set<keyof PrSource>(["startRun", "getRun", "confirmRun", "discardRun", "keepRun"]);
+
+/** Whoever asks about a run, every other page then knows how it stands. */
+const noted = (call: (...args: unknown[]) => Promise<RunView>, name: PropertyKey) => async (...args: unknown[]): Promise<RunView> => {
+  const [known, asked] = [knownNow(), Date.now()];
+  const run = await call(...args);
+  known.sawRun(run, name === "getRun" ? asked : Date.now());
+  return run;
+};
+
 /** Where every screen gets its data: the backend, or the demo. */
-export const prSource: PrSource = new Proxy(real, { get: (target, name) => Reflect.get(inDemo() && demo ? demo : target, name) });
+export const prSource: PrSource = new Proxy(real, {
+  get: (target, name) => {
+    const found: unknown = Reflect.get(inDemo() && demo ? demo : target, name);
+    return RUN_CALLS.has(name) ? noted(found as Parameters<typeof noted>[0], name) : found;
+  },
+});

@@ -1,6 +1,8 @@
 // What the app has seen since it was opened, so a page can show at once and be brought up to
 // date behind it. In memory only. A new one is made for each user, so nothing passes between them.
 import type { Assigned } from "./assigned.ts";
+import { addRun, type SeenRuns } from "./lately.ts";
+import { isActive } from "./logic.ts";
 import type { ManageView } from "./manage.ts";
 import { News } from "./news.ts";
 import type { Saved } from "./saved.ts";
@@ -87,6 +89,9 @@ export class Known {
   readonly glimpses = new Recent<Glimpse>(300);
   /** Runs this app has just started, so that their page doesn't open empty. */
   readonly started = new Recent<RunView>(5);
+  /** How every run stood that this app saw, whichever page asked. */
+  runs: SeenRuns = new Map();
+  private readonly watchers = new Set<() => void>();
   /** The user's inbox. */
   readonly news: News;
   /** The real id of a page that was opened by `pendingId`. */
@@ -117,14 +122,25 @@ export class Known {
     this.readAt = Date.now();
   }
 
-  /** A run that moved on, also as the last one of its pull request. That page would show the old one until it is read again. */
-  sawRun(run: RunView): void {
-    const seen = run.prId ? this.prs.get(run.prId) : undefined;
-    if (!seen) return;
-    const { latestRun, latestQuestion } = seen.value;
-    if (latestRun?.id === run.id) this.prs.set(seen.value.id, { ...seen.value, latestRun: run }, seen.at);
-    else if (latestQuestion?.id === run.id) this.prs.set(seen.value.id, { ...seen.value, latestQuestion: run }, seen.at);
+  /** A run that started or moved on, also as the last one of its pull request or issue. That page would show the old one until it is read again. */
+  sawRun(run: RunView, at = Date.now()): void {
+    // An answer from before it was pushed or discarded.
+    if ((this.runs.get(run.id)?.at ?? 0) > at) return;
+    if (run.prId) {
+      withLast(this.prs, run.prId, run);
+      withLast(this.issues, run.prId, run);
+    }
+    const runs = addRun(this.runs, run, at);
+    if (runs === this.runs) return;
+    this.runs = runs;
+    for (const tell of this.watchers) tell();
   }
+
+  /** Told when a run is in another state. */
+  readonly watchRuns = (tell: () => void): (() => void) => {
+    this.watchers.add(tell);
+    return () => void this.watchers.delete(tell);
+  };
 
   sawChoices(choices: Choices | undefined): void {
     this.choices = choices;
@@ -159,7 +175,20 @@ export class Known {
   }
 }
 
+function withLast<T extends { latestRun?: RunView; latestQuestion?: RunView }>(pages: Recent<T>, id: string, run: RunView): void {
+  const seen = pages.get(id);
+  if (!seen) return;
+  const which = run.mode === "ask" || seen.value.latestQuestion?.id === run.id ? "latestQuestion" : "latestRun";
+  const last = seen.value[which];
+  // One that ended may have given way to the change before it.
+  if (last?.id !== run.id && !(isActive(run.state) && (!last || Date.parse(run.createdAt) > Date.parse(last.createdAt)))) return;
+  pages.set(id, { ...seen.value, [which]: run }, seen.at);
+}
+
 export const boardKey = ({ owner, repo }: ProjectRef): string => `${owner}/${repo}`.toLowerCase();
+
+/** Names an issue or pull request in every list, whether or not it has an id there. */
+export const itemKey = (project: ProjectRef, number: number): string => `${boardKey(project)}#${number}`;
 
 /** Projects to offer: where the user has open pull requests, then what the server suggests. None that is there already. */
 export function toOffer(pulls: readonly ProjectRef[], suggested: readonly ProjectRef[], added: readonly ProjectRef[]): { project: ProjectRef; contributes: boolean }[] {

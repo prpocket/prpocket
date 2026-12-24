@@ -40,7 +40,7 @@ What is new is also written down for the Inbox tab (`_shared/news.ts`), just bef
 
 A page shows at once from what the app already knows, and is brought up to date behind that (`apps/mobile/src/inbox/`).
 
-- **While the app is open:** `known.ts` holds the last pages, and what a list said about pages that haven't loaded. A page read less than 20 seconds ago isn't read again, unless the app changed something since (`noteWrite` in `remember.ts`).
+- **While the app is open:** `known.ts` holds the last pages, and what a list said about pages that haven't loaded. A page read less than 20 seconds ago isn't read again, unless the app changed something since (`noteWrite` in `remember.ts`). Every answer about a run passes `source.ts`, which tells `known.sawRun`; the lists then show the run's new state before they are read again (`lately.ts`). What was closed or deleted leaves the lists at once (`gone.ts`).
 - **Between starts:** the first rows of My PRs, To review and the Inbox, the added projects and the issues the user started on, their GitHub name, and their own public profile. Expo Go has no file storage among this app's packages, so `saved.ts` cuts them into pieces that fit secure storage. Never a run, a comment, code or a token. Signing out clears it.
 - **The session:** the app opens with the saved one, even when it has expired. supabase-js alone would first try to renew it, and offline that ends in the sign-in page after 25 seconds.
 

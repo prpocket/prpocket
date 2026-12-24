@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addIssues, addPage, groupIssues, groupPulls, parseItem, parseProject, searchBoard, sizeOf, usefulFilters, waitingLongest } from "./board.ts";
+import { addIssues, addPage, groupIssues, groupPulls, parseItem, parseProject, searchBoard, sizeOf, usefulFilters, waitingLongest, withoutGone } from "./board.ts";
+import { itemKey } from "./known.ts";
 import type { Board, BoardPull } from "./types.ts";
 
 const pull = (number: number, more: Partial<BoardPull> = {}): BoardPull => ({
@@ -61,4 +62,11 @@ test("people who wait more than a week for a review are counted once, without bo
   assert.equal(waitingLongest(pulls, true, now), "1 person has waited more than a week for a review");
   assert.equal(waitingLongest([...pulls, pull(6, { since: old, author: "hubot" })], false, now), "At least 2 people have waited more than a week for a review");
   assert.equal(waitingLongest([pull(5, { since: "2026-12-29T00:00:00Z" })], true, now), null);
+});
+
+test("what was closed leaves the board and its counts, also when more is open than was read", () => {
+  const issue = { number: 7, title: "t", url: "u", author: "a", createdAt: "2026-12-01T00:00:00Z", comments: 0, assigned: false, labels: [] };
+  const board: Board = { owner: "Octocat", repo: "notes-app", url: "u", totalPulls: 40, totalIssues: 1, pulls: [pull(1), pull(2)], issues: [issue] };
+  const left = withoutGone(board, new Set([itemKey({ owner: "octocat", repo: "notes-app" }, 2), itemKey(board, 7), itemKey({ owner: "octocat", repo: "other" }, 1)]));
+  assert.deepEqual([left.pulls.map((p) => p.number), left.totalPulls, left.issues, left.totalIssues], [[1], 39, [], 0]);
 });

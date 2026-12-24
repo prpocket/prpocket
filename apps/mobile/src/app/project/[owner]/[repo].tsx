@@ -1,15 +1,16 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { go } from "../../../go";
 import { useAuth } from "../../../auth/AuthProvider";
 import { Button } from "../../../Button";
-import { addIssues, addPage, countOf, FILTERS, groupIssues, groupPulls, ISSUE_FILTERS, type PullFilter, searchBoard, sizeOf, usefulFilters, waitingLongest } from "../../../inbox/board";
+import { addIssues, addPage, countOf, FILTERS, groupIssues, groupPulls, ISSUE_FILTERS, type PullFilter, searchBoard, sizeOf, usefulFilters, waitingLongest, withoutGone } from "../../../inbox/board";
 import { BoardRow } from "../../../inbox/BoardRow";
+import { setGone, useGone } from "../../../inbox/gone";
 import { ApiError } from "../../../inbox/http";
 import { JiraSheet } from "../../../inbox/JiraSheet";
-import { boardKey, isFresh, pendingId } from "../../../inbox/known";
+import { boardKey, isFresh, itemKey, pendingId } from "../../../inbox/known";
 import { LoadNote } from "../../../inbox/LoadNote";
 import { timeAgo } from "../../../inbox/logic";
 import { OptionRow, Options } from "../../../inbox/OptionRow";
@@ -36,7 +37,10 @@ export default function ProjectScreen() {
   const { owner, repo } = useLocalSearchParams<{ owner: string; repo: string }>();
   const [known] = useState(knownNow);
   const key = boardKey({ owner, repo });
-  const [board, setBoard] = useState<Board | null>(() => known.boards.get(key)?.value ?? null);
+  const [read, setBoard] = useState<Board | null>(() => known.boards.get(key)?.value ?? null);
+  // What was closed on its own page leaves at once.
+  const gone = useGone();
+  const board = useMemo(() => read && withoutGone(read, gone), [read, gone]);
   /** When it was read. */
   const [at, setAt] = useState(() => known.boards.get(key)?.at);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +76,8 @@ export default function ProjectScreen() {
       const next = await prSource.getBoard({ owner, repo });
       if (mine !== turn.current) return;
       known.boards.set(key, next, asked);
+      // It was opened again somewhere else.
+      if (asked > known.wroteAt) for (const { number } of [...next.pulls, ...next.issues]) setGone(itemKey({ owner, repo }, number), false);
       setBoard(next);
       setAt(asked);
       setError(null);
@@ -162,6 +168,7 @@ export default function ProjectScreen() {
     setBusy("remove");
     try {
       await prSource.removeProject({ owner, repo });
+      setGone(key, true);
       router.back();
     } catch (e) {
       Alert.alert("Could not remove it", messageOf(e));
@@ -181,7 +188,7 @@ export default function ProjectScreen() {
   const filters = usefulFilters(board?.pulls ?? []);
   const filter = chosen && filters.includes(chosen) ? chosen : null;
   // Until a filter's own list is here, nothing of the full one is shown under it.
-  const shown: IssuePage = found ?? (wanted || !board ? { total: 0, issues: [] } : { total: board.totalIssues, issues: board.issues, next: board.nextIssues });
+  const shown: IssuePage = found ? { ...found, issues: found.issues.filter((issue) => !gone.has(itemKey({ owner, repo }, issue.number))) } : (wanted || !board ? { total: 0, issues: [] } : { total: board.totalIssues, issues: board.issues, next: board.nextIssues });
   const late = board && waitingLongest(board.pulls, !board.next, now);
   const sections: { title: string; data: Row[] }[] =
     tab === "pulls"

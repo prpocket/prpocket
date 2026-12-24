@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type { Work } from "./auto";
+import { setGone } from "./gone";
+import { ApiError } from "./http";
 import type { Known } from "./known";
 import { knownNow } from "./remember";
 import { prSource } from "./source";
@@ -14,7 +16,14 @@ export async function readPull(known: Known, id: string, updatedAt?: string): Pr
   const seen = known.prs.get(id);
   const asked = Date.now();
   if (seen && seen.at > known.wroteAt && asked - seen.at < RECENT_MS && (!updatedAt || Date.parse(seen.value.updatedAt) >= Date.parse(updatedAt))) return seen.value;
-  const { value: detail, at } = await known.pulls.ask(id, known.wroteAt, () => prSource.get(id));
+  const { value: detail, at } = await known.pulls.ask(id, known.wroteAt, () => prSource.get(id)).catch((e: unknown) => {
+    // Merged or closed on GitHub since the list was read.
+    if (e instanceof ApiError && e.code === "not_found") {
+      known.lose(id);
+      setGone(id, true);
+    }
+    throw e;
+  });
   known.sawPull(detail, at);
   return detail;
 }

@@ -23,7 +23,7 @@ import type { Talk } from "../../inbox/ConversationActions";
 import { ConversationCard } from "../../inbox/ConversationCard";
 import { Dock, DockBar } from "../../inbox/DockBar";
 import { ApiError } from "../../inbox/http";
-import { isFresh, parsePending } from "../../inbox/known";
+import { isFresh, itemKey, parsePending } from "../../inbox/known";
 import { LoadNote } from "../../inbox/LoadNote";
 import { isWorking } from "../../inbox/history";
 import { type Attachment, canRerun, canUpdateBranch, CHECK_LABEL, isActive, onlyAnswered, plainText, readable, rerunning, REVIEW_LABEL, runLabel, sortChecks, timeAgo } from "../../inbox/logic";
@@ -145,7 +145,12 @@ function PullRequest({ opened }: { opened: string }) {
       if (mine !== turn.current) return;
       if (e instanceof ApiError && e.code === "unauthenticated") void signOut();
       const gone = e instanceof ApiError && e.code === "not_found";
-      if (gone) known.lose(id);
+      if (gone) {
+        known.lose(id);
+        setGone(id, true);
+        const at = known.glimpses.get(id)?.value;
+        if (at) setGone(itemKey(at, at.number), true);
+      }
       setProblem(gone ? "This pull request is no longer open." : e instanceof Error ? e.message : "Something went wrong.");
       setPr((shown) => shown && { ...shown, now: Date.now() });
     } finally {
@@ -196,7 +201,7 @@ function PullRequest({ opened }: { opened: string }) {
     useCallback(() => {
       const seen = known.prs.get(id);
       // The page of a run says at once what became of it, before this one is read again.
-      const newer = (last?: RunView) => (shown: RunView | null) => (last && shown?.id === last.id ? last : shown);
+      const newer = (last?: RunView) => (shown: RunView | null) => (last && (!shown || shown.id === last.id || Date.parse(last.createdAt) > Date.parse(shown.createdAt)) ? last : shown);
       setRun(newer(seen?.value.latestRun));
       setQuestion(newer(seen?.value.latestQuestion));
       const working = seen?.value.latestRun && isActive(seen.value.latestRun.state);

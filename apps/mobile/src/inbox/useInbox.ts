@@ -1,9 +1,10 @@
-import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 
 import { setGone, useGone } from "./gone";
 import { ApiError } from "./http";
 import { isFresh } from "./known";
+import { withRuns } from "./lately";
 import { isStale, mergePage, ofRole, sortInbox } from "./logic";
 import { keep, knownNow } from "./remember";
 import type { SavedList } from "./saved";
@@ -15,10 +16,12 @@ interface List {
   items: PrSummary[] | null;
   nextCursor?: string;
   syncedAt?: string;
+  /** When it was asked for. 0 for the copy on the phone. */
+  asked: number;
   error: string | null;
 }
 
-const startWith = (saved: SavedList | undefined): List => ({ items: null, error: null, ...saved });
+const startWith = (saved: SavedList | undefined): List => ({ items: null, asked: 0, error: null, ...saved });
 
 /** Both lists. The one that is opened first is loaded first; asking GitHub again covers both. */
 export function useInbox(source: PrSource, onSignedOut: () => void) {
@@ -71,7 +74,7 @@ export function useInbox(source: PrSource, onSignedOut: () => void) {
         loaded.current[role] = items.length;
         askedAt.current[role] = asked;
         const list = { items: sortInbox(items), syncedAt: page.syncedAt };
-        update(role, { ...list, nextCursor: page.nextCursor, error: null });
+        update(role, { ...list, nextCursor: page.nextCursor, asked, error: null });
         for (const pr of items) {
           known.glimpses.set(pr.id, pr, asked);
           // It was opened again somewhere else.
@@ -172,12 +175,14 @@ export function useInbox(source: PrSource, onSignedOut: () => void) {
     void show([role]);
   };
 
-  // One that was closed here leaves at once, not when the list has been read again.
+  // One that was closed leaves at once, and one that an AI works on says how far that is, not when the list has been read again.
   const gone = useGone();
+  const getRuns = () => known.runs;
+  const runs = useSyncExternalStore(known.watchRuns, getRuns, getRuns);
   const shown = useMemo(() => {
-    const without = (list: List): List => (list.items?.some((pr) => gone.has(pr.id)) ? { ...list, items: list.items.filter((pr) => !gone.has(pr.id)) } : list);
-    return { author: without(lists.author), reviewer: without(lists.reviewer) };
-  }, [lists, gone]);
+    const now = (list: List): List => ({ ...list, items: list.items && withRuns(list.items.filter((pr) => !gone.has(pr.id)), runs, list.asked) });
+    return { author: now(lists.author), reviewer: now(lists.reviewer) };
+  }, [lists, gone, runs]);
 
   return { lists: shown, refreshing, syncing: syncs > 0, syncFailed, now, open, refresh, retry, loadMore };
 }

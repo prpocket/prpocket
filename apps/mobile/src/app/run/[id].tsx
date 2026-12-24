@@ -65,10 +65,6 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
   const [error, setError] = useState<string | null>(null);
   const [reply, setReply] = useState<{ to?: RunView; mode: RunMode; words: string; again?: boolean; another?: boolean; model?: ModelPick } | null>(null);
   useRun(run, setRun);
-  // So that going back after a push doesn't ask to read the change again.
-  useEffect(() => {
-    if (run) known.sawRun(run);
-  }, [known, run]);
 
   const load = useCallback(
     () =>

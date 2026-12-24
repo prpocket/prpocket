@@ -1,8 +1,10 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { type Assigned, isRecent } from "./assigned";
+import { setGone, useGone } from "./gone";
 import { ApiError } from "./http";
+import { itemKey } from "./known";
 import { knownNow } from "./remember";
 import { prSource } from "./source";
 
@@ -37,6 +39,8 @@ export function useAssigned(on = true): AssignedLook {
       if (mine !== turn.current) return;
       known.sawAssigned(value, at);
       setSeen({ value, at });
+      // It was opened again somewhere else.
+      if (at > known.wroteAt) for (const item of value.items) if (item.ticket === undefined) setGone(itemKey(item, item.number), false);
       setError(null);
     } catch (e) {
       if (mine !== turn.current) return;
@@ -57,5 +61,8 @@ export function useAssigned(on = true): AssignedLook {
       if (!last || last.value.problems.length > 0 || !isRecent(last.at, known.wroteAt, Date.now())) void load();
     }, [on, known, load]),
   );
-  return { found: seen?.value ?? null, error, loading, now, load };
+  // What was closed on its own page leaves at once. A ticket's number is Jira's.
+  const gone = useGone();
+  const found = useMemo(() => seen && { ...seen.value, items: seen.value.items.filter((item) => item.ticket !== undefined || !gone.has(itemKey(item, item.number))) }, [seen, gone]);
+  return { found: found ?? null, error, loading, now, load };
 }

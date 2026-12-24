@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-// Runs the user deleted and pull requests they closed, hidden from the moment that is done. Ids are never used twice.
+// Runs the user deleted, and what they closed or was found closed, hidden from the moment that is known. By id, which is
+// never used twice, and for the lists of a project by `itemKey`.
 let gone: ReadonlySet<string> = new Set();
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
