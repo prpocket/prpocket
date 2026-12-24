@@ -6,6 +6,7 @@ import type { AgentId } from "../../agents";
 import { AgentScope, ChosenScope, chosenAgent, useAgent } from "../../agent";
 import { go } from "../../go";
 import { Button } from "../../Button";
+import { AnswerReviewers } from "../../inbox/AnswerReviewers";
 import { DiffFile } from "../../inbox/Diff";
 import { Bubble, EarlierTurns } from "../../inbox/EarlierTurns";
 import { againOf } from "../../inbox/history";
@@ -240,6 +241,7 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
         )}
         {run?.report && <ReportCard report={run.report} />}
         {run?.check && <CheckCard check={run.check} />}
+        {run && <AnswerReviewers run={run} />}
         {run && <OtherTry run={run} onOpen={openRun} />}
         {canReply && !ask && !repeats && (
           <ChosenScope>
