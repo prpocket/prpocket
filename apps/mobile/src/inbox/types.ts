@@ -394,6 +394,17 @@ export interface IssueView extends ProjectRef {
   latestQuestion?: RunView;
 }
 
+/** An issue whose title is much like another one's. */
+export interface SimilarIssue {
+  number: number;
+  title: string;
+  url: string;
+  /** "done" was closed as solved, "closed" for any other reason. */
+  state: "open" | "done" | "closed";
+  /** When it was closed, or opened if it is still open. */
+  at: string;
+}
+
 /** A start for the text of a pull request that is about to be opened. */
 export interface PullDraft {
   title: string;
@@ -546,6 +557,8 @@ export interface PrSource extends TicketSource, EditSource, AssignedSource, Team
   openPull(project: ProjectRef, number: number): Promise<{ id: string }>;
   openIssue(project: ProjectRef, number: number): Promise<{ id: string }>;
   getIssue(id: string): Promise<IssueView>;
+  /** At most three. A backend from before this answers `not_found`. */
+  getSimilar(id: string): Promise<SimilarIssue[]>;
   getPullDraft(id: string): Promise<PullDraft>;
   /** Takes it off the user's list. Its branch is deleted only when nothing was pushed to it. */
   forgetIssue(id: string): Promise<void>;

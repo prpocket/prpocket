@@ -24,6 +24,8 @@ import { PagePreview } from "../../inbox/PagePreview";
 import type { PullText } from "../../inbox/pull-text";
 import { PullSheet } from "../../inbox/PullSheet";
 import { knownNow } from "../../inbox/remember";
+import { insertReply } from "../../inbox/replies";
+import { SimilarCard } from "../../inbox/SimilarCard";
 import { prSource } from "../../inbox/source";
 import { TicketStatus } from "../../inbox/TicketsCard";
 import { workName } from "../../inbox/tickets";
@@ -283,6 +285,17 @@ function Issue({ opened }: { opened: string }) {
           </PersonLink>
           <LongText value={plainText(issue.body) || "No description."} />
         </Card>
+        {!ticket && (
+          <SimilarCard
+            issue={issue}
+            now={now}
+            onDuplicate={(number) => {
+              const words = `Duplicate of #${number}`;
+              if (!draft.includes(words)) setDraft(insertReply(draft, words));
+              setSheet("answer");
+            }}
+          />
+        )}
         {issue.comments.length > 0 && <SectionTitle count={issue.totalComments}>Comments</SectionTitle>}
         {older > 0 && <TextButton link label={`See ${older} older ${ticket ? "in Jira" : "on GitHub"}`} icon="link-external" onPress={() => openLink(issue.url)} />}
         {issue.comments.map((c) => (

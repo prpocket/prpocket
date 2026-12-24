@@ -6,7 +6,7 @@ import { News } from "./news.ts";
 import type { Saved } from "./saved.ts";
 import type { Profile } from "../profile/profile.ts";
 import type { LinkedTicket } from "./tickets.ts";
-import type { Badge, Board, CheckupItem, Choices, IssueView, Me, PrDetail, ProjectRef, RunView } from "./types.ts";
+import type { Badge, Board, CheckupItem, Choices, IssueView, Me, PrDetail, ProjectRef, RunView, SimilarIssue } from "./types.ts";
 
 /** Something read from the server. `at` is when it was asked for, in milliseconds. */
 export interface Seen<T> {
@@ -74,6 +74,8 @@ export class Known {
   /** What the user may do to an issue or pull request, by `manageKey`. */
   readonly managed = new Recent<ManageView>();
   readonly manages = new Asking<ManageView>();
+  /** Issues that look like another one, by its id. Asked for once. */
+  readonly similar = new Recent<SimilarIssue[]>();
   readonly checkups = new Recent<CheckupItem[]>();
   /** The tickets a pull request is about, by its id, and the version of it that was read. */
   readonly tickets = new Recent<{ list: LinkedTicket[]; version: string }>();

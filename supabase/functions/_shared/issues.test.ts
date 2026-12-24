@@ -5,7 +5,7 @@ import { GitHubError } from "../../../packages/github/src/index.ts";
 import { ApiError } from "./errors.ts";
 import type { Jira } from "./jira.ts";
 import { answerIssue } from "./triage.ts";
-import { branchNameFor, forgetIssue, getIssue, type IssueBranch, type IssueDeps, type IssueRow, issueRoute, openIssue, startedView } from "./issues.ts";
+import { branchNameFor, forgetIssue, getIssue, type IssueBranch, type IssueDeps, type IssueRow, issueRoute, openIssue, similarIssues, startedView } from "./issues.ts";
 import { ACTIVE, confirmRun, getDiff, getRun, startIssueRun, startRun, type RunDeps, type RunRow, type RunStore } from "./runs.ts";
 
 const ISSUE = "44444444-4444-4444-8444-444444444444";
@@ -289,8 +289,23 @@ test("branch names and routes", () => {
   assert.ok(branchNameFor(7, "x".repeat(200)).length <= 48);
   const base = "https://x.test/functions/v1/issues";
   assert.deepEqual(issueRoute("GET", `${base}/a`), { name: "detail", id: "a" });
+  assert.deepEqual(issueRoute("GET", `${base}/a/similar`), { name: "similar", id: "a" });
   assert.deepEqual(issueRoute("DELETE", `${base}/a`), { name: "forget", id: "a" });
   assert.deepEqual(issueRoute("POST", `${base}/a/runs`), { name: "startRun", id: "a" });
   assert.deepEqual(issueRoute("POST", `${base}/a/setup`), { name: "setup", id: "a" });
   for (const [method, path] of [["GET", ""], ["POST", "/a"], ["GET", "/a/runs"], ["POST", "/a/runs/b"]]) assert.throws(() => issueRoute(method, base + path), code("not_found"));
+});
+
+test("similar issues are for the user's own issue, and GitHub isn't asked about a ticket", async () => {
+  const asked: unknown[][] = [];
+  const row: IssueRow = { id: ISSUE, owner: "up", repo: "app", number: 12, title: "Dark mode", url: "u", branch: null };
+  const found = { number: 3, title: "Dark mode is broken", url: "u3", state: "done" as const, at: "2026-12-01T00:00:00Z" };
+  const deps = (stored: IssueRow) => ({
+    store: { get: async (user: string, id: string) => (user === "u" && id === ISSUE ? stored : null) },
+    github: async () => ({ findSimilar: async (...args: unknown[]) => (asked.push(args), [found]) }),
+  });
+  assert.deepEqual(await similarIssues(deps(row), me, ISSUE), { items: [found] });
+  assert.deepEqual(await similarIssues(deps({ ...row, number: null, ticket: "jira.example.org/WEB-12" }), me, ISSUE), { items: [] });
+  await assert.rejects(similarIssues(deps(row), { id: "other", login: "x" }, ISSUE), code("not_found"));
+  assert.deepEqual(asked, [["up", "app", 12, "Dark mode"]]);
 });
