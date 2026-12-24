@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, AppState, StyleSheet, Text, View } from "react-native";
 
@@ -51,14 +51,27 @@ export default function SetupScreen() {
   const adding = useRef(false);
 
   const load = useCallback(
-    () =>
-      (issue ? prSource.getIssue(id) : prSource.get(id).then((pr) => ({ owner: pr.owner, repo: pr.repo, setup: pr.setup, home: pr.home ?? pr.head }))).then(
+    async () => {
+      const known = knownNow();
+      const asked = Date.now();
+      // Kept, so that the page this was opened from doesn't ask for a setup that is done.
+      const read = issue
+        ? prSource.getIssue(id).then((it) => {
+            known.issues.set(id, it, asked);
+            return it;
+          })
+        : prSource.get(id).then((it) => {
+            known.sawPull(it, asked);
+            return { owner: it.owner, repo: it.repo, setup: it.setup, home: it.home ?? it.head };
+          });
+      return read.then(
         ({ owner, repo, setup, home }) => {
           if (home) setPr({ setup, home, own: sameProject({ owner, repo }, home) });
           setError(home ? null : "You have no fork of this project yet. Create it on GitHub first.");
         },
         (e) => setError(message(e)),
-      ),
+      );
+    },
     // The server's answer can depend on the agent.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [id, issue, agent.id],
@@ -211,16 +224,20 @@ export default function SetupScreen() {
         )}
       </PageScroll>
       <Dock>
-        <Button
-          icon="sync"
-          label="Check again"
-          busy={busy === "check"}
-          onPress={async () => {
-            setBusy("check");
-            await load();
-            setBusy(null);
-          }}
-        />
+        {setup.ready && !outdated ? (
+          <Button icon="check" label="Done" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
+        ) : (
+          <Button
+            icon="sync"
+            label="Check again"
+            busy={busy === "check"}
+            onPress={async () => {
+              setBusy("check");
+              await load();
+              setBusy(null);
+            }}
+          />
+        )}
       </Dock>
     </Screen>
   );

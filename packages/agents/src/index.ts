@@ -132,6 +132,12 @@ const ABOUT_PICTURES = `
 If the pictures alone answer this question, answer it in one to three sentences and stop there. Then don't look at the code,
 and don't list what you checked or couldn't confirm. Never mention the folder or the file names of the pictures.`;
 
+/** Goes with a question to Codex or Gemini. A light model skips the file and takes all the code it sees for what changed. */
+const ABOUT_CHANGES = `
+
+If this asks what the branch or the pull request changes or does, open .prpocket/changes.diff first. Only what is in that file
+was changed. Everything else was there before, so don't say it was added or changed.`;
+
 function cleanInstruction(instruction: string): string {
   const trimmed = instruction.trim();
   if (!trimmed) throw new Error("instruction must not be empty");
@@ -183,7 +189,7 @@ export class WorkflowAdapter implements AgentAdapter {
       // GitHub refuses inputs a workflow doesn't know, so older copies only get the first three.
       inputs: {
         branch,
-        instruction: mode === "ask" && references ? text + ABOUT_PICTURES : text,
+        instruction: mode === "ask" ? text + (this.chosen.agent ? ABOUT_CHANGES : "") + (references ? ABOUT_PICTURES : "") : text,
         request_id: runId,
         ...(mode === "ask" ? { mode } : check ? { mode: "checked" } : {}),
         ...(start ? { start: start.branch } : {}),

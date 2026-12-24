@@ -17,6 +17,8 @@ test("says what a run is about, also when little is known", () => {
   assert.equal(whereOf({ about: { kind: "pr", owner: "me", repo: "notes-app" }, branch: "fix-dates" }), "notes-app · fix-dates");
   assert.equal(whereOf({}), "A pull request");
   assert.equal(stateLabel(line({ about: { ...about, kind: "issue" } })), "Pushed to your branch");
+  assert.equal(stateLabel(line({ state: "answered", mode: "ask", agent: "gemini" })), "Gemini answered");
+  assert.equal(stateLabel(line({ state: "staged" })), "Claude's change is ready");
 });
 
 test("groups by the user's own days, in order", () => {

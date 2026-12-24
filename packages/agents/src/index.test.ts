@@ -13,6 +13,7 @@ import {
   type HeadRef,
   type WorkflowRun,
 } from "./index.ts";
+import type { AgentId } from "./agents.ts";
 
 const task: AgentTask = {
   pr: { owner: "upstream", repo: "app", number: 7 },
@@ -71,6 +72,18 @@ test("a question with pictures may be about the pictures alone", async () => {
   assert.match(await sent({ mode: "ask", references: 1 }), /^fix the failing test\n\nIf the pictures alone answer/);
   assert.equal(await sent({ mode: "ask" }), "fix the failing test");
   assert.equal(await sent({ references: 1 }), "fix the failing test");
+});
+
+test("Codex and Gemini are told where a question finds what changed", async () => {
+  const sent = async (agent: AgentId, more: object = {}) => {
+    const { state, client } = fakeGitHub();
+    await new WorkflowAdapter(client, () => "id1", agent).dispatch({ ...task, mode: "ask", ...more });
+    return (state.started[0] as { inputs: { instruction: string } }).inputs.instruction;
+  };
+  assert.match(await sent("gemini"), /^fix the failing test\n\nIf this asks .*open \.prpocket\/changes\.diff first/);
+  assert.match(await sent("codex", { references: 1 }), /changes\.diff[\s\S]*If the pictures alone/);
+  assert.equal(await sent("claude"), "fix the failing test");
+  assert.equal(await sent("gemini", { mode: "change" }), "fix the failing test");
 });
 
 test("workflow dispatch runs in the fork, from its default branch", async () => {
