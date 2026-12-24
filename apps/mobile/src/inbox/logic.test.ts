@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attachChecks, attachComment, buildInstruction, canUpdateBranch, countForYou, filterPrs, groupInbox, historyWarning, isConflict, isStale, knownBadges, mergeNote, mergePage, ofRole, onlyAnswered, runLabel, wantsAnswer, parsePatch, plainText, presentBadges, sortChecks, sortInbox, timeAgo } from "./logic.ts";
+import { attachChecks, attachComment, buildInstruction, canUpdateBranch, countForYou, filterPrs, groupInbox, historyWarning, isConflict, isStale, knownBadges, mergeNote, mergePage, ofRole, onlyAnswered, runLabel, wantsAnswer, parsePatch, plainText, presentBadges, prState, sortChecks, sortInbox, timeAgo } from "./logic.ts";
 import type { Badge, PrSummary } from "./types.ts";
 
 const pr = (id: string, badges: Badge[], updatedAt = "2026-12-20T00:00:00Z"): PrSummary => ({
@@ -30,6 +30,13 @@ test("ignores badges it does not know", () => {
   const future = "brand_new" as Badge;
   assert.deepEqual(knownBadges([future, "approved"]), ["approved"]);
   assert.deepEqual(ids(sortInbox([pr("new", [future]), pr("stale", ["stale"])])), ["stale", "new"]);
+});
+
+test("a pull request shows what blocks it before its approval", () => {
+  assert.equal(prState(["ci_failing", "conflict", "approved"]), "conflict");
+  assert.equal(prState(["approved", "ci_failing"]), "ci_failing");
+  assert.equal(prState(["approved", "stale"]), "approved");
+  assert.equal(prState(["needs_reply", "ci_waiting"]), "open");
 });
 
 test("merges pages without duplicates", () => {
