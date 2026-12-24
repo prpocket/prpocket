@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { go } from "../../../go";
@@ -9,6 +9,7 @@ import { byAge } from "../../../inbox/assigned";
 import { AssignedCard } from "../../../inbox/AssignedCard";
 import { countOf, parseItem, parseProject } from "../../../inbox/board";
 import { ApiError } from "../../../inbox/http";
+import { setGone, useGone } from "../../../inbox/gone";
 import { boardKey, isFresh, pendingId, toOffer } from "../../../inbox/known";
 import { LoadNote } from "../../../inbox/LoadNote";
 import { keep, knownNow } from "../../../inbox/remember";
@@ -38,7 +39,10 @@ export default function ProjectsScreen() {
   const { signOut } = useAuth();
   const [known] = useState(knownNow);
   // Starts with the copy on the phone.
-  const [found, setFound] = useState<Found | null>(() => (known.saved.projects ? { suggestions: [], ...known.saved.projects } : null));
+  const [read, setFound] = useState<Found | null>(() => (known.saved.projects ? { suggestions: [], ...known.saved.projects } : null));
+  // A project that was removed, or an issue the user stopped working on, leaves at once.
+  const gone = useGone();
+  const found = useMemo(() => read && { ...read, items: read.items.filter((p) => !gone.has(boardKey(p))), issues: read.issues?.filter((issue) => !gone.has(issue.id)) }, [read, gone]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -65,6 +69,8 @@ export default function ProjectsScreen() {
       if (mine !== turn.current) return;
       setFound({ items, suggestions, issues, at });
       for (const issue of issues) known.glimpses.set(issue.id, issue, at);
+      // Added or started on again.
+      if (at > known.wroteAt) for (const key of [...items.map(boardKey), ...issues.map((issue) => issue.id)]) setGone(key, false);
       keep(known, { projects: { items, issues, suggestions, at } });
       setError(null);
     } catch (e) {
@@ -94,7 +100,10 @@ export default function ProjectsScreen() {
     setAddError(null);
     try {
       const isNew = !found?.items.some((p) => boardKey(p) === boardKey(project));
-      if (isNew) await prSource.addProject(project);
+      if (isNew) {
+        await prSource.addProject(project);
+        setGone(boardKey(project), false);
+      }
       setName("");
       if (open) {
         const params = { id: pendingId(project, open.number) };

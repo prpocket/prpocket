@@ -1,9 +1,10 @@
-import { createContext, use, useCallback, useEffect, useRef, useState } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 
 import { useGone } from "./gone";
 import { isWorking, takeTurns } from "./history";
 import { ApiError } from "./http";
+import { movedOn } from "./lately";
 import { needsUser, type TeamLine, withoutTeams } from "../team/team";
 import { knownNow } from "./remember";
 import type { HistoryFilter, PrSource, RunHistory, RunLine, RunView } from "./types";
@@ -16,12 +17,18 @@ const SLOW_POLL_MS = 20_000;
 
 interface Loaded extends RunHistory {
   filter: HistoryFilter | null;
+  /** When it was asked for. */
+  asked: number;
 }
 
 /** Everything Claude did, and what is waiting. It lives above the tabs, so that the tab can count what waits. */
 export function useActivity(source: PrSource, onSignedOut: () => void) {
   const gone = useGone();
-  const [history, setHistory] = useState<Loaded | null>(null);
+  const [known] = useState(knownNow);
+  const getRuns = () => known.runs;
+  const runs = useSyncExternalStore(known.watchRuns, getRuns, getRuns);
+  const [read, setHistory] = useState<Loaded | null>(null);
+  const history = useMemo(() => read && movedOn(read, runs, read.asked), [read, runs]);
   const [allTeams, setTeams] = useState<TeamLine[]>([]);
   const [filter, setFilter] = useState<HistoryFilter | null>(null);
   /** What GitHub said last about the runs that are working. */
@@ -57,7 +64,7 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
 
   const load = useCallback(async () => {
     const turn = ++latest.current;
-    startedAt.current = Date.now();
+    const asked = (startedAt.current = Date.now());
     const filter = wanted.current;
     const shown = held.current?.filter === filter ? held.current.items.length : 0;
     try {
@@ -71,7 +78,7 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
         next = page.next;
       }
       if (turn !== latest.current) return;
-      put({ ...first, items, next, filter });
+      put({ ...first, items, next, filter, asked });
       if (found) setTeams(found);
       setNow(Date.now());
       setError(null);
@@ -97,7 +104,7 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
   }, [load]);
 
   // Runs may have ended while nobody looked. Outside the tabs one look per load is enough, to count what waits.
-  const working = history?.working;
+  const working = read?.working;
   /** Asking for a team also moves it on, so its runs need no look of their own. */
   const teamIds = allTeams.filter((team) => team.state === "working").map((team) => team.id).join(" ");
   const runIds = withoutTeams(working ?? [], allTeams).map((run) => run.id).join(" ");
@@ -181,7 +188,7 @@ export function useActivity(source: PrSource, onSignedOut: () => void) {
     waiting, teams,
     /** How many things wait for the user. A team is one, whatever number of runs it took. */
     count: withoutTeams(waiting, teams).length + teams.filter((team) => needsUser(team, waiting)).length,
-    working: (working ?? []).map((line): RunLine & Pick<RunView, "stages"> => (live[line.id] ? { ...line, state: live[line.id].state, stages: live[line.id].stages } : line)),
+    working: (history?.working ?? []).map((line): RunLine & Pick<RunView, "stages"> => (live[line.id] ? { ...line, stages: live[line.id].stages } : line)),
     week: history?.week,
     /** null while they are loaded, for the first time or for another filter. */
     items: history?.filter === filter ? history.items.filter(kept) : null,

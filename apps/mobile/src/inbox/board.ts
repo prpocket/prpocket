@@ -1,4 +1,5 @@
 // What a maintainer sees of a project: its open pull requests by whose turn it is.
+import { itemKey } from "./known.ts";
 import type { Board, BoardIssue, BoardPull, IssueFilter, IssuePage, ProjectRef, Stage } from "./types.ts";
 
 export const STAGE_TITLE: Record<Stage, string> = {
@@ -60,6 +61,17 @@ export function groupPulls(pulls: readonly BoardPull[], filter: PullFilter | nul
 export function addPage(board: Board, page: Board): Board {
   const pulls = new Map([...board.pulls, ...page.pulls].map((pr) => [pr.number, pr]));
   return { ...board, pulls: [...pulls.values()], next: page.next };
+}
+
+/** Without what was closed since it was read. */
+export function withoutGone(board: Board, gone: ReadonlySet<string>): Board {
+  const isHere = ({ number }: { number: number }) => !gone.has(itemKey(board, number));
+  const [pulls, issues] = [board.pulls.filter(isHere), board.issues.filter(isHere)];
+  return {
+    ...board, pulls, issues,
+    totalPulls: board.totalPulls - (board.pulls.length - pulls.length),
+    totalIssues: board.totalIssues - (board.issues.length - issues.length),
+  };
 }
 
 export const ISSUE_FILTERS: Record<IssueFilter, string> = { free: "Free to take", starter: "For newcomers" };

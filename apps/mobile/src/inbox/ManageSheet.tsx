@@ -5,7 +5,9 @@ import { useAuth } from "../auth/AuthProvider";
 import { Button } from "../Button";
 import { useTheme } from "../theme";
 import { Card, openLink, SectionTitle, text, TextButton } from "../ui";
+import { setGone } from "./gone";
 import { ApiError } from "./http";
+import { itemKey } from "./known";
 import { LabelsSheet } from "./LabelsSheet";
 import { draftQuestion, type ItemText, lockQuestion, wholeText } from "./edit";
 import { readManage } from "./useManageAhead";
@@ -177,6 +179,7 @@ export function ManageSheet({ item, goodbye, onClose }: Props) {
         await queue.done;
         const next = await prSource.setState(item, number, state, words);
         setChange(next);
+        setGone(itemKey(item, number), state === "closed");
         setView((now) => now && { ...now, state, canClose: state === "open", canReopen: state === "closed" });
         // What else is possible again, only GitHub knows.
         if (state === "open") void load();

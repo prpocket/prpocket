@@ -19,7 +19,7 @@ import { isWorking } from "../../inbox/history";
 import { isActive, plainText, runLabel, timeAgo } from "../../inbox/logic";
 import { LongText } from "../../inbox/LongText";
 import { ManageSheet } from "../../inbox/ManageSheet";
-import { useGone } from "../../inbox/gone";
+import { setGone, useGone } from "../../inbox/gone";
 import { PagePreview } from "../../inbox/PagePreview";
 import type { PullText } from "../../inbox/pull-text";
 import { PullSheet } from "../../inbox/PullSheet";
@@ -127,6 +127,8 @@ function Issue({ opened }: { opened: string }) {
   useFocusEffect(
     useCallback(() => {
       const seen = known.issues.get(id);
+      // The page of a run says at once what became of it, before this one is read again.
+      if (seen) setIssue((now) => now && { ...now, latestRun: seen.value.latestRun, latestQuestion: seen.value.latestQuestion });
       const working = [seen?.value.latestRun, seen?.value.latestQuestion].some((run) => run && isActive(run.state));
       if (working || !isFresh(seen?.at, known.wroteAt, Date.now())) void load();
     }, [known, id, load]),
@@ -138,6 +140,7 @@ function Issue({ opened }: { opened: string }) {
     try {
       await prSource.forgetIssue(id);
       known.lose(id);
+      setGone(id, true);
       router.back();
     } catch (e) {
       Alert.alert("Could not stop", messageOf(e));
