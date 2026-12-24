@@ -7,18 +7,21 @@ import { Skeleton } from "../inbox/Skeleton";
 import { PageScroll, Screen } from "../page";
 import { useTheme } from "../theme";
 import { openLink, text, TextButton } from "../ui";
+import { MergedCard } from "./MergedCard";
 import { isPerson, personUrl } from "./profile";
-import { ProfileView } from "./ProfileView";
+import { Missing, ProfileView } from "./ProfileView";
+import { useMerged } from "./useMerged";
 import { useProfile } from "./useProfile";
 
 /** The page of one person: the user's own without a `login`. `children` go above everything else, and show while it loads. */
 export function ProfilePage({ login, children }: { login?: string; children?: ReactNode }) {
   const theme = useTheme();
   const { profile, at, error, loading, now, load } = useProfile(login);
+  const lately = useMerged(login === undefined);
   const [pulled, setPulled] = useState(false);
   const refresh = async () => {
     setPulled(true);
-    await load();
+    await Promise.all([load(), lately.load()]);
     setPulled(false);
   };
   return (
@@ -28,7 +31,10 @@ export function ProfilePage({ login, children }: { login?: string; children?: Re
         {profile ? (
           <>
             <LoadNote problem={error} loading={loading && !pulled} at={at} now={now} onRetry={() => void load()} />
-            <ProfileView profile={profile} onRetry={() => void refresh()} />
+            <ProfileView profile={profile} onRetry={() => void refresh()}>
+              {lately.merged && <MergedCard merged={lately.merged} now={lately.now} />}
+              {lately.failed && !error && <Missing what="What was merged lately" onRetry={() => void lately.load()} />}
+            </ProfileView>
           </>
         ) : error ? (
           <View style={styles.problem}>

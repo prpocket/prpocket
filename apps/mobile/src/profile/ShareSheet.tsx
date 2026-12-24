@@ -4,14 +4,12 @@ import { Button } from "../Button";
 import { Sheet } from "../inbox/Sheet";
 import { useTheme } from "../theme";
 import { Card, text } from "../ui";
-import { type Profile, shareText } from "./profile";
 
 /** Shows the user the exact words before the phone asks where they go. */
-export function ShareSheet({ profile, onClose }: { profile: Profile; onClose: () => void }) {
+export function ShareSheet({ title, message, onClose }: { title: string; message: string; onClose: () => void }) {
   const theme = useTheme();
-  const message = shareText(profile);
   return (
-    <Sheet title="Share your profile" close="Close" onClose={onClose}>
+    <Sheet title={title} close="Close" onClose={onClose}>
       <Card>
         <Text selectable style={[text.body, { color: theme.text }]}>
           {message}

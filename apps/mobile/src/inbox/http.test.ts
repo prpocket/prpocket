@@ -218,6 +218,13 @@ test("reads the user's own profile and anyone's, and says so when the backend ha
   await assert.rejects(source(() => Response.json({ login: "octocat", installations: [] })).prs.getProfile(), /can't show profiles yet/);
 });
 
+test("reads what was merged lately, and nothing from a backend without it", async () => {
+  const { prs, calls } = source(() => Response.json({ pulls: [], total: 0 }));
+  assert.deepEqual(await prs.listMerged(), { pulls: [], total: 0 });
+  assert.equal(calls[0].url.split("/v1")[1], "/me/merged");
+  assert.equal(await source(() => Response.json({ login: "octocat", installations: [] })).prs.listMerged(), null);
+});
+
 test("starts and confirms runs with a JSON body", async () => {
   const view = { id: "r1", state: "queued", instruction: "fix", createdAt: "2026-12-22T00:00:00Z" };
   const { prs, calls } = source(() => Response.json(view));

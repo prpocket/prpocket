@@ -1,6 +1,7 @@
 // A person's GitHub profile, with an eye on open source: what they did in the last year, and for whom.
 // Read from GitHub each time and stored nowhere.
 import { GitHubError, type GitHubRest } from "../../../packages/github/src/index.ts";
+import type { MergedLately } from "../../../packages/github/src/merged.ts";
 import type { Contributions, ProfilePerson, PullWork } from "../../../packages/github/src/profile.ts";
 import { ApiError } from "./errors.ts";
 
@@ -33,6 +34,16 @@ export function profileRoute(url: string): { login: string | null } | undefined 
   if (/\/me\/profile$/.test(pathname)) return { login: null };
   const login = /\/me\/people\/([^/]*)$/.exec(pathname)?.[1];
   return login === undefined ? undefined : { login };
+}
+
+export const isMergedRoute = (url: string): boolean => /\/me\/merged$/.test(new URL(url).pathname);
+
+const MONTH_MS = 30 * 24 * 3_600_000;
+
+/** The user's own pull requests that public projects merged in the last 30 days. */
+export async function getMerged(deps: { github: () => Promise<Pick<GitHubRest, "listMergedLately">>; now: () => number }, user: { login: string }): Promise<MergedLately> {
+  if (!LOGIN.test(user.login)) throw new ApiError("invalid_request", "This is not a GitHub name.");
+  return (await deps.github()).listMergedLately(user.login, new Date(deps.now() - MONTH_MS).toISOString().slice(0, 10));
 }
 
 /** A part the page can do without. */

@@ -16,6 +16,7 @@ import { canTriage, type Label, type LabelChoice, LABELS_QUERY, toLabelChoice } 
 import { type ItemText, MANAGE_QUERY, type ManagedItem, type Milestone, PEOPLE_QUERY, type Person, type Reaction, REACTIONS, TO_DRAFT, TO_READY, toManagedItem, toPeople, toWaitingRuns, type WaitingRun } from "./manage.ts";
 import { ISSUE_QUERY, type IssueDetail, toIssueDetail } from "./issues.ts";
 import { MENTIONS_QUERY, type Mention, toMentions } from "./mentions.ts";
+import { MERGED_LATELY_QUERY, type MergedLately, mergedLatelySearch, toMergedLately } from "./merged.ts";
 import { CONTRIBUTIONS_QUERY, type Contributions, PERSON_PARTS, personQuery, type ProfilePerson, PULL_WORK_QUERY, type PullWork, pullWorkSearches, toContributions, toPerson, toPullWork } from "./profile.ts";
 import { errorsIn, isPreparing, logBeforeError, outsideCause } from "./failures.ts";
 import { type BranchCommit, type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
@@ -1072,6 +1073,12 @@ export class GitHubRest implements GitHubClient, ForkInspector {
       after = next.hasNextPage === true ? str(next, "endCursor") : null;
     } while (after && pages.length < maxPages);
     return toPullWork(pages);
+  }
+
+  /** Someone's pull requests that public projects merged since a day such as 2026-01-31. */
+  async listMergedLately(login: string, since: string): Promise<MergedLately> {
+    const search = mergedLatelySearch(login, since);
+    return toMergedLately(((await this.query(MERGED_LATELY_QUERY, { search })) as { search: Record<string, unknown> }).search);
   }
 
   /** The organisations someone shows on their profile. GraphQL would add those the signed-in user knows of. */

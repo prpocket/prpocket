@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { nameless, pageOf, progressOf } from "./assigned.ts";
 import { createDemo, DEMO_RUN_MS } from "./demo.ts";
 import { resultOf, turnsOf } from "../team/team.ts";
+import { weekText } from "../profile/merged.ts";
 import { dayName, offsetOf, readProfile } from "../profile/profile.ts";
 import { parsePatch } from "./logic.ts";
 import { canCompare } from "./tries.ts";
@@ -66,6 +67,7 @@ test("everyone in the demo has a profile that the app can read", async () => {
   const { from, counts } = mine.contributions!;
   assert.deepEqual([mine.isYou, dayName(from, counts.length - 1), offsetOf(from)], [true, "23 Dec", 0]);
   assert.ok(counts.every((c, i) => (c === 0) === (mine.contributions!.levels[i] === "0")));
+  assert.match(weekText((await demo.listMerged())!, Date.parse("2026-12-23T12:00:00Z"))!, /3 pull requests merged/);
   const other = await demo.getProfile("hubot");
   assert.deepEqual([other.isYou, other.pinnedByStars, other.pulls], [false, true, undefined]);
   await assert.rejects(demo.getProfile("nobody"), { code: "not_found" });

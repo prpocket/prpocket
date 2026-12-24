@@ -6,7 +6,7 @@ import { toApiError } from "../_shared/inbox.ts";
 import { listNews, markNews } from "../_shared/news-list.ts";
 import { newsStore } from "../_shared/news-store.ts";
 import { choose, readChoices } from "../_shared/notify.ts";
-import { getProfile, profileRoute } from "../_shared/profile.ts";
+import { getMerged, getProfile, isMergedRoute, profileRoute } from "../_shared/profile.ts";
 import { isPushToken, sendNotices, WELCOME } from "../_shared/push.ts";
 import { admin, deps, json, serve } from "../_shared/server.ts";
 import { addDevice, removeDevice, watchStore } from "../_shared/watch-store.ts";
@@ -15,13 +15,14 @@ serve(async (request) => {
   const db = admin();
   // Before the rest: a person can be called "notifications".
   const whose = profileRoute(request.url);
-  if (whose) {
+  if (whose || isMergedRoute(request.url)) {
     if (request.method !== "GET") throw new AuthError("invalid_request", "use GET");
     const user = await requireUser(db, request);
     const github = userGitHub(db, user.id);
     startGitHub(github);
     try {
-      return json(await getProfile({ github, now: Date.now }, user, whose.login ?? user.login));
+      const about = { github, now: Date.now };
+      return json(whose ? await getProfile(about, user, whose.login ?? user.login) : await getMerged(about, user));
     } catch (error) {
       if (error instanceof GitHubError && error.status === 401) throw new AuthError("unauthenticated", "sign in with GitHub again");
       throw toApiError(error);
