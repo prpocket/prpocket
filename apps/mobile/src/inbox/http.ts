@@ -7,7 +7,7 @@ import { readMerged } from "../profile/merged.ts";
 import { readProfile } from "../profile/profile.ts";
 import { teamCalls } from "../team/http.ts";
 import { ticketCalls } from "./ticketsHttp.ts";
-import type { Board, CheckupItem, Choices, IssuePage, IssueView, Label, LabelChoice, Me, NewsPage, PrDetail, PrFiles, PrPage, PullDraft, ProjectRef, ProjectView, PrSource, ReleaseNotes, RunDiff, RunHistory, RunLine, RunView, StartedIssue } from "./types.ts";
+import type { Board, CheckupItem, Choices, IssuePage, IssueView, Label, LabelChoice, Me, NewsPage, PrDetail, PrFiles, PrPage, PullDraft, ProjectRef, ProjectView, PrSource, ReleaseNotes, RunDiff, RunHistory, RunLine, RunView, SimilarIssue, StartedIssue } from "./types.ts";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -158,6 +158,11 @@ export function httpPrSource({ supabaseUrl, region, agent, getToken, onWrite, on
       const issue = (await call(forAgent(`/issues/${encodeURIComponent(id)}`), "GET")) as IssueView | null;
       if (!Array.isArray(issue?.comments) || typeof issue.setup?.ready !== "boolean") throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
       return issue;
+    },
+    async getSimilar(id) {
+      const found = (await call(`/issues/${encodeURIComponent(id)}/similar`, "GET")) as { items: SimilarIssue[] } | null;
+      if (!Array.isArray(found?.items)) throw new ApiError("unknown", 200, "The server sent an unexpected answer.");
+      return found.items;
     },
     async getPullDraft(id) {
       const draft = (await call(`/issues/${encodeURIComponent(id)}/pull`, "GET")) as PullDraft | null;

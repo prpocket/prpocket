@@ -172,6 +172,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     issue("demo-i455", 455, "The date picker is hard to read in dark mode", "Its days are grey on black.", { repo: "ui-kit", home: { owner: ME, repo: "ui-kit" }, labels: [BUG], assignees: [ME], createdAt: at(24 * 9), pulls: [{ number: 469, url: HOME, author: ME }] }),
     issue("demo-i9", 9, "The install page skips Windows", "Say how to install it on Windows too.", { repo: "docs-site", home: { owner: ME, repo: "docs-site" }, labels: [DOCS], assignees: [ME], createdAt: at(24 * 21), pulls: [{ number: 14, url: HOME, author: "hubot" }] }),
     issue("demo-i17", 17, "Remember the window size", "It opens small every time.", { assignees: [ME], createdAt: at(24 * 365 * 4) }),
+    issue("demo-i148", 148, "Export button does nothing on Android phones", "Tapping Export shows no file.", { open: false, createdAt: at(24 * 60) }),
     issue("demo-i209", 209, "Support dark mode in the editor", "The editor stays white in dark mode.", { labels: [IDEA], assignees: ["hubot"] }),
   ];
   // The first has everything. The second has nothing pinned, private work in the squares and a part that could not be read.
@@ -531,6 +532,12 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     async getIssue(id) {
       advance();
       return { ...find(issues, id, "issue"), ...latestOf(id) };
+    },
+    async getSimilar(id) {
+      const alike = { "demo-i220": "demo-i148", "demo-i148": "demo-i220" }[id];
+      if (!alike) return [];
+      const { number, title, open, createdAt } = find(issues, alike, "issue");
+      return [{ number, title, url: HOME, state: open ? "open" : "done", at: open ? createdAt : at(24 * 41) }];
     },
     async getPullDraft(id) {
       const { title, number } = find(issues, id, "issue");

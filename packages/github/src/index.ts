@@ -18,6 +18,7 @@ import { ISSUE_QUERY, type IssueDetail, toIssueDetail } from "./issues.ts";
 import { MENTIONS_QUERY, type Mention, toMentions } from "./mentions.ts";
 import { MERGED_LATELY_QUERY, type MergedLately, mergedLatelySearch, toMergedLately } from "./merged.ts";
 import { CONTRIBUTIONS_QUERY, type Contributions, PERSON_PARTS, personQuery, type ProfilePerson, PULL_WORK_QUERY, type PullWork, pullWorkSearches, toContributions, toPerson, toPullWork } from "./profile.ts";
+import { SIMILAR_QUERY, type SimilarIssue, similarSearch, tellingWords, toSimilar } from "./similar.ts";
 import { errorsIn, isPreparing, logBeforeError, outsideCause } from "./failures.ts";
 import { type BranchCommit, type ChangedFile, type CommitNode, messageFor } from "./staged.ts";
 
@@ -991,6 +992,14 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error("not a ticket key");
     const data = (await this.query(MENTIONS_QUERY, { search: `repo:${owner}/${repo} is:pr is:open "${key}"` })) as { search: Record<string, unknown> };
     return toMentions(data.search, key);
+  }
+
+  /** Issues of the same project, open or closed, whose titles are about the same thing. One search, or none when the title says too little. */
+  async findSimilar(owner: string, repo: string, number: number, title: string): Promise<SimilarIssue[]> {
+    const words = tellingWords(title, [owner, repo]);
+    if (words.length < 2) return [];
+    const data = (await this.query(SIMILAR_QUERY, { search: similarSearch(owner, repo, words) })) as { search: Record<string, unknown> };
+    return toSimilar(data.search, { owner, repo, number }, words);
   }
 
   /** The same for several tickets at once. */

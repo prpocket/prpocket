@@ -6,6 +6,7 @@ import type { AgentId } from "../../../packages/agents/src/agents.ts";
 import type { ForkInspector, SetupReport } from "../../../packages/agents/src/setup.ts";
 import { GitHubError, type GitHubRest } from "../../../packages/github/src/index.ts";
 import type { IssueDetail } from "../../../packages/github/src/issues.ts";
+import type { SimilarIssue } from "../../../packages/github/src/similar.ts";
 import { ApiError } from "./errors.ts";
 import type { Home } from "./home.ts";
 import { readingSetup, type User } from "./inbox.ts";
@@ -135,6 +136,12 @@ export async function getIssue(deps: IssueDeps, user: User, id: string): Promise
   };
 }
 
+/** What looks like the same issue in its project. Tickets are in Jira, which isn't searched. */
+export async function similarIssues(deps: { store: Pick<IssueStore, "get">; github: () => Promise<Pick<GitHubRest, "findSimilar">> }, user: User, id: string): Promise<{ items: SimilarIssue[] }> {
+  const { owner, repo, number, title } = await storedWork(deps.store, user.id, id);
+  return { items: number === null ? [] : await (await deps.github()).findSimilar(owner, repo, number, title) };
+}
+
 /** PRPocket isn't installed on the project, so only the user can open the pull request there. */
 async function openPullUrl(github: IssueGitHub, issue: IssueDetail & { ticket?: TicketInfo }, { owner, branch }: IssueBranch, base: string): Promise<string> {
   // A text of ours would replace the project's template.
@@ -219,15 +226,16 @@ export async function prepareBranch(
   return head;
 }
 
-export type IssueRoute = { name: "detail" | "forget" | "startRun" | "setup" | "answer" | "close" | "pull"; id: string };
+export type IssueRoute = { name: "detail" | "forget" | "startRun" | "setup" | "answer" | "close" | "pull" | "similar"; id: string };
 
-/** `/issues/:id`, and `/runs`, `/setup`, `/comments`, `/close` or `/pull` after that. */
+/** `/issues/:id`, and `/runs`, `/setup`, `/comments`, `/close`, `/pull` or `/similar` after that. */
 export function issueRoute(method: string, url: string): IssueRoute {
   const parts = new URL(url).pathname.split("/").filter(Boolean);
   const [id, action, extra] = parts.slice(parts.indexOf("issues") + 1);
   if (id && !extra) {
     if (method === "GET" && !action) return { name: "detail", id };
     if (method === "GET" && action === "pull") return { name: "pull", id };
+    if (method === "GET" && action === "similar") return { name: "similar", id };
     if (method === "DELETE" && !action) return { name: "forget", id };
     if (method === "POST" && action === "runs") return { name: "startRun", id };
     if (method === "POST" && action === "setup") return { name: "setup", id };
