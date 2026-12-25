@@ -36,9 +36,11 @@ interface Props {
 const RECENT = 15;
 
 /** Write what Claude should do. What it needs to see is worked out from the words, and can be picked. */
-export function AskSheet({ pr, conversations, now, words, attached: own, onWords, onAttached, onClose, onStarted, onTeam }: Props) {
+export function AskSheet({ pr, conversations, now, words, attached: given, onWords, onAttached, onClose, onStarted, onTeam }: Props) {
   const { id: agentId, name: ai, limits } = useAgent();
   const merges = agentId === "claude";
+  // It was attached for Claude, before the user changed to one that can't resolve it.
+  const own = useMemo(() => (merges ? given : given.filter((a) => a.id !== "conflict")), [given, merges]);
   const theme = useTheme();
   const { busy, error, sending, send, sendTeam } = useSend();
   const [preview, setPreview] = useState(false);
