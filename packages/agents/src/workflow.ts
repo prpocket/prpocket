@@ -110,7 +110,7 @@ const checkCommand = (tools: Tools): string | null =>
   tools.check && tools.install ? "bash /tmp/prpocket-check.sh" : tools.check;
 
 /** Raise when forks should be offered a new copy. */
-export const WORKFLOW_VERSION = "prpocket-workflow: 12";
+export const WORKFLOW_VERSION = "prpocket-workflow: 13";
 
 /** The first version that can fetch pictures the user sends along. */
 export const TAKES_REFERENCES = 9;
@@ -322,6 +322,8 @@ const agentSteps = (task: string, changes: { check: string | null } | null): str
           timeout 25m "$PRPOCKET_NODE" "$RUNNER_TEMP/gemini/node_modules/@google/gemini-cli/bundle/gemini.js" --model "$MODEL" \\
             --output-format json --approval-mode "$([ "$READS" = true ] && echo default || echo auto_edit)" --extensions none \\
             < ${task} > "$RUNNER_TEMP/gemini.json" 2> "$RUNNER_TEMP/gemini.err" || ok=$?
+          # Google may refuse a request for a while, and Gemini then waits and tries again without a word. This says so in the log.
+          jq -r '.stats // empty | ([.models[]?.api] | "Requests to Google: \\(map(.totalRequests) | add // 0). Refused, and tried again after a wait: \\(map(.totalErrors) | add // 0)."), "Its own tools took \\((.tools.totalDurationMs // 0) / 1000 | floor) seconds."' "$RUNNER_TEMP/gemini.json" 2> /dev/null || true
           message=$(jq -r '.response // .error.message // empty' "$RUNNER_TEMP/gemini.json" 2> /dev/null | head -c 20000 || true)
           if [ -z "$message" ]; then
             tail -n 40 "$RUNNER_TEMP/gemini.err"

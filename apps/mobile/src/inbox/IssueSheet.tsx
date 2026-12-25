@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useAgent, useSetup } from "../agent";
+import { AgentSwitch } from "../AgentSwitch";
 import { Button } from "../Button";
 import type { TeamView } from "../team/team";
 import { TeamChoice, useTeamStart } from "../team/TeamChoice";
@@ -67,6 +68,7 @@ export function IssueSheet({ issue, onClose, onStarted, onTeam }: Props) {
           {error ?? `Too long by ${over} characters. Pick fewer comments.`}
         </Text>
       )}
+      <AgentSwitch setup={issue.setup} disabled={busy} />
       <Composer
         tall
         words={words}

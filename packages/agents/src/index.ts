@@ -275,9 +275,11 @@ export class WorkflowAdapter implements AgentAdapter {
     });
     if (!found) return { state: "queued" };
     const { url } = found;
-    if (found.status === "queued") return { state: "queued", url };
-    if (found.status === "in_progress") {
-      return { state: "running", url, steps: await this.github.getRunSteps(head.owner, head.repo, found.id) };
+    if (found.status !== "completed") {
+      const steps = await this.github.getRunSteps(head.owner, head.repo, found.id);
+      // Between two jobs GitHub calls the whole run queued again, although the agent has long done its work.
+      const begun = found.status === "in_progress" || steps.some((s) => s.startedAt);
+      return begun ? { state: "running", url, steps } : { state: "queued", url };
     }
     if (found.conclusion !== "success") {
       const [note, steps] = await Promise.all([

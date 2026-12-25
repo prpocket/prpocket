@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useAgent, useSetup } from "../agent";
+import { AgentSwitch } from "../AgentSwitch";
 import { Button } from "../Button";
 import type { TeamView } from "../team/team";
 import { TeamChoice, useTeamStart } from "../team/TeamChoice";
@@ -86,6 +87,7 @@ export function AskSheet({ pr, conversations, now, words, attached: own, onWords
           {error}
         </Text>
       )}
+      <AgentSwitch setup={pr.setup} disabled={busy} />
       <Composer
         autoFocus
         tall

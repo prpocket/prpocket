@@ -102,7 +102,7 @@ function setup() {
       if (world.failures === null) throw new GitHubError("no", 502);
       return world.failures;
     },
-    getRunSteps: async () => [{ name: "Set up job", status: "in_progress", conclusion: null, startedAt: "2026-12-22T10:00:00Z", completedAt: null }],
+    getRunSteps: async () => world.run?.status === "queued" ? [] : [{ name: "Set up job", status: "in_progress", conclusion: null, startedAt: "2026-12-22T10:00:00Z", completedAt: null }],
     fastForwardBranch: async ({ branch }: { branch: string }, sha: string) => void (branches[branch] = sha),
     commitAsUser: async (_head: unknown, base: string, staged: string) => `own:${base}:${staged}`,
     commitsSince: async () => [{ sha: "b2", tree: "t", parents: world.merged ? ["a1", world.merged] : ["a1"], message: "m" }],

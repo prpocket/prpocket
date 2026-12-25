@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AGENT_IDS, AGENTS as SERVER, TAKES_AGENT } from "../../../packages/agents/src/agents.ts";
-import { AGENT_LIST, AGENTS, agentOf, readAgent, rivalOf, setupFor } from "./agents.ts";
+import { AGENT_LIST, AGENTS, agentOf, readAgent, readyAgents, rivalOf, setupFor } from "./agents.ts";
 import { ease, type Glow, glowImage } from "./glow.ts";
 import { onlyAnswered, runLabel, saidOf } from "./inbox/logic.ts";
 import { badKey, modelHint } from "./inbox/models.ts";
@@ -31,6 +31,8 @@ test("a repository is ready for an agent once its key is there and the workflow 
     return [ready, outdated ?? false, checks.find((c) => c.id === "secret")?.status];
   };
   assert.deepEqual(state(setup(), "claude"), [true, false, "ok"]);
+  assert.deepEqual(readyAgents(setup({ agents: ["claude", "gemini"] })).map((a) => a.id), ["claude", "gemini"]);
+  assert.deepEqual(readyAgents(undefined), []);
   assert.deepEqual(state(setup(), "codex"), [false, false, "missing"]);
   assert.deepEqual(state(setup({ ready: false, agents: ["codex"] }), "codex"), [true, false, "ok"]);
   assert.deepEqual(state(setup({ agents: ["codex"], version: 7 }), "codex"), [false, true, "ok"]);

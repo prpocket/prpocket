@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attachChecks, attachComment, buildInstruction, canUpdateBranch, countForYou, filterPrs, groupInbox, historyWarning, isConflict, isStale, knownBadges, mergeNote, mergePage, ofRole, onlyAnswered, runLabel, wantsAnswer, parsePatch, plainText, presentBadges, prState, sortChecks, sortInbox, timeAgo } from "./logic.ts";
+import { attachChecks, attachComment, buildInstruction, canUpdateBranch, countForYou, filterPrs, groupInbox, historyWarning, isConflict, isStale, knownBadges, mergeNote, mergePage, ofRole, onlyAnswered, runLabel, slowNote, wantsAnswer, parsePatch, plainText, presentBadges, prState, sortChecks, sortInbox, timeAgo } from "./logic.ts";
 import type { Badge, PrSummary } from "./types.ts";
 
 const pr = (id: string, badges: Badge[], updatedAt = "2026-12-20T00:00:00Z"): PrSummary => ({
@@ -171,4 +171,12 @@ test("offers a branch update only when a check fails, the branch is behind and n
   assert.equal(canUpdateBranch({ ...detail, behindBy: 0 }, null), false);
   assert.equal(canUpdateBranch({ ...detail, checks: [] }, null), false);
   assert.equal(canUpdateBranch({ ...detail, badges: ["conflict"] }, null), false);
+});
+
+test("a step that takes long says so, and that the user can leave", () => {
+  const gemini = { id: "gemini", name: "Gemini" } as const;
+  assert.equal(slowNote(gemini, 119), null);
+  assert.match(slowNote(gemini, 120) ?? "", /Google may be making Gemini wait.*Gemini carries on/);
+  assert.equal(slowNote({ id: "claude", name: "Claude" }, 120), null);
+  assert.doesNotMatch(slowNote({ id: "claude", name: "Claude" }, 300) ?? "Google", /Google/);
 });

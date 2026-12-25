@@ -31,12 +31,16 @@ export function useRun(run: RunView | null, onChange: (run: RunView) => void) {
 
 /** "1:05" since a run started. */
 export function useElapsed(since: string | undefined, running: boolean): string {
+  const seconds = useSeconds(since, running);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+export function useSeconds(since: string | undefined, running: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
   }, [running]);
-  const seconds = since ? Math.max(0, Math.floor((now - Date.parse(since)) / 1000)) : 0;
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  return since ? Math.max(0, Math.floor((now - Date.parse(since)) / 1000)) : 0;
 }

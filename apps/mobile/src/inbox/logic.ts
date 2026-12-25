@@ -1,4 +1,4 @@
-import { agentOf } from "../agents.ts";
+import { type Agent, agentOf } from "../agents.ts";
 import type { PrDetail, Badge, PrCheck, PrSummary, PrThread, Reviewer, Role, RunView } from "./types.ts";
 import { dropHidden, showHidden } from "./visible.ts";
 
@@ -70,6 +70,13 @@ export function runLabel(run: Pick<RunView, "state" | "mode"> & Partial<Pick<Run
   if (state === "staged") return `${name}'s change is ready`;
   if (state === "failed" && mode === "ask") return "No answer";
   return RUN_LABEL[state] ?? state;
+}
+
+/** What to say while a step takes longer than it mostly does, or null. `seconds`: how long it has been at it. */
+export function slowNote({ id, name }: Pick<Agent, "id" | "name">, seconds: number): string | null {
+  if (seconds < (id === "gemini" ? 120 : 240)) return null;
+  const why = id === "gemini" ? "This takes longer than usual. Google may be making Gemini wait, which happens most with a free key." : "This takes longer than usual.";
+  return `${why} You can leave this page, and ${name} carries on.`;
 }
 
 /** Badges this version of the app knows. A newer backend may send more. */

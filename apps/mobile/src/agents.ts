@@ -51,6 +51,9 @@ export function rivalOf(first: AgentId, chosen: AgentId, setup: SetupReport | un
   return ready.find((id) => id !== first) ?? ready[0] ?? chosen;
 }
 
+/** Those that could start in a repository right now. */
+export const readyAgents = (setup: SetupReport | undefined): Agent[] => (setup ? AGENT_LIST.filter((a) => setupFor(setup, a.id).ready) : []);
+
 /** The report of a repository as it is for this agent. The server's own verdict is about Claude. */
 export function setupFor(setup: SetupReport, agent: AgentId): SetupReport {
   if (agent === "claude") return setup;

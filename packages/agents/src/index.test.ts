@@ -14,6 +14,7 @@ import {
   type WorkflowRun,
 } from "./index.ts";
 import type { AgentId } from "./agents.ts";
+import type { JobStep } from "./stages.ts";
 
 const task: AgentTask = {
   pr: { owner: "upstream", repo: "app", number: 7 },
@@ -322,4 +323,15 @@ test("reading a stranger's PR gives Claude no way to write, run code or reach th
   // Inputs reach the script as variables, never as part of its text.
   const script = read.slice(read.indexOf("        run: |"), read.indexOf("      - uses:"));
   assert.ok(!script.includes("${{"));
+});
+
+test("a run doesn't start over while its second job waits for a machine", async () => {
+  const { state, client } = fakeGitHub();
+  const adapter = new WorkflowAdapter({ ...client, getRunSteps: async () => steps }, () => "id1");
+  const run = await adapter.dispatch(task);
+  state.run = { id: 5, status: "queued", conclusion: null, url: "u" };
+  let steps: JobStep[] = [];
+  assert.equal((await adapter.status(run)).state, "queued");
+  steps = [{ name: "Run Gemini", status: "completed", conclusion: "success", startedAt: "2026-12-24T17:03:18Z", completedAt: "2026-12-24T17:10:25Z" }];
+  assert.deepEqual(await adapter.status(run), { state: "running", url: "u", steps });
 });
