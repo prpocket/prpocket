@@ -193,6 +193,7 @@ const summary = (row: PrRow, now: number): PrSummary => ({
   role: row.role,
   ...(row.role === "reviewer" && row.author ? { author: row.author } : {}),
   updatedAt: new Date(row.updatedAt).toISOString(),
+  ...(row.facts?.draft ? { draft: true } : {}),
   ...(row.visitedAt ? {} : { muted: row.muted }),
 });
 
@@ -211,6 +212,7 @@ function unsettled(row: PrRow, now: number): boolean {
 }
 
 const pullFacts = (pull: PullDetail, before: PrFacts | null) => ({
+  ...(pull.draft ? { draft: true } : {}),
   conflict: pull.mergeable === null ? (before?.conflict ?? false) : !pull.mergeable,
   mergeablePending: pull.mergeable === null,
   ...(pull.head && pull.baseBranch ? { between: { base: pull.baseBranch, head: pull.head } } : {}),

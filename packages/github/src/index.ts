@@ -567,6 +567,15 @@ export class GitHubRest implements GitHubClient, ForkInspector {
     );
   }
 
+  /** Stops a workflow run. One that is over, or that the user may not stop, is left as it is. */
+  async cancelRun(owner: string, repo: string, runId: number): Promise<void> {
+    try {
+      await this.request("POST", `${repoPath(owner, repo)}/actions/runs/${runId}/cancel`);
+    } catch (error) {
+      if (!(error instanceof GitHubError) || error.rateLimited || ![403, 404, 409].includes(error.status)) throw error;
+    }
+  }
+
   /** Starts the failed parts of a commit's workflows again. False when GitHub doesn't let the user, or there is nothing it could start. */
   async rerunFailed(owner: string, repo: string, sha: string): Promise<boolean> {
     const base = repoPath(owner, repo);

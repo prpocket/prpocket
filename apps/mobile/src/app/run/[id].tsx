@@ -142,9 +142,9 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
     );
   };
   const discard = () =>
-    Alert.alert("Discard this run?", `${staged || aside ? `${ai}'s change is deleted. ` : ""}${aside ? "The other try stays. " : run?.replaces ? "Its earlier change comes back. " : run?.other ? "The other try comes back. " : ""}${run?.issue ? "Nothing is pushed." : "Your pull request stays as it is."}`, [
-      { text: "Keep", style: "cancel" },
-      { text: "Discard", style: "destructive", onPress: () => void act(() => prSource.discardRun(id), () => router.back()) },
+    Alert.alert(working ? `Stop ${ai}?` : "Discard this run?", `${working ? "What it did so far is thrown away. " : staged || aside ? `${ai}'s change is deleted. ` : ""}${aside ? "The other try stays. " : run?.replaces ? "Its earlier change comes back. " : run?.other ? "The other try comes back. " : ""}${run?.issue ? "Nothing is pushed." : "Your pull request stays as it is."}`, [
+      { text: working ? "Let it work" : "Keep", style: "cancel" },
+      { text: working ? "Stop" : "Discard", style: "destructive", onPress: () => void act(() => prSource.discardRun(id), () => router.back()) },
     ]);
 
   /** A follow-up only says what to change, so another try starts from what was asked first. */
@@ -330,7 +330,7 @@ function Run({ id, branch, onAgent }: { id: string; branch?: string; onAgent: (a
 
       {run && isActive(run.state) && (
         <Dock row>
-          <Button kind="quiet" icon="trash" label="Discard" fill disabled={busy} onPress={discard} />
+          <Button kind="quiet" icon={working ? "square-fill" : "trash"} label={working ? "Stop" : "Discard"} fill disabled={busy} onPress={discard} />
           {staged && <Button icon="git-commit" label={run.issue ? "Push" : "Push to PR"} fill busy={busy} disabled={!diff || mustRead} onPress={() => push(diff!)} />}
         </Dock>
       )}

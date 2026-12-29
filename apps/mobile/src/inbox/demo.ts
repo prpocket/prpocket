@@ -152,7 +152,7 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
       badges: ["ci_failing"], checks: [{ name: "lint", state: "passed", url: HOME }, { name: "build", state: "failed", url: HOME }],
       failure: { outside: "a download was refused, because its server had too many requests" },
     }),
-    pull("demo-e", "docs-site", 12, "Explain how to run the tests", 24 * 40, { badges: ["stale"], setup: { ...SETUP, version: 8, outdated: true, agents: ["claude", "codex"] } }),
+    pull("demo-e", "docs-site", 12, "Explain how to run the tests", 24 * 40, { draft: true, badges: ["stale"], setup: { ...SETUP, version: 8, outdated: true, agents: ["claude", "codex"] } }),
     pull("demo-r1", "notes-app", 222, "Add filters to the notes list", 2, {
       role: "reviewer", author: "hubot", badges: ["review_requested"], reviewers: [{ login: ME, isBot: false, state: "requested" }], head: { owner: "hubot", repo: "notes-app", branch: "filters" },
       body: "Filter notes by label and by date. The choice stays when you come back to the list.",
@@ -320,9 +320,9 @@ export function createDemo({ now = Date.now, onWrite = () => undefined, agent = 
     return { answer: `This is the demo, so ${AGENTS[by].name} didn't really look at “${shorten(instruction)}”.\n\nWith your account, the answer is here, with the files and lines it relies on.` };
   }
 
-  const summary = ({ id, owner, repo, number, title, url, badges, role, author, updatedAt, muted }: PrDetail): PrSummary => {
+  const summary = ({ id, owner, repo, number, title, url, badges, role, author, updatedAt, muted, draft }: PrDetail): PrSummary => {
     const run = current(id);
-    return { id, owner, repo, number, title, url, badges, role, updatedAt, muted, ...(author ? { author } : {}), ...(run ? { activeRun: view(run) } : {}) };
+    return { id, owner, repo, number, title, url, badges, role, updatedAt, muted, ...(draft ? { draft } : {}), ...(author ? { author } : {}), ...(run ? { activeRun: view(run) } : {}) };
   };
   const boardPull = (p: PrDetail): BoardPull => ({
     number: p.number, title: p.title, url: HOME, author: p.author ?? ME, isBot: false, firstTime: false, since: p.updatedAt, updatedAt: p.updatedAt, additions: 24, deletions: 6, files: 3, comments: p.threads.length, labels: p.labels ?? [],

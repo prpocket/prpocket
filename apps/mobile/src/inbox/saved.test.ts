@@ -10,7 +10,7 @@ const pr = (n: number, more: Partial<PrSummary> = {}): PrSummary => ({
 const at = "2026-12-22T00:00:00.000Z";
 const lists: Saved = {
   login: "octocat",
-  author: { syncedAt: at, items: [pr(1), pr(2, { title: "नमस्ते “quotes” 🎉" })] },
+  author: { syncedAt: at, items: [pr(1, { draft: true }), pr(2, { title: "नमस्ते “quotes” 🎉" })] },
   reviewer: { syncedAt: at, items: [pr(3, { role: "reviewer", author: "hubot" })] },
   projects: { at: 5, items: [{ owner: "octocat", repo: "notes-app", openPulls: 2, openIssues: 0 }, { owner: "hubot", repo: "bot" }], issues: [{ id: "i", owner: "octocat", repo: "notes-app", number: 9, title: "Dark mode" }], suggestions: [{ owner: "hubot", repo: "tools" }] },
 };

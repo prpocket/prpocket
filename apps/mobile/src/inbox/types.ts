@@ -130,6 +130,8 @@ export interface PrSummary {
   author?: string;
   updatedAt: string;
   activeRun?: RunView;
+  /** Still being worked on. Lists only say so when it is, and an older backend never does. */
+  draft?: boolean;
   /** No notifications about it. Missing from an older backend, and when there would be none anyway. */
   muted?: boolean;
 }

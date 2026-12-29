@@ -19,6 +19,8 @@ export interface PrFacts {
   reviewRequested?: boolean;
   /** Only on PRs to review: the user reviewed, but not the latest commit. */
   newCommits?: boolean;
+  /** Its author still works on it. Missing on rows stored before this existed. */
+  draft?: boolean;
   conflict: boolean;
   /** GitHub had not finished working out mergeability. */
   mergeablePending: boolean;

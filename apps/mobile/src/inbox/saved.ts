@@ -40,19 +40,19 @@ export const CHUNK = 1_900;
 export const MAX_CHUNKS = 16;
 const ROWS = 15;
 
-type Row = [id: string, owner: string, repo: string, number: number, title: string, badges: string[], author: string, updatedAt: string];
+type Row = [id: string, owner: string, repo: string, number: number, title: string, badges: string[], author: string, updatedAt: string, draft?: number];
 
-const toRow = (pr: PrSummary): Row => [pr.id, pr.owner, pr.repo, pr.number, pr.title, pr.badges, pr.author ?? "", pr.updatedAt];
+const toRow = (pr: PrSummary): Row => [pr.id, pr.owner, pr.repo, pr.number, pr.title, pr.badges, pr.author ?? "", pr.updatedAt, ...(pr.draft ? ([1] as const) : ([] as const))];
 
 const strings = (values: unknown[]): boolean => values.every((v) => typeof v === "string");
 const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const count = (value: unknown): value is number => Number.isInteger(value);
 
 function fromRow(row: unknown, role: Role): PrSummary | null {
-  const [id, owner, repo, number, title, badges, author, updatedAt] = listOf(row) as Row;
+  const [id, owner, repo, number, title, badges, author, updatedAt, draft] = listOf(row) as Row;
   if (!strings([id, owner, repo, title, author, updatedAt, ...listOf(badges)]) || !count(number)) return null;
   const url = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pull/${number}`;
-  return { id, owner, repo, number, title, url, badges: listOf(badges) as PrSummary["badges"], role, ...(author ? { author } : {}), updatedAt };
+  return { id, owner, repo, number, title, url, badges: listOf(badges) as PrSummary["badges"], role, ...(author ? { author } : {}), updatedAt, ...(draft ? { draft: true } : {}) };
 }
 
 /** Plain ASCII, so that a character is a byte. */

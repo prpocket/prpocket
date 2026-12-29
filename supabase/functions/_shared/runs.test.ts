@@ -38,6 +38,9 @@ function setup() {
   };
   const branches: Record<string, string> = { fix: "a1" };
   const world = {
+    stops: 0,
+    stopError: null as Error | null,
+    onWait: () => undefined as void,
     branches,
     started: 0,
     inputs: {} as Record<string, string>,
@@ -102,6 +105,10 @@ function setup() {
       if (world.failures === null) throw new GitHubError("no", 502);
       return world.failures;
     },
+    cancelRun: async () => {
+      world.stops++;
+      if (world.stopError) throw world.stopError;
+    },
     getRunSteps: async () => world.run?.status === "queued" ? [] : [{ name: "Set up job", status: "in_progress", conclusion: null, startedAt: "2026-12-22T10:00:00Z", completedAt: null }],
     fastForwardBranch: async ({ branch }: { branch: string }, sha: string) => void (branches[branch] = sha),
     commitAsUser: async (_head: unknown, base: string, staged: string) => `own:${base}:${staged}`,
@@ -129,6 +136,7 @@ function setup() {
       drop: async (_user, run) => void Object.keys(world.pictures).forEach((id) => world.pictures[id] === run && delete world.pictures[id]),
     },
     now: () => now,
+    wait: async () => world.onWait(),
     newId: () => world.id,
   };
   const stage = () => {
@@ -320,6 +328,27 @@ test("one active run, until discarded", async () => {
   const second = { ...body, requestKey: "44444444-4444-4444-8444-444444444444" };
   await assert.rejects(startRun(deps, "u", PR, second), { code: "run_active" });
   assert.equal((await discardRun(deps, "u", ID)).state, "discarded");
+});
+
+test("giving up on a run stops it on GitHub, but never fails because of that", async () => {
+  const running = { status: "in_progress", conclusion: null, url: "u" };
+  const { deps, world } = setup();
+  await startRun(deps, "u", PR, body);
+  // GitHub lists it a moment later.
+  world.onWait = () => void (world.run = running);
+  await discardRun(deps, "u", ID);
+  assert.equal(world.stops, 1);
+  await discardRun(deps, "u", ID);
+  assert.equal(world.stops, 1);
+
+  const refused = setup();
+  await startRun(refused.deps, "u", PR, body);
+  Object.assign(refused.world, { run: running, stopError: new GitHubError("no", 502) });
+  assert.equal((await discardRun(refused.deps, "u", ID)).state, "discarded");
+
+  const ready = await staged();
+  await discardRun(ready.deps, "u", ID);
+  assert.equal(ready.world.stops, 0, "a finished one has nothing to stop");
 });
 
 test("checks input, setup and installation", async () => {

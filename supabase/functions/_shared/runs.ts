@@ -158,6 +158,8 @@ export interface RunDeps {
   news?: NewsStore;
   references: RunReferences;
   now: () => number;
+  /** For tests, which don't wait. */
+  wait?: (ms: number) => Promise<void>;
   newId: () => string;
 }
 
@@ -744,7 +746,21 @@ async function pushAsOne(deps: RunDeps, github: RunGitHub, userId: string, run: 
   await combine(github, pr, pull, beforeSha, reviewed);
 }
 
-/** Gives up on a run. The PR is untouched; a workflow still running only writes its staging branch. */
+/** GitHub's job would go on and use up the user's limits. The run is given up already, so this never fails that. */
+async function stopWork(deps: RunDeps, run: RunRow): Promise<void> {
+  if (!run.handle) return;
+  const wait = deps.wait ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  // GitHub needs a moment before it lists a run that was just started.
+  const tries = deps.now() - Date.parse(run.createdAt) < 60_000 ? 4 : 1;
+  try {
+    const adapter = new WorkflowAdapter(await deps.github(), () => run.id);
+    for (let i = 1; !(await adapter.stop(run.handle)) && i < tries; i++) await wait(1_500);
+  } catch (error) {
+    console.error("could not stop a run on GitHub:", (error as Error).message);
+  }
+}
+
+/** Gives up on a run. The PR is untouched, and work that still goes on is stopped. */
 export async function discardRun(deps: RunDeps, userId: string, id: string): Promise<RunView> {
   let run = await owned(deps, userId, id);
   await dropReferences(deps, userId, run);
@@ -755,6 +771,7 @@ export async function discardRun(deps: RunDeps, userId: string, id: string): Pro
       await bringBack(deps, userId, run);
       // While the agent is still working there is no finished branch to delete.
       if (state === "staged" && run.stagedSha) await cleanUp(deps, run, run.stagedSha);
+      if (state !== "staged") await stopWork(deps, run);
       return viewOf({ ...run, state: "discarded" });
     }
     if (tries === 5) throw new ApiError("run_active", "This run is changing right now. Try again in a moment.");

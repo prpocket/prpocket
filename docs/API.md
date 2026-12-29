@@ -53,6 +53,7 @@ interface PrSummary {
   author?: string;            // only for "reviewer"
   updatedAt: string;          // ISO 8601
   activeRun?: RunView;         // "running" while a team still works on a finished change; GET /runs/:id has its own state
+  draft?: boolean;            // only sent when it is one. PrDetail always has it
   muted?: boolean;            // no notifications about it, and nothing in the user's inbox. Missing on one that is on neither list, since there are none anyway
 }
 
@@ -503,7 +504,7 @@ All are Supabase edge functions under `/functions/v1`, JSON in and out.
 | `POST /prs/:id/squash` | `{ headSha }` | `{ headSha }`: combines the PR's commits into one, as the user. Replaces the branch's history |
 | `POST /prs/:id/rerun` | `{ headSha, push?: true }` | `{ started, headSha }`: asks GitHub to restart the failed checks. `started: false` means that it doesn't let the user, and nothing happened. With `push`, the last commit is saved again as the user, with the same files, message and parents, in its place on the branch: that starts every check. Refused when that commit is someone else's |
 | `POST /runs/:id/confirm` | `{ stagedSha, oneCommit? }` | `RunView` |
-| `POST /runs/:id/discard` | | `RunView` (gives up on a run; the PR is untouched) |
+| `POST /runs/:id/discard` | | `RunView` (gives up on a run; the PR is untouched). While the AI works, this also stops its job on GitHub |
 | `POST /runs/:id/keep` | | `RunView`: makes a try that was set aside the current one, and sets the other aside. `run_active` while the AI is still working on the other |
 | `GET /teams` | | `{ items: TeamLine[] }`: the 50 that changed last. Doesn't ask GitHub |
 | `POST /teams` | `{ prId \| issueId, instruction, requestKey, helpers, includeFailures?, references?: id[] }` | `TeamView`. See [Teams](#teams). When its first run can't start, it is there and `paused` |

@@ -17,7 +17,9 @@ export function PrCard({ pr, now }: { pr: PrSummary; now: number }) {
   const updated = timeAgo(pr.updatedAt, now);
   const author = pr.role === "reviewer" ? pr.author : undefined;
   const state = prState(pr.badges);
-  const spoken = [pr.title, where, author && `opened by ${author}`, ...knownBadges(pr.badges).map((b) => BADGE_LABEL[b]), run, pr.muted && "notifications muted", `updated ${updated}`];
+  // What blocks it matters more than that it isn't finished.
+  const mark = state !== "open" ? { icon: BADGE_ICON[state], ...theme.badge[state] } : pr.draft ? { icon: "git-pull-request-draft" as const, ...theme.badge.stale } : { icon: "git-pull-request" as const, ...theme.open };
+  const spoken = [pr.title, where, pr.draft && "draft", author && `opened by ${author}`, ...knownBadges(pr.badges).map((b) => BADGE_LABEL[b]), run, pr.muted && "notifications muted", `updated ${updated}`];
 
   return (
     <PressCard
@@ -27,13 +29,14 @@ export function PrCard({ pr, now }: { pr: PrSummary; now: number }) {
       onPress={() => go({ pathname: "/pr/[id]", params: { id: pr.id } })}
       style={styles.card}
     >
-      <Mark icon={state === "open" ? "git-pull-request" : BADGE_ICON[state]} {...(state === "open" ? theme.open : theme.badge[state])} />
+      <Mark {...mark} />
       <View style={styles.words}>
         <View style={styles.row}>
           <Avatar login={pr.owner} size={16} />
           <Text numberOfLines={1} style={[text.small, styles.grow, { color: theme.muted }]}>
             {pr.repo} #{pr.number}
           </Text>
+          {pr.draft && <Text style={[text.small, { color: theme.muted, fontWeight: "600" }]}>Draft</Text>}
           {pr.muted && <Icon name="bell-slash" size={14} color={theme.muted} />}
           <Text style={[text.small, { color: theme.muted }]}>{updated}</Text>
         </View>

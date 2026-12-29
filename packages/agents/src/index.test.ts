@@ -31,6 +31,7 @@ function fakeGitHub() {
     started: [] as unknown[],
     comments: [] as unknown[],
     queries: [] as unknown[],
+    stopped: [] as number[],
     moves: [] as { head: HeadRef; sha: string }[],
   };
   const client: GitHubClient = {
@@ -52,6 +53,7 @@ function fakeGitHub() {
     },
     getRunNote: async (_owner, _repo, _id, title) => (title ? state.check : state.note),
     getRunError: async () => null,
+    cancelRun: async (_owner, _repo, id) => void state.stopped.push(id),
     getRunSteps: async () => [],
   };
   return { state, client };
@@ -334,4 +336,17 @@ test("a run doesn't start over while its second job waits for a machine", async 
   assert.equal((await adapter.status(run)).state, "queued");
   steps = [{ name: "Run Gemini", status: "completed", conclusion: "success", startedAt: "2026-12-24T17:03:18Z", completedAt: "2026-12-24T17:10:25Z" }];
   assert.deepEqual(await adapter.status(run), { state: "running", url: "u", steps });
+});
+
+test("stops only what still runs", async () => {
+  const { state, client } = fakeGitHub();
+  const adapter = new WorkflowAdapter(client, () => "id1");
+  const run = await adapter.dispatch(task);
+  assert.equal(await adapter.stop(run), false);
+  state.run = done("success");
+  assert.equal(await adapter.stop(run), true);
+  assert.deepEqual(state.stopped, []);
+  state.run = { id: 7, status: "queued", conclusion: null, url: "u" };
+  await adapter.stop(run);
+  assert.deepEqual(state.stopped, [7]);
 });

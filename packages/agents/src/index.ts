@@ -113,6 +113,8 @@ export interface GitHubClient {
     /** When it was started, to find one that is not among the newest. */
     around?: string;
   }): Promise<WorkflowRun | null>;
+  /** Stops a run. One that is already over stays as it is. */
+  cancelRun(owner: string, repo: string, runId: number): Promise<void>;
   /** The steps of a run's job so far. Empty until a machine picks it up. */
   getRunSteps(owner: string, repo: string, runId: number): Promise<JobStep[]>;
   /** What the agent said at the end of a run, or null when it left nothing. Another title finds another message. */
@@ -301,6 +303,13 @@ export class WorkflowAdapter implements AgentAdapter {
     }
     const check = run.check && readCheck(await this.github.getRunNote(head.owner, head.repo, found.id, CHECK_TITLE), commitSha);
     return { state: "staged", commitSha, ...(note ? { note } : {}), ...(check ? { check } : {}), url };
+  }
+
+  /** Stops the work on GitHub, so that it uses up nothing more. False when GitHub doesn't list the run yet. */
+  async stop({ head, runId }: RunHandle): Promise<boolean> {
+    const found = await this.github.findWorkflowRun({ owner: head.owner, repo: head.repo, workflow: FIX_WORKFLOW, title: runTitle(runId) });
+    if (found && found.status !== "completed") await this.github.cancelRun(head.owner, head.repo, found.id);
+    return found !== null;
   }
 
   /** Refuses unless the staged work is what the user was shown, and the PR branch is where the agent found it. */

@@ -43,7 +43,7 @@ test("the agent is only named when it is not Claude, because older workflows ref
     getDefaultBranch: async () => "main", getBranchSha: async () => "a".repeat(40),
     startWorkflow: async (r: { inputs: Record<string, string> }) => void sent.push(r.inputs),
     findWorkflowRun: async () => ({ id: 1, status: "completed", conclusion: "failure", url: "u" }),
-    getRunSteps: async () => [], getRunError: async () => null, getRunNote: async () => "It can't be done.",
+    cancelRun: async () => undefined, getRunSteps: async () => [], getRunError: async () => null, getRunNote: async () => "It can't be done.",
   } as unknown as GitHubClient;
   const task = { pr: { owner: "o", repo: "r", number: 1 }, head: { owner: "me", repo: "r", branch: "b" }, instruction: "Fix it" };
   await new WorkflowAdapter(github, () => "id").dispatch(task);

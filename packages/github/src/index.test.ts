@@ -407,6 +407,15 @@ test("what a workflow found before it ran again for the same commit doesn't coun
   assert.deepEqual(calls.filter((c) => c.method === "POST").map((c) => /runs\/(\d+)/.exec(c.url)![1]), ["9", "8"]);
 });
 
+test("stops a run, also when it just ended", async () => {
+  const stop = (status: number) => fake(() => ({ status, json: {} }));
+  const ok = stop(202);
+  await ok.client.cancelRun("me", "app", 5);
+  assert.deepEqual(ok.calls.map((c) => `${c.method} ${new URL(c.url).pathname}`), ["POST /repos/me/app/actions/runs/5/cancel"]);
+  await stop(409).client.cancelRun("me", "app", 5);
+  await assert.rejects(() => stop(502).client.cancelRun("me", "app", 5));
+});
+
 test("starts failed workflows again, and says so when it may not", async () => {
   const runs = [{ id: 1, status: "completed", conclusion: "success" }, { id: 2, status: "completed", conclusion: "failure" }, { id: 3, status: "in_progress", conclusion: null }];
   const start = (answer: object, found: unknown[] = runs) => fake((c) => (c.method === "GET" ? { json: { workflow_runs: found } } : answer));
